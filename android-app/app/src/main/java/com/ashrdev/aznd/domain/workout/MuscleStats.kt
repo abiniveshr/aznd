@@ -67,7 +67,7 @@ object MuscleStatsCalculator {
                     if (load > 0.0) volume += load * reps * w
                 }
                 if (w == PRIMARY_WEIGHT) {
-                    val e = calculator.e1rm(profile, r.bodyweightKg, SetEntry(r.kind, r.weightKg, r.reps, r.durationSec, r.rpe))
+                    val e = calculator.e1rm(profile, r.bodyweightKg, r.toEntry())
                     val current = bestE1rm
                     if (e != null && (current == null || e > current)) {
                         bestE1rm = e

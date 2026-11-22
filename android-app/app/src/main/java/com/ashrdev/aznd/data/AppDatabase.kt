@@ -39,6 +39,9 @@ import com.ashrdev.aznd.data.streaks.StreakSavedDayEntity
 import com.ashrdev.aznd.data.workout.ActiveSessionEntity
 import com.ashrdev.aznd.data.workout.MIGRATION_16_17
 import com.ashrdev.aznd.data.workout.MIGRATION_17_18
+import com.ashrdev.aznd.data.workout.MIGRATION_23_24
+import com.ashrdev.aznd.data.workout.MIGRATION_24_25
+import com.ashrdev.aznd.data.workout.SetMedia
 import com.ashrdev.aznd.data.workout.ActiveSetEntity
 import com.ashrdev.aznd.data.workout.Converters
 import com.ashrdev.aznd.data.workout.ExerciseEntity
@@ -83,12 +86,13 @@ import java.util.Locale
         TemplateSet::class,
         LoggedSession::class,
         LoggedSet::class,
+        SetMedia::class,
         BodyWeightEntry::class,
         BodyMeasurement::class,
         FoodEntry::class,
         Ingredient::class
     ],
-    version = 23
+    version = 25
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -113,7 +117,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "aznd.db"
-                ).addMigrations(MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
+                ).addMigrations(MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25)
                     .fallbackToDestructiveMigration(true)
                     .addCallback(object : Callback() {
                         // Runs on every open, before the first query: the old single "SHOULDERS"

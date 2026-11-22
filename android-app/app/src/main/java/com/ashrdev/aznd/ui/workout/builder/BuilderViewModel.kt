@@ -88,7 +88,8 @@ class BuilderViewModel(
         onDrop = { row -> _state.update { it.addDrop(row) } },
         onSuperset = { row -> _state.update { it.addSuperset(row) } },
         onTargetText = { row, text -> _state.update { it.setTargetText(row, text) } },
-        onAddCard = { _state.update { it.addCard() } }
+        onAddCard = { _state.update { it.addCard() } },
+        onTag = { row, tag -> _state.update { it.setTag(row, tag) } }
     )
 
     companion object {

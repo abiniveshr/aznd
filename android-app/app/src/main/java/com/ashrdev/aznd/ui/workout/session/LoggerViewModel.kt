@@ -15,6 +15,15 @@ import com.ashrdev.aznd.domain.workout.E1rmCalculator
 import com.ashrdev.aznd.domain.workout.LogField
 import com.ashrdev.aznd.domain.workout.SessionHistory
 import com.ashrdev.aznd.domain.workout.SetRow
+import com.ashrdev.aznd.domain.workout.SetTag
+import com.ashrdev.aznd.domain.workout.SetTree
+import com.ashrdev.aznd.domain.workout.nextOpenAfter
+import com.ashrdev.aznd.domain.workout.SetCompletion
+import com.ashrdev.aznd.domain.workout.completionOf
+import com.ashrdev.aznd.data.workout.SetMedia
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import com.ashrdev.aznd.domain.workout.Suggestion
 import com.ashrdev.aznd.domain.workout.buildSuggestions
 import kotlinx.coroutines.CoroutineScope
@@ -86,7 +95,16 @@ class LoggerActions(
     val onUndoDelete: () -> Unit = {},
     val onAddCard: () -> Unit,
     val onAddSet: (anyRowIdInCard: Long) -> Unit,
-    val onDeleteCard: (rowIds: List<Long>) -> Unit
+    val onDeleteCard: (rowIds: List<Long>) -> Unit,
+    /** Warm-up / top-set flag (null clears it). */
+    val onTag: (rowId: Long, tag: SetTag?) -> Unit = { _, _ -> },
+    /** Tapping a collapsed set: it opens, and the set that was open collapses. */
+    val onOpen: (rowId: Long) -> Unit = {},
+    /** The keyboard's Done on the open set's last box: once that set is complete, the next unfinished one opens. */
+    val onAdvance: (rowId: Long) -> Unit = {},
+    /** A photo / video taken with the open set's camera button. */
+    val onSetMedia: (rowId: Long, uri: String, isVideo: Boolean) -> Unit = { _, _, _ -> },
+    val onDeleteMedia: (mediaId: Long) -> Unit = {}
 )
 
 /**
@@ -151,6 +169,25 @@ class LoggerViewModel(
             }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     }
+
+    private val _focused = MutableStateFlow<Long?>(null)
+    /**
+     * The set the user opened last (tapped, typed into, or moved to with the keyboard's Done). Each
+     * card shows this set open when it is one of its own, otherwise its first unfinished set; see
+     * openRowId. Typing pins the set, so it does not collapse the moment its last value goes in.
+     */
+    val focusedRow: StateFlow<Long?> = _focused.asStateFlow()
+
+    /** Photos / videos taken on this session's sets (the camera button of the open set). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val setMedia: StateFlow<List<SetMedia>> = _session
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repository.observeSetMedia(id) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Temporary row id -> real id, from every sync so far (media taken on a brand-new set needs the real one). */
+    private val realIds = HashMap<Long, Long>()
 
     private val _deleted = MutableStateFlow<DeletedSet?>(null)
     /** The set deleted last, for the "Set deleted · Undo" strip; null once the window passed. */
@@ -332,6 +369,8 @@ class LoggerViewModel(
                     dirtyValues.clear()
                     val idMap = repository.syncSessionRows(sess.id, _state.value.rows)
                     _state.update { it.remapIds(idMap) }
+                    _focused.update { f -> f?.let { idMap[it] ?: it } }
+                    realIds.putAll(idMap)
                     _deleted.update { it?.remap(idMap) }
                 } else {
                     val ids = dirtyValues.toList()
@@ -368,17 +407,59 @@ class LoggerViewModel(
         onDelete = ::deleteSet,
         onDrop = { row -> structural { it.addDrop(row) } },
         onSuperset = { row -> structural { it.addSuperset(row) } },
-        onField = { row, field, text -> valueEdit(row) { it.setField(row, field, text) } },
+        onField = { row, field, text ->
+            _focused.value = row
+            valueEdit(row) { it.setField(row, field, text) }
+        },
         onSuggest = { row, s ->
             val ex = exerciseOf(row)
-            if (ex != null) valueEdit(row) { it.applySuggestion(row, ex.type, s.fieldKg) }
+            if (ex != null) {
+                _focused.value = row
+                valueEdit(row) { it.applySuggestion(row, ex.type, s.fieldKg) }
+            }
         },
-        onFillPrevious = { row, prev -> valueEdit(row) { it.fillFromPrevious(row, prev) } },
+        onFillPrevious = { row, prev ->
+            _focused.value = row
+            valueEdit(row) { it.fillFromPrevious(row, prev) }
+        },
         onUndoDelete = ::undoDelete,
         onAddCard = { structural { it.addCard() } },
         onAddSet = { row -> structural { it.addSet(row, copyWeight = true) } },
-        onDeleteCard = { ids -> structural { it.deleteRows(ids) } }
+        onDeleteCard = { ids -> structural { it.deleteRows(ids) } },
+        // The flag is part of the row, not a typed value: a full row sync writes it.
+        onTag = { row, tag -> structural { it.setTag(row, tag) } },
+        onOpen = { row -> _focused.value = row },
+        onAdvance = ::advance,
+        onSetMedia = ::addSetMedia,
+        onDeleteMedia = { id -> viewModelScope.launch { repository.deleteSetMedia(id) } }
     )
+
+    /** A set counts as complete once all its data is entered (no button); see completionOf. */
+    private fun isComplete(row: SetRow): Boolean {
+        val type = row.exerciseId?.let { ex -> exercises.value.firstOrNull { it.id == ex }?.type } ?: return false
+        return completionOf(row, type, settings.value.trackRpe) == SetCompletion.COMPLETE
+    }
+
+    /** Moves the open set on to the next unfinished set of the same card, but only once [rowId] is complete. */
+    private fun advance(rowId: Long) {
+        val row = _state.value.rows.firstOrNull { it.id == rowId } ?: return
+        if (!isComplete(row)) return
+        val card = SetTree.cards(_state.value.rows).firstOrNull { c -> c.rows.any { it.id == rowId } } ?: return
+        // Null when the card is finished: every set then shows collapsed.
+        _focused.value = nextOpenAfter(card.rows, rowId, ::isComplete)
+    }
+
+    /** Stores a photo / video taken on a set. A set that was never saved is written first, so it has a real id. */
+    private fun addSetMedia(rowId: Long, uri: String, isVideo: Boolean) {
+        val s = _session.value ?: return
+        if (closing) return
+        pendingFlush?.cancel()
+        viewModelScope.launch {
+            flush()
+            val setId = if (rowId < 0) realIds[rowId] ?: return@launch else rowId
+            writer.withLock { if (!sealed) repository.addSetMedia(s.id, setId, uri, isVideo) }
+        }
+    }
 
     companion object {
         /** One writer at a time across all loggers: a closing logger's last write is finished before the next one reads. */

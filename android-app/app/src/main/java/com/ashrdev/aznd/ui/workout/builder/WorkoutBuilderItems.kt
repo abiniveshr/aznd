@@ -51,6 +51,9 @@ import com.ashrdev.aznd.domain.workout.ExerciseType
 import com.ashrdev.aznd.domain.workout.SetCard
 import com.ashrdev.aznd.domain.workout.SetKind
 import com.ashrdev.aznd.domain.workout.SetRow
+import com.ashrdev.aznd.domain.workout.SetTag
+import com.ashrdev.aznd.domain.workout.topSetSubtext
+import com.ashrdev.aznd.ui.workout.SetTagMenuItems
 import com.ashrdev.aznd.domain.workout.formatTarget
 import com.ashrdev.aznd.domain.workout.setLabels
 import com.ashrdev.aznd.ui.workout.ConnectorInfo
@@ -69,7 +72,9 @@ class BuilderActions(
     val onDrop: (rowId: Long) -> Unit,
     val onSuperset: (rowId: Long) -> Unit,
     val onTargetText: (rowId: Long, text: String) -> Unit,
-    val onAddCard: () -> Unit
+    val onAddCard: () -> Unit,
+    /** Warm-up / top-set flag; null clears it. */
+    val onTag: (rowId: Long, tag: SetTag?) -> Unit = { _, _ -> }
 )
 
 private val Indent = 20.dp
@@ -177,7 +182,7 @@ private fun ExerciseCard(
             if (card.exerciseId != null) {
                 AnimatedVisibility(visible = collapsed) {
                     Text(
-                        text = if (card.rows.size == 1) "1 set" else "${card.rows.size} sets",
+                        text = setCountText(card),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = Space.xs)
@@ -249,11 +254,13 @@ private fun SetRowLine(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.width(76.dp)
-            )
+            Column(modifier = Modifier.width(76.dp)) {
+                Text(text = label, style = MaterialTheme.typography.labelLarge)
+                // Only an explicit flag is shown; the engine's own pick of the best set stays hidden.
+                topSetSubtext(row)?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
             if (showTargets && row.kind != SetKind.DROP) {
                 TargetField(
                     row = row,
@@ -270,7 +277,12 @@ private fun SetRowLine(
             IconButton(onClick = { actions.onDelete(row.id) }, modifier = Modifier.size(SmallIcon)) {
                 Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
             }
-            RowMenu(onSuperset = { actions.onSuperset(row.id) }, onDrop = { actions.onDrop(row.id) })
+            RowMenu(
+                row = row,
+                onSuperset = { actions.onSuperset(row.id) },
+                onDrop = { actions.onDrop(row.id) },
+                onTag = { actions.onTag(row.id, it) }
+            )
         }
     }
 }
@@ -292,7 +304,7 @@ private fun TargetField(row: SetRow, seconds: Boolean, onText: (String) -> Unit,
 }
 
 @Composable
-private fun RowMenu(onSuperset: () -> Unit, onDrop: () -> Unit) {
+private fun RowMenu(row: SetRow, onSuperset: () -> Unit, onDrop: () -> Unit, onTag: (SetTag?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(SmallIcon)) {
@@ -301,6 +313,22 @@ private fun RowMenu(onSuperset: () -> Unit, onDrop: () -> Unit) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Superset") }, onClick = { open = false; onSuperset() })
             DropdownMenuItem(text = { Text("Drop set") }, onClick = { open = false; onDrop() })
+            // Drop sets belong to the set above them and carry no flag of their own.
+            if (row.kind != SetKind.DROP) {
+                SetTagMenuItems(current = row.tag, onTag = { open = false; onTag(it) })
+            }
         }
     }
+}
+
+/** Collapsed card caption: "4 sets", "4 sets · 2 warm-ups · top set". */
+private fun setCountText(card: SetCard): String {
+    val n = card.rows.size
+    val warmups = card.rows.count { it.tag == SetTag.WARMUP }
+    val tops = card.rows.count { it.tag == SetTag.TOP }
+    return buildList {
+        add(if (n == 1) "1 set" else "$n sets")
+        if (warmups > 0) add(if (warmups == 1) "1 warm-up" else "$warmups warm-ups")
+        if (tops > 0) add(if (tops == 1) "top set" else "$tops top sets")
+    }.joinToString(" · ")
 }

@@ -135,8 +135,43 @@ private fun openInGallery(context: Context, uri: Uri) {
 }
 
 suspend fun saveImageToDevice(context: Context, source: Uri) {
-    val message = withContext(Dispatchers.IO) { writeToPictures(context, source) }
+    val message = withContext(Dispatchers.IO) {
+        if (MediaFiles.isVideo(source.toString())) writeToMovies(context, source) else writeToPictures(context, source)
+    }
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+}
+
+/** Save to device for a photo or a video (videos go to Movies/aznd). */
+suspend fun saveMediaToDevice(context: Context, source: Uri) = saveImageToDevice(context, source)
+
+private fun writeToMovies(context: Context, source: Uri): String {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        return "Saving to device needs Android 10 or newer"
+    }
+    val resolver = context.contentResolver
+    val values = ContentValues().apply {
+        put(MediaStore.Video.Media.DISPLAY_NAME, "aznd_${System.currentTimeMillis()}.mp4")
+        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/aznd")
+        put(MediaStore.Video.Media.IS_PENDING, 1)
+    }
+    val target = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+        ?: return "Couldn't save the video"
+    val copied = runCatching {
+        resolver.openInputStream(source)?.use { input ->
+            resolver.openOutputStream(target)?.use { output -> input.copyTo(output) }
+                ?: error("no output stream")
+        } ?: error("no input stream")
+    }.onFailure { Log.e(TAG, "Failed to save $source", it) }
+    return if (copied.isSuccess) {
+        values.clear()
+        values.put(MediaStore.Video.Media.IS_PENDING, 0)
+        resolver.update(target, values, null, null)
+        "Saved to Movies/aznd"
+    } else {
+        resolver.delete(target, null, null)
+        "Couldn't save the video"
+    }
 }
 
 private fun writeToPictures(context: Context, source: Uri): String {

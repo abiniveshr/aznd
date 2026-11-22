@@ -107,3 +107,16 @@ enum class SetKind {
     DROP,
     SUPERSET
 }
+
+/**
+ * A flag the user puts on a set while configuring the workout (or while logging). Stored by NAME,
+ * nullable: null = an ordinary working set. DROP rows never carry one.
+ *  - WARMUP: a ramp-up set. Not counted in "Set n" numbering, and never used for e1RM, suggestions or progress.
+ *  - TOP: the set that counts as the exercise's top set. When no set of an exercise is flagged TOP, the
+ *    engine treats the best set (highest e1RM, see E1rmCalculator.topSet) as the top set internally,
+ *    but only an explicit TOP is shown as "Top set" in the UI.
+ */
+enum class SetTag(val label: String) {
+    WARMUP("Warm-up"),
+    TOP("Top set")
+}

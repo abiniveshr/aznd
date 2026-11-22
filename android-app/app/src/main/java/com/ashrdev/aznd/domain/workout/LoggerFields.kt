@@ -169,13 +169,14 @@ fun formatPrevious(type: ExerciseType, row: SetRow, showRpe: Boolean): String? {
 
 /**
  * The earlier row this row is compared with: the row at the SAME POSITION among this exercise's
- * rows of the same kind (DROP vs not DROP) in the previous completed session of the same workout.
+ * rows of the same kind (DROP vs not DROP, warm-up vs working) in the previous completed session of the same workout.
  * Both lists are depth-first. Null if there is none.
  */
 fun previousRowFor(row: SetRow, current: List<SetRow>, previous: List<SetRow>): SetRow? {
     val ex = row.exerciseId ?: return null
     val drop = row.kind == SetKind.DROP
-    fun same(r: SetRow) = r.exerciseId == ex && (r.kind == SetKind.DROP) == drop
+    val warmup = row.isWarmup
+    fun same(r: SetRow) = r.exerciseId == ex && (r.kind == SetKind.DROP) == drop && r.isWarmup == warmup
     val index = current.filter(::same).indexOfFirst { it.id == row.id }
     if (index < 0) return null
     return previous.filter(::same).getOrNull(index)
@@ -196,7 +197,7 @@ fun formatKcal(kcal: Double): String = "${kcal.roundToInt()} kcal"
 // ---------------------------------------------------------------- suggestions
 
 /**
- * Row id -> weight suggestion, for every non-DROP, non-TIME_HELD row that has a target.
+ * Row id -> weight suggestion, for every non-DROP, non-warm-up, non-TIME_HELD row that has a target.
  * Empty when [targetsOn] is false. [history] gives completed-session history per exercise.
  */
 fun buildSuggestions(
@@ -214,7 +215,8 @@ fun buildSuggestions(
     val out = HashMap<Long, Suggestion>()
     for (r in rows) {
         val ex = r.exerciseId ?: continue
-        if (r.kind == SetKind.DROP || r.targetMin == null) continue
+        // Warm-ups are deliberately light: a top-set-level weight would be the wrong hint.
+        if (r.kind == SetKind.DROP || r.isWarmup || r.targetMin == null) continue
         val m = meta(ex) ?: continue
         if (m.type == ExerciseType.TIME_HELD) continue
         val source = sources.getOrPut(ex) { engine.findSource(m.profile, workoutId, history(ex)) }

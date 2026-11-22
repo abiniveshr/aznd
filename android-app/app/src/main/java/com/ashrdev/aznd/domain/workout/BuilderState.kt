@@ -90,6 +90,14 @@ data class BuilderState(
         return copy(rows = rows.map { if (it.id == rowId) it.copy(targetMin = min, targetMax = max) else it })
     }
 
+    /**
+     * Put the warm-up / top-set flag on a row, or clear it with null. DROP rows never get one.
+     * Works the same in the builder (configuration) and the logger.
+     */
+    fun setTag(rowId: Long, tag: SetTag?): BuilderState = updateRow(rowId) { r ->
+        if (r.kind == SetKind.DROP || r.tag == tag) null else r.copy(tag = tag)
+    }
+
     /** Parse [text] and store it; Incomplete/Invalid text keeps the stored target. */
     fun setTargetText(rowId: Long, text: String): BuilderState = when (val p = parseTarget(text)) {
         is TargetParse.Valid -> setTarget(rowId, p.min, p.max)
@@ -150,14 +158,31 @@ data class BuilderState(
     }
 }
 
-/** Row captions inside one card: NORMAL rows count "Set 1", "Set 2"...; DROP = "Drop"; SUPERSET = "Superset". */
+/**
+ * Row captions inside one card. Working NORMAL rows count "Set 1", "Set 2"...; warm-ups are not
+ * counted and read "Warm-up" ("Warm-up 1", "Warm-up 2"... when the card has more than one);
+ * DROP = "Drop"; SUPERSET = "Superset" ("Warm-up superset" when flagged as a warm-up).
+ * The top-set flag does not change the caption: it is shown as a separate subtext ([topSetSubtext]).
+ */
 fun setLabels(card: SetCard): Map<Long, String> {
     var n = 0
+    var w = 0
+    val warmups = card.rows.count { it.kind == SetKind.NORMAL && it.isWarmup }
     return card.rows.associate { r ->
         r.id to when (r.kind) {
-            SetKind.NORMAL -> "Set ${++n}"
+            SetKind.NORMAL -> if (r.isWarmup) {
+                if (warmups > 1) "Warm-up ${++w}" else "Warm-up"
+            } else {
+                "Set ${++n}"
+            }
             SetKind.DROP -> "Drop"
-            SetKind.SUPERSET -> "Superset"
+            SetKind.SUPERSET -> if (r.isWarmup) "Warm-up superset" else "Superset"
         }
     }
 }
+
+/**
+ * "Top set" for a row the user explicitly flagged TOP, else null. A top set the engine only
+ * inferred (E1rmCalculator.topSet) is never shown.
+ */
+fun topSetSubtext(row: SetRow): String? = if (row.tag == SetTag.TOP) SetTag.TOP.label else null

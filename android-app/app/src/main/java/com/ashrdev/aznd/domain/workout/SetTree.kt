@@ -27,9 +27,13 @@ data class SetRow(
     val weightKg: Double? = null,
     val reps: Int? = null,
     val durationSec: Int? = null,
-    val rpe: Double? = null
+    val rpe: Double? = null,
+    /** Warm-up / top-set flag (null = ordinary set). Never set on DROP rows. */
+    val tag: SetTag? = null
 ) {
-    fun toEntry(): SetEntry = SetEntry(kind, weightKg, reps, durationSec, rpe)
+    fun toEntry(): SetEntry = SetEntry(kind, weightKg, reps, durationSec, rpe, tag)
+
+    val isWarmup: Boolean get() = tag == SetTag.WARMUP
 }
 
 /** A card: consecutive top-level rows sharing an exercise, plus all their descendants (depth-first). */

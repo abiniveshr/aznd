@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
+import com.ashrdev.aznd.domain.workout.SetKind
 import com.ashrdev.aznd.domain.workout.SetRow
 import com.ashrdev.aznd.domain.workout.SetTree
 import kotlinx.coroutines.flow.Flow
@@ -41,7 +42,8 @@ interface TemplateDao {
                     kind = r.kind,
                     parentSetId = r.parentId?.let { ids[it] },
                     targetMin = r.targetMin,
-                    targetMax = r.targetMax
+                    targetMax = r.targetMax,
+                    tag = r.tag.takeIf { r.kind != SetKind.DROP }
                 )
             )
         }

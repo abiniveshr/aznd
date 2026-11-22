@@ -23,7 +23,7 @@ class LoggerDerivedCache {
 
 /**
  * Same pairing as previousRowFor: a row meets the row at the same position among this exercise's
- * rows of the same kind (DROP vs not DROP) in [previous], but computed for all rows in one pass.
+ * rows of the same kind (DROP vs not DROP, warm-up vs working) in [previous], but computed for all rows in one pass.
  */
 fun deriveLogger(state: BuilderState, previous: List<SetRow>, last: LoggerDerived?): LoggerDerived {
     val oldByFirst = last?.cards?.associateBy { it.rows.first().id }.orEmpty()
@@ -36,11 +36,11 @@ fun deriveLogger(state: BuilderState, previous: List<SetRow>, last: LoggerDerive
     }
 
     val groups = previous.filter { it.exerciseId != null }
-        .groupBy { Pair(it.exerciseId, it.kind == SetKind.DROP) }
-    val seen = HashMap<Pair<Long?, Boolean>, Int>()
+        .groupBy { Triple(it.exerciseId, it.kind == SetKind.DROP, it.isWarmup) }
+    val seen = HashMap<Triple<Long?, Boolean, Boolean>, Int>()
     val map = HashMap<Long, SetRow>()
     for (r in state.rows) {
-        val key = Pair(r.exerciseId ?: continue, r.kind == SetKind.DROP)
+        val key = Triple(r.exerciseId ?: continue, r.kind == SetKind.DROP, r.isWarmup)
         val index = seen[key] ?: 0
         seen[key] = index + 1
         groups[key]?.getOrNull(index)?.let { map[r.id] = it }

@@ -173,7 +173,22 @@ class TrainingRepository(
         onActiveSessionChanged()
     }
 
-    /** Attaches (or with null removes) the session's photo. */
+    // ---- set media (photos / videos taken on sets) ----
+
+    fun observeSetMedia(sessionId: Long): Flow<List<SetMedia>> = sessions.observeMedia(sessionId)
+
+    suspend fun setMediaFor(sessionId: Long): List<SetMedia> = sessions.mediaFor(sessionId)
+
+    suspend fun addSetMedia(sessionId: Long, setId: Long, uri: String, isVideo: Boolean): Long =
+        sessions.insertMedia(SetMedia(sessionId = sessionId, setId = setId, uri = uri, isVideo = isVideo, createdAt = clock()))
+
+    suspend fun deleteSetMedia(id: Long) = sessions.deleteMedia(id)
+
+    /** The set media of the session behind a history row (the summary screen's pool). */
+    suspend fun setMediaOfHistory(historyId: Long): List<SetMedia> =
+        sessions.getByLegacySession(historyId)?.let { sessions.mediaFor(it.id) }.orEmpty()
+
+    /** Attaches (or with null removes) the session's photo or video. */
     suspend fun setSessionPhoto(sessionId: Long, uri: String?) = sessions.setPhoto(sessionId, uri)
 
     suspend fun sessionOfHistory(historyId: Long): LoggedSession? = sessions.getByLegacySession(historyId)

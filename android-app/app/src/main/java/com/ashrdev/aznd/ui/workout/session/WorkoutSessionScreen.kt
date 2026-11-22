@@ -30,7 +30,8 @@ import androidx.lifecycle.LifecycleOwner
 import com.ashrdev.aznd.reminders.rememberNotificationPermission
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.ThirdAction
-import com.ashrdev.aznd.ui.common.rememberImagePicker
+import com.ashrdev.aznd.ui.common.WorkoutMediaDialog
+import com.ashrdev.aznd.ui.common.rememberMediaPicker
 import com.ashrdev.aznd.data.workout.toMeta
 import com.ashrdev.aznd.ui.workout.exercise.ExercisePickerDialog
 import com.ashrdev.aznd.ui.theme.Space
@@ -79,6 +80,8 @@ fun WorkoutSessionScreen(
     val suggestions by viewModel.suggestions.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val deleted by viewModel.deletedSet.collectAsState()
+    val focusedRow by viewModel.focusedRow.collectAsState()
+    val setMedia by viewModel.setMedia.collectAsState()
 
     // The "workout in progress" notification: asked for once, then kept in step with the logged sets.
     val askNotifications = rememberNotificationPermission { granted ->
@@ -87,7 +90,10 @@ fun WorkoutSessionScreen(
     LaunchedEffect(phase) {
         if (phase == LoggerPhase.Active && ActiveWorkoutNotification.claimPermissionAsk(context)) askNotifications()
     }
-    val setCounts = remember(state) { ActiveWorkoutNotification.setCounts(state.rows) }
+    val setCounts = remember(state, exercises, settings.trackRpe) {
+        val types = exercises.associate { it.id to it.type }
+        ActiveWorkoutNotification.setCounts(state.rows, { types[it] }, settings.trackRpe)
+    }
     LaunchedEffect(session?.id, workoutName, setCounts, phase) {
         val s = session
         if (s == null || phase != LoggerPhase.Active || workoutName.isEmpty()) return@LaunchedEffect
@@ -100,7 +106,8 @@ fun WorkoutSessionScreen(
     var showAddPicker by remember { mutableStateOf(false) }
     var showPhoto by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState { state.cards.size + 1 }
-    val photoPicker = rememberImagePicker { uri -> viewModel.setPhoto(uri.toString()) }
+    // The workout's own photo or video: taken / picked here, or chosen from the sets' pool.
+    val workoutMediaPicker = rememberMediaPicker(prefix = "session") { uri, _ -> viewModel.setPhoto(uri.toString()) }
 
     if (showAddPicker) {
         ExercisePickerDialog(
@@ -150,18 +157,17 @@ fun WorkoutSessionScreen(
     }
 
     val photoUri = session?.photoUri
-    if (showPhoto && photoUri != null) {
-        SessionPhotoDialog(
-            uriString = photoUri,
-            onDismiss = { showPhoto = false },
-            onReplace = {
+    if (showPhoto) {
+        WorkoutMediaDialog(
+            current = photoUri,
+            pool = setMedia.map { it.uri },
+            onAssign = { viewModel.setPhoto(it) },
+            onAdd = {
                 showPhoto = false
-                photoPicker.launch()
+                workoutMediaPicker.launch()
             },
-            onRemove = {
-                showPhoto = false
-                viewModel.setPhoto(null)
-            }
+            onRemove = { viewModel.setPhoto(null) },
+            onDismiss = { showPhoto = false }
         )
     }
 
@@ -169,8 +175,8 @@ fun WorkoutSessionScreen(
         listOf(
             ThirdAction(
                 icon = if (photoUri == null) Icons.Default.AddAPhoto else Icons.Default.Photo,
-                label = "Photo",
-                onClick = { if (photoUri == null) photoPicker.launch() else showPhoto = true }
+                label = "Media",
+                onClick = { showPhoto = true }
             ),
             ThirdAction(icon = Icons.Default.Delete, label = "Discard", onClick = { confirmDiscard = true }),
             ThirdAction(
@@ -198,11 +204,12 @@ fun WorkoutSessionScreen(
         deriveLogger(state, previous, derivedCache.last).also { derivedCache.last = it }
     }
     val cards = derived.cards
+    val mediaBySet = remember(setMedia) { setMedia.groupBy { it.setId } }
     val exerciseNames = remember(cards, exerciseById) {
         cards.map { card -> card.exerciseId?.let { id -> exerciseById[id]?.name } }
     }
     val bodyweightKg = session?.bodyweightKg ?: 0.0
-    val env = remember(exercises, exerciseById, metaById, suggestions, bodyweightKg, settings.trackRpe, settings.targetReps) {
+    val env = remember(exercises, exerciseById, metaById, suggestions, bodyweightKg, settings) {
         LoggerEnv(
             exercises = exercises,
             byId = exerciseById,
@@ -210,7 +217,8 @@ fun WorkoutSessionScreen(
             suggestions = suggestions,
             bodyweightKg = bodyweightKg,
             showRpe = settings.trackRpe,
-            showTargets = settings.targetReps
+            showTargets = settings.targetReps,
+            emptyFieldDisplay = settings.emptyFieldDisplay
         )
     }
 
@@ -237,7 +245,9 @@ fun WorkoutSessionScreen(
                     cards = cards,
                     depth = derived.depth,
                     previousOf = derived.previousOf,
-                    env = env
+                    env = env,
+                    focused = focusedRow,
+                    media = mediaBySet
                 )
                 LoggerPager(
                     data = data,

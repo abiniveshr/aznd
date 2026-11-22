@@ -1,11 +1,13 @@
 package com.ashrdev.aznd.data.workout
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.ashrdev.aznd.domain.workout.SetKind
 import com.ashrdev.aznd.domain.workout.SetRow
+import com.ashrdev.aznd.domain.workout.SetTag
 
 /** One row of a workout's template (what the builder edits). One flat table, no per-exercise table. */
 @Entity(tableName = "template_set", indices = [Index("workoutId"), Index("exerciseId")])
@@ -20,7 +22,9 @@ data class TemplateSet(
     val kind: SetKind,
     val parentSetId: Long?,
     val targetMin: Int?,
-    val targetMax: Int?
+    val targetMax: Int?,
+    /** Warm-up / top-set flag; null = ordinary set. Added in version 24. */
+    val tag: SetTag? = null
 )
 
 /**
@@ -76,23 +80,31 @@ data class LoggedSet(
     val weightKg: Double? = null,
     val reps: Int? = null,
     val durationSec: Int? = null,
-    val rpe: Double? = null
+    val rpe: Double? = null,
+    /** Copied from the template row when the session starts; can be changed while logging. */
+    val tag: SetTag? = null,
+    /**
+     * Unused since version 25: a set now counts as completed once all its data is entered (see
+     * completionOf). The column stays so the table needn't be rebuilt; always written false.
+     */
+    @ColumnInfo(defaultValue = "0") val done: Boolean = false
 )
 
 fun TemplateSet.toRow(): SetRow = SetRow(
     id = id, position = position, exerciseId = exerciseId, kind = kind, parentId = parentSetId,
-    targetMin = targetMin, targetMax = targetMax
+    targetMin = targetMin, targetMax = targetMax, tag = tag
 )
 
 fun LoggedSet.toRow(): SetRow = SetRow(
     id = id, position = position, exerciseId = exerciseId, kind = kind, parentId = parentSetId,
     targetMin = targetMin, targetMax = targetMax,
-    weightKg = weightKg, reps = reps, durationSec = durationSec, rpe = rpe
+    weightKg = weightKg, reps = reps, durationSec = durationSec, rpe = rpe, tag = tag
 )
 
 internal fun SetRow.toLoggedSet(sessionId: Long, exerciseId: Long, parentSetId: Long?, id: Long = 0): LoggedSet =
     LoggedSet(
         id = id, sessionId = sessionId, position = position, exerciseId = exerciseId, kind = kind,
         parentSetId = parentSetId, targetMin = targetMin, targetMax = targetMax,
-        weightKg = weightKg, reps = reps, durationSec = durationSec, rpe = rpe
+        weightKg = weightKg, reps = reps, durationSec = durationSec, rpe = rpe,
+        tag = tag.takeIf { kind != SetKind.DROP }
     )

@@ -29,7 +29,10 @@ object PhotoStore {
         context: Context,
         uri: Uri,
         maxDimension: Int = 1200
-    ): Bitmap? = runCatching {
+    ): Bitmap? = if (MediaFiles.isVideo(uri.toString())) {
+        // A video shows its first frame wherever a photo would be drawn (cards, history, share cards).
+        MediaFiles.videoFrame(context, uri, maxDimension)
+    } else runCatching {
         val bounds = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
         }

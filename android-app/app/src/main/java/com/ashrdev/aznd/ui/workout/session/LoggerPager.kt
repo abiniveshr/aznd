@@ -1,29 +1,37 @@
 package com.ashrdev.aznd.ui.workout.session
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
-import com.ashrdev.aznd.ui.components.AlertDialog
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -38,60 +46,92 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.ashrdev.aznd.ui.common.SlidingPageTitle
-import com.ashrdev.aznd.ui.components.Card
-import com.ashrdev.aznd.ui.components.OutlinedButton
-import com.ashrdev.aznd.ui.components.OutlinedTextField
 import com.ashrdev.aznd.data.workout.Exercise
+import com.ashrdev.aznd.data.workout.SetMedia
+import com.ashrdev.aznd.domain.workout.EmptyFieldDisplay
 import com.ashrdev.aznd.domain.workout.ExerciseMeta
 import com.ashrdev.aznd.domain.workout.LogField
 import com.ashrdev.aznd.domain.workout.SetCard
+import com.ashrdev.aznd.domain.workout.SetCompletion
+import com.ashrdev.aznd.domain.workout.SetDisplay
 import com.ashrdev.aznd.domain.workout.SetKind
+import com.ashrdev.aznd.domain.workout.SetProjection
 import com.ashrdev.aznd.domain.workout.SetRow
+import com.ashrdev.aznd.domain.workout.SetTag
 import com.ashrdev.aznd.domain.workout.Suggestion
 import com.ashrdev.aznd.domain.workout.canonicalFieldText
+import com.ashrdev.aznd.domain.workout.collapsedValues
+import com.ashrdev.aznd.domain.workout.completedText
+import com.ashrdev.aznd.domain.workout.completionOf
+import com.ashrdev.aznd.domain.workout.displayOf
+import com.ashrdev.aznd.domain.workout.earlierSetFor
+import com.ashrdev.aznd.domain.workout.fieldDisplayText
 import com.ashrdev.aznd.domain.workout.fieldLabelWithTarget
 import com.ashrdev.aznd.domain.workout.fieldLayout
 import com.ashrdev.aznd.domain.workout.fieldText
-import com.ashrdev.aznd.domain.workout.formatKcal
-import com.ashrdev.aznd.domain.workout.label
-import com.ashrdev.aznd.domain.workout.rowsKcal
+import com.ashrdev.aznd.domain.workout.openRowId
+import com.ashrdev.aznd.domain.workout.projectSet
+import com.ashrdev.aznd.domain.workout.projectionText
 import com.ashrdev.aznd.domain.workout.setLabels
 import com.ashrdev.aznd.domain.workout.suggestionField
 import com.ashrdev.aznd.domain.workout.suggestionText
 import com.ashrdev.aznd.domain.workout.targetLabel
+import com.ashrdev.aznd.domain.workout.topSetSubtext
+import com.ashrdev.aznd.ui.common.MediaThumb
+import com.ashrdev.aznd.ui.common.MediaViewerDialog
+import com.ashrdev.aznd.ui.common.SlidingPageTitle
+import com.ashrdev.aznd.ui.common.rememberMediaPicker
+import com.ashrdev.aznd.ui.components.AlertDialog
+import com.ashrdev.aznd.ui.components.Card
+import com.ashrdev.aznd.ui.components.OutlinedButton
+import com.ashrdev.aznd.ui.components.OutlinedTextField
+import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.workout.ConnectorInfo
+import com.ashrdev.aznd.ui.workout.SetTagMenuItems
 import com.ashrdev.aznd.ui.workout.connectorInfo
 import com.ashrdev.aznd.ui.workout.exercise.ExercisePicker
 import com.ashrdev.aznd.ui.workout.exercise.MuscleBadge
 import com.ashrdev.aznd.ui.workout.treeConnector
-import com.ashrdev.aznd.ui.theme.Space
 
 private val Indent = 20.dp
 private val TouchTarget = 48.dp
 
+/** Height of a collapsed set line; the tree connector's elbow meets its middle. */
+private val CollapsedHeight = 48.dp
+
 /**
  * What does not change while typing. One instance is shared by every card, so a card whose own
  * rows are unchanged skips recomposition.
+ * [emptyFieldDisplay] is what an empty input box shows (WorkoutSettings.emptyFieldDisplay).
  */
 class LoggerEnv(
     val exercises: List<Exercise>,
@@ -100,9 +140,15 @@ class LoggerEnv(
     val suggestions: Map<Long, Suggestion>,
     val bodyweightKg: Double,
     val showRpe: Boolean,
-    val showTargets: Boolean
+    val showTargets: Boolean,
+    val emptyFieldDisplay: EmptyFieldDisplay = EmptyFieldDisplay.PROJECTED
 ) {
     val metaOf: (Long) -> ExerciseMeta? = { id -> meta[id] }
+
+    fun completion(row: SetRow): SetCompletion {
+        val type = row.exerciseId?.let { byId[it]?.type } ?: return SetCompletion.EMPTY
+        return completionOf(row, type, showRpe)
+    }
 }
 
 /** Everything the card list needs; bundled so the stateless composables stay readable. */
@@ -111,23 +157,25 @@ class LoggerData(
     val cards: List<SetCard>,
     val depth: Map<Long, Int>,
     val previousOf: Map<Long, SetRow>,
-    val env: LoggerEnv
+    val env: LoggerEnv,
+    /** The set the user opened last (LoggerViewModel.focusedRow); see openRowId. */
+    val focused: Long? = null,
+    /** Photos / videos per set id (LoggerViewModel.setMedia). */
+    val media: Map<Long, List<SetMedia>> = emptyMap()
 )
 
 /** The focus order of one card's inputs: [next] is where the keyboard's Next key goes (null on the last). */
 private class FieldFocus(val requester: FocusRequester, val next: FocusRequester?)
 
 /**
- * The running workout: one exercise card per page, swiped horizontally with snapping, so a whole
- * exercise is always in view (the next and previous cards peek in at the edges). A card taller
- * than the screen scrolls vertically on its own page.
+ * The running workout: one exercise card per page, swiped horizontally with snapping (the next
+ * and previous cards peek in at the edges). A card taller than the screen scrolls vertically.
  *
- * Under each card sit "Add set" and "Delete exercise" (skips the exercise in this session only).
- * They follow the last set; once the sets fill the screen they stay pinned just above the bottom
- * bar while the sets scroll. The last page holds "Add exercise"; adding one swipes to the new
- * card. A header shows the estimated total and which exercise this is.
- * [bottomPadding] keeps the content clear of the bottom bar. The caller owns [pagerState] (it
- * needs the current page for the top bar title) and must give it cards.size + 1 pages.
+ * Inside each card exactly one set is open; the rest are one-line summaries. "Add set" and
+ * "Delete exercise" (skips the exercise in this session only) sit at the bottom of the card. The
+ * last page holds "Add exercise"; adding one swipes to the new card. A header shows which exercise
+ * this is. [bottomPadding] keeps the content clear of the bottom bar. The caller owns [pagerState]
+ * (it needs the current page for the top bar title) and must give it cards.size + 1 pages.
  * [undoVisible] shows the "Set deleted" strip that calls [LoggerActions.onUndoDelete].
  */
 @Composable
@@ -142,8 +190,14 @@ fun LoggerPager(
 ) {
     val cards = data.cards
     val env = data.env
-    val totalKcal = remember(data.rows, env) { rowsKcal(data.rows, env.metaOf, env.bodyweightKg) }
     var cardToDelete by remember { mutableStateOf<SetCard?>(null) }
+    var viewing by remember { mutableStateOf<SetMedia?>(null) }
+
+    // One picker for every set: the camera button says which set the result belongs to.
+    var mediaFor by remember { mutableLongStateOf(0L) }
+    val mediaPicker = rememberMediaPicker(prefix = "set") { uri, video ->
+        actions.onSetMedia(mediaFor, uri.toString(), video)
+    }
 
     cardToDelete?.let { card ->
         val name = card.exerciseId?.let { env.byId[it]?.name } ?: "this exercise"
@@ -161,6 +215,17 @@ fun LoggerPager(
         )
     }
 
+    viewing?.let { m ->
+        MediaViewerDialog(
+            uri = m.uri,
+            onDismiss = { viewing = null },
+            onDelete = {
+                viewing = null
+                actions.onDeleteMedia(m.id)
+            }
+        )
+    }
+
     // A card was added: bring it into view.
     var lastCount by remember { mutableIntStateOf(cards.size) }
     LaunchedEffect(cards.size) {
@@ -174,13 +239,8 @@ fun LoggerPager(
                 .fillMaxWidth()
                 .padding(horizontal = Space.lg, vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.End
         ) {
-            Text(
-                text = "Estimated total: ${formatKcal(totalKcal)}",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             // The counter drifts and cross-fades with the swipe, like a top-bar title.
             ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) {
                 SlidingPageTitle(
@@ -206,7 +266,6 @@ fun LoggerPager(
             }
         ) { page ->
             val card = cards.getOrNull(page)
-            val hasButtons = card != null && card.exerciseId != null
             val scroll = rememberScrollState()
 
             // A set was added: scroll down to it.
@@ -221,45 +280,30 @@ fun LoggerPager(
                 }
             }
 
-            Column(modifier = Modifier.fillMaxSize()) {
-                // fill = false: a short card keeps its buttons right under the last set; a tall one
-                // takes the free height, scrolls, and leaves the buttons pinned above the bar.
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(scroll)
-                        .padding(top = Space.lg, bottom = if (hasButtons) 0.dp else bottomPadding)
-                ) {
-                    if (card != null) {
-                        LoggerCard(card, data.depth, data.previousOf, env, actions)
-                    } else {
-                        OutlinedButton(onClick = onAddExercise, modifier = Modifier.fillMaxWidth()) { Text("Add exercise") }
-                    }
-                }
-                if (card != null && hasButtons) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = Space.lg, bottom = bottomPadding),
-                        horizontalArrangement = Arrangement.spacedBy(Space.lg)
-                    ) {
-                        OutlinedButton(
-                            onClick = { actions.onAddSet(card.rows.first().id) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(Space.sm))
-                            Text("Add set", maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { cardToDelete = card },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                            Spacer(modifier = Modifier.width(Space.sm))
-                            Text("Delete exercise", maxLines = 1, color = MaterialTheme.colorScheme.error)
-                        }
-                    }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .padding(top = Space.lg, bottom = bottomPadding)
+            ) {
+                if (card != null) {
+                    LoggerCard(
+                        card = card,
+                        depth = data.depth,
+                        previousOf = data.previousOf,
+                        focused = data.focused,
+                        media = data.media,
+                        env = env,
+                        actions = actions,
+                        onCamera = { rowId ->
+                            mediaFor = rowId
+                            mediaPicker.launch()
+                        },
+                        onViewMedia = { viewing = it },
+                        onDeleteExercise = { cardToDelete = card }
+                    )
+                } else {
+                    OutlinedButton(onClick = onAddExercise, modifier = Modifier.fillMaxWidth()) { Text("Add exercise") }
                 }
             }
         }
@@ -295,20 +339,29 @@ private fun LoggerCard(
     card: SetCard,
     depth: Map<Long, Int>,
     previousOf: Map<Long, SetRow>,
+    focused: Long?,
+    media: Map<Long, List<SetMedia>>,
     env: LoggerEnv,
-    actions: LoggerActions
+    actions: LoggerActions,
+    onCamera: (rowId: Long) -> Unit,
+    onViewMedia: (SetMedia) -> Unit,
+    onDeleteExercise: () -> Unit
 ) {
     val first = card.rows.first()
     val exercise = card.exerciseId?.let { env.byId[it] }
-    val kcal = remember(card, env) { rowsKcal(card.rows, env.metaOf, env.bodyweightKg) }
-    // Connectors and the focus order only depend on which rows exist, not on typed values.
+    // Exactly one set is open; every other one is collapsed to a line.
+    val completion = card.rows.associate { it.id to env.completion(it) }
+    val openId = openRowId(card, focused) { completion[it.id] == SetCompletion.COMPLETE }
+    // Connectors only depend on which rows exist, not on typed values.
     val shape = card.rows.map { it.id to it.parentId }
     val connectors = remember(shape) { connectorInfo(card.rows) }
-    val fieldKeys = card.rows.flatMap { row ->
-        val type = row.exerciseId?.let { env.byId[it]?.type } ?: return@flatMap emptyList()
+    // Only the open set has input boxes, so the keyboard's Next key walks through that set alone.
+    val openRow = card.rows.firstOrNull { it.id == openId }
+    val fieldKeys = openRow?.let { row ->
+        val type = row.exerciseId?.let { env.byId[it]?.type } ?: return@let emptyList()
         val layout = fieldLayout(type, env.showRpe)
         (listOf(layout.big) + layout.second).map { row.id to it }
-    }
+    }.orEmpty()
     val focus = remember(fieldKeys) {
         val requesters = fieldKeys.map { FocusRequester() }
         val byRow = HashMap<Long, MutableMap<LogField, FieldFocus>>()
@@ -321,21 +374,12 @@ private fun LoggerCard(
         Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath)
-                Column(modifier = Modifier.weight(1f)) {
-                    ExercisePicker(
-                        selected = exercise,
-                        exercises = env.exercises,
-                        onPick = { actions.onPickCardExercise(first.id, it) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (exercise != null) {
-                        Text(
-                            text = "≈ ${formatKcal(kcal)} (estimated)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                ExercisePicker(
+                    selected = exercise,
+                    exercises = env.exercises,
+                    onPick = { actions.onPickCardExercise(first.id, it) },
+                    modifier = Modifier.weight(1f)
+                )
                 if (card.exerciseId == null) {
                     IconButton(onClick = { actions.onDelete(first.id) }) {
                         Icon(Icons.Default.Delete, contentDescription = "Remove card", tint = MaterialTheme.colorScheme.error)
@@ -346,17 +390,57 @@ private fun LoggerCard(
                 val labels = setLabels(card)
                 card.rows.forEach { row ->
                     key(row.id) {
+                        val rowCompletion = completion[row.id] ?: SetCompletion.EMPTY
+                        val display = displayOf(row, openId, rowCompletion)
+                        val rowType = row.exerciseId?.let { env.byId[it]?.type }
+                        // The projection is worked out on its own; the open set's boxes and the
+                        // collapsed line each decide how to show it.
+                        val projection = if (rowType != null && (display == SetDisplay.OPEN || display == SetDisplay.UPCOMING)) {
+                            projectSet(
+                                row = row,
+                                type = rowType,
+                                previous = previousOf[row.id],
+                                suggestion = env.suggestions[row.id],
+                                earlier = earlierSetFor(row, card.rows),
+                                targetsOn = env.showTargets
+                            )
+                        } else {
+                            null
+                        }
                         LoggerRow(
                             row = row,
+                            display = display,
+                            completion = rowCompletion,
+                            projection = projection,
                             depth = depth[row.id] ?: 0,
                             label = labels[row.id].orEmpty(),
                             connector = connectors[row.id],
                             previous = previousOf[row.id],
                             suggestion = env.suggestions[row.id],
                             focus = focus[row.id].orEmpty(),
+                            media = media[row.id].orEmpty(),
                             env = env,
-                            actions = actions
+                            actions = actions,
+                            onCamera = { onCamera(row.id) },
+                            onViewMedia = onViewMedia
                         )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = Space.sm),
+                    horizontalArrangement = Arrangement.spacedBy(Space.md)
+                ) {
+                    OutlinedButton(onClick = { actions.onAddSet(first.id) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.width(Space.sm))
+                        Text("Add set", maxLines = 1)
+                    }
+                    OutlinedButton(onClick = onDeleteExercise, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(modifier = Modifier.width(Space.sm))
+                        Text("Delete exercise", maxLines = 1, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -367,22 +451,31 @@ private fun LoggerCard(
 @Composable
 private fun LoggerRow(
     row: SetRow,
+    display: SetDisplay,
+    completion: SetCompletion,
+    projection: SetProjection?,
     depth: Int,
     label: String,
     connector: ConnectorInfo?,
     previous: SetRow?,
     suggestion: Suggestion?,
     focus: Map<LogField, FieldFocus>,
+    media: List<SetMedia>,
     env: LoggerEnv,
-    actions: LoggerActions
+    actions: LoggerActions,
+    onCamera: () -> Unit,
+    onViewMedia: (SetMedia) -> Unit
 ) {
     val exercise = row.exerciseId?.let { env.byId[it] }
+    val open = display == SetDisplay.OPEN
     val lineColor = MaterialTheme.colorScheme.outline
     val nested = if (depth > 0 && connector != null) {
-        Modifier.treeConnector(
-            lineColor, Indent, connector, gap = 8.dp,
-            elbowY = if (row.kind == SetKind.SUPERSET) 28.dp else TouchTarget / 2
-        )
+        val elbow = when {
+            !open -> CollapsedHeight / 2
+            row.kind == SetKind.SUPERSET -> 28.dp
+            else -> TouchTarget / 2
+        }
+        Modifier.treeConnector(lineColor, Indent, connector, gap = 8.dp, elbowY = elbow)
     } else {
         Modifier
     }
@@ -390,59 +483,251 @@ private fun LoggerRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = Indent * depth)
-            .then(nested),
+            .then(nested)
+            .animateContentSize(),
         verticalArrangement = Arrangement.spacedBy(Space.sm)
     ) {
-        if (row.kind == SetKind.SUPERSET) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath, size = 28.dp)
-                ExercisePicker(
-                    selected = exercise,
-                    exercises = env.exercises,
-                    onPick = { actions.onPickRowExercise(row.id, it) },
-                    modifier = Modifier.weight(1f),
-                    label = "Superset exercise"
+        if (open) {
+            OpenSetContent(row, completion, label, exercise, projection, previous, suggestion, focus, media, env, actions, onCamera, onViewMedia)
+        } else {
+            CollapsedSetLine(row, display, projection, label, exercise, media.size, env, onOpen = { actions.onOpen(row.id) })
+        }
+    }
+}
+
+/** The open set: its inputs (showing the projected value while empty), hints, "Previous:", camera and media. */
+@Composable
+private fun OpenSetContent(
+    row: SetRow,
+    completion: SetCompletion,
+    label: String,
+    exercise: Exercise?,
+    projection: SetProjection?,
+    previous: SetRow?,
+    suggestion: Suggestion?,
+    focus: Map<LogField, FieldFocus>,
+    media: List<SetMedia>,
+    env: LoggerEnv,
+    actions: LoggerActions,
+    onCamera: () -> Unit,
+    onViewMedia: (SetMedia) -> Unit
+) {
+    if (row.kind == SetKind.SUPERSET) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath, size = 28.dp)
+            ExercisePicker(
+                selected = exercise,
+                exercises = env.exercises,
+                onPick = { actions.onPickRowExercise(row.id, it) },
+                modifier = Modifier.weight(1f),
+                label = "Superset exercise"
+            )
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CompletionIcon(completion)
+        Spacer(modifier = Modifier.width(Space.sm))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            topSetSubtext(row)?.let { TopSetSubtext(it) }
+        }
+        // Only the open set has a camera: photos / videos go to this set (and the workout's pool).
+        IconButton(onClick = onCamera, modifier = Modifier.size(TouchTarget)) {
+            Icon(Icons.Default.AddAPhoto, contentDescription = "Add photo or video to this set")
+        }
+        IconButton(onClick = { actions.onDuplicate(row.id) }, modifier = Modifier.size(TouchTarget)) {
+            Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate")
+        }
+        IconButton(onClick = { actions.onDelete(row.id) }, modifier = Modifier.size(TouchTarget)) {
+            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+        }
+        LoggerMenu(
+            row = row,
+            onSuperset = { actions.onSuperset(row.id) },
+            onDrop = { actions.onDrop(row.id) },
+            onTag = { actions.onTag(row.id, it) }
+        )
+    }
+    if (exercise != null) {
+        LoggerFields(row, exercise, projection, previous, suggestion, focus, env, actions)
+        val prev = previous?.let { formatPreviousSet(exercise.type, it, env.showRpe) }
+        if (previous != null && prev != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = TouchTarget)
+                    .clickable(onClickLabel = "Use previous values", role = Role.Button) {
+                        actions.onFillPrevious(row.id, previous)
+                    },
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = "Previous: $prev",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            IconButton(onClick = { actions.onDuplicate(row.id) }, modifier = Modifier.size(TouchTarget)) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate")
-            }
-            IconButton(onClick = { actions.onDelete(row.id) }, modifier = Modifier.size(TouchTarget)) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
-            }
-            LoggerMenu(onSuperset = { actions.onSuperset(row.id) }, onDrop = { actions.onDrop(row.id) })
-        }
-        if (exercise != null) {
-            LoggerFields(row, exercise, suggestion, focus, env, actions)
-            val prev = previous?.let { formatPreviousSet(exercise.type, it, env.showRpe) }
-            if (previous != null && prev != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = TouchTarget)
-                        .clickable(onClickLabel = "Use previous values", role = Role.Button) {
-                            actions.onFillPrevious(row.id, previous)
-                        },
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Text(
-                        text = "Previous: $prev",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+    }
+    if (media.isNotEmpty()) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Space.sm)
+        ) {
+            media.forEach { m -> MediaThumb(m.uri, size = 56.dp, onClick = { onViewMedia(m) }) }
         }
     }
+}
+
+/**
+ * A collapsed set: one tappable line. Completed and partial sets show what was entered; upcoming
+ * sets show their projected values and a single "Projected" tablet. Tapping opens the set (and
+ * collapses the one that was open).
+ */
+@Composable
+private fun CollapsedSetLine(
+    row: SetRow,
+    display: SetDisplay,
+    projection: SetProjection?,
+    label: String,
+    exercise: Exercise?,
+    mediaCount: Int,
+    env: LoggerEnv,
+    onOpen: () -> Unit
+) {
+    val type = exercise?.type
+    val upcoming = display == SetDisplay.UPCOMING
+    val glimpse = when {
+        type == null -> null
+        upcoming -> projection?.let { collapsedValues(row, type, it) }?.takeIf { !it.isEmpty }?.let { projectionText(type, it) }
+        else -> completedText(type, row, env.showRpe)
+    } ?: "—"
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = CollapsedHeight)
+            .clickable(onClickLabel = "Open set", role = Role.Button, onClick = onOpen),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.sm)
+    ) {
+        CompletionIcon(
+            when (display) {
+                SetDisplay.COMPLETED -> SetCompletion.COMPLETE
+                SetDisplay.PARTIAL -> SetCompletion.PARTIAL
+                else -> SetCompletion.EMPTY
+            }
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            if (row.kind == SetKind.SUPERSET && exercise != null) {
+                Text(
+                    exercise.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            topSetSubtext(row)?.let { TopSetSubtext(it) }
+        }
+        if (mediaCount > 0) {
+            Icon(
+                Icons.Default.PhotoCamera,
+                contentDescription = "$mediaCount photos or videos",
+                tint = muted,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Text(
+            text = glimpse,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (upcoming) muted else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1.4f)
+        )
+        if (upcoming) ProjectedTablet()
+    }
+}
+
+/**
+ * Filled tick = every required value entered; hollow tick on a dashed ring = partly entered;
+ * empty ring = nothing entered yet.
+ */
+@Composable
+private fun CompletionIcon(completion: SetCompletion) {
+    val size = Modifier.size(20.dp)
+    when (completion) {
+        SetCompletion.COMPLETE -> Icon(
+            Icons.Default.CheckCircle,
+            contentDescription = "Complete",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = size
+        )
+        SetCompletion.PARTIAL -> PartialTick(MaterialTheme.colorScheme.primary, size.semantics { contentDescription = "Partly entered" })
+        SetCompletion.EMPTY -> Icon(
+            Icons.Outlined.Circle,
+            contentDescription = "Not started",
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = size
+        )
+    }
+}
+
+/** A hollow tick inside a dashed circle. */
+@Composable
+private fun PartialTick(color: Color, modifier: Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.8.dp.toPx()
+        val radius = size.minDimension / 2f - stroke
+        val dash = (2f * Math.PI.toFloat() * radius) / 16f
+        drawCircle(
+            color = color,
+            radius = radius,
+            style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash * 0.6f, dash * 0.4f)))
+        )
+        val w = size.width
+        val h = size.height
+        val tick = Path().apply {
+            moveTo(w * 0.30f, h * 0.52f)
+            lineTo(w * 0.45f, h * 0.66f)
+            lineTo(w * 0.71f, h * 0.38f)
+        }
+        drawPath(tick, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** The single "Projected" pill on an upcoming set. */
+@Composable
+private fun ProjectedTablet() {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Text(
+            "Projected",
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp)
+        )
+    }
+}
+
+/** "Top set" under the caption: only for a set the user flagged explicitly. */
+@Composable
+private fun TopSetSubtext(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
 private fun LoggerFields(
     row: SetRow,
     exercise: Exercise,
+    projection: SetProjection?,
+    previous: SetRow?,
     suggestion: Suggestion?,
     focus: Map<LogField, FieldFocus>,
     env: LoggerEnv,
@@ -453,6 +738,8 @@ private fun LoggerFields(
     val fillsField = suggestionField(exercise.type)
     // Hide the hint once the field already holds that value.
     val hint = suggestion?.takeIf { fillsField != null && fieldText(row, fillsField) != fieldText(applySuggestion(row, exercise, it), fillsField) }
+    // What an empty box shows is chosen separately from the projection itself (a future setting).
+    fun shown(field: LogField): String? = fieldDisplayText(field, env.emptyFieldDisplay, projection, previous)
 
     @Composable
     fun hintFor(field: LogField) {
@@ -469,13 +756,19 @@ private fun LoggerFields(
     }
 
     hintFor(layout.big)
-    LogInput(row, layout.big, fieldLabelWithTarget(layout.big, target), big = true, actions = actions, focus = focus[layout.big], modifier = Modifier.fillMaxWidth())
+    LogInput(
+        row, layout.big, fieldLabelWithTarget(layout.big, target), shown(layout.big),
+        big = true, actions = actions, focus = focus[layout.big], modifier = Modifier.fillMaxWidth()
+    )
     if (layout.second.isNotEmpty()) {
         Column {
             layout.second.forEach { hintFor(it) }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
                 layout.second.forEach { f ->
-                    LogInput(row, f, fieldLabelWithTarget(f, target), big = false, actions = actions, focus = focus[f], modifier = Modifier.weight(1f))
+                    LogInput(
+                        row, f, fieldLabelWithTarget(f, target), shown(f),
+                        big = false, actions = actions, focus = focus[f], modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -487,17 +780,21 @@ private fun applySuggestion(row: SetRow, exercise: Exercise, s: Suggestion): Set
     com.ashrdev.aznd.domain.workout.applySuggestionTo(row, exercise.type, s.fieldKg)
 
 /**
- * One input box. The user's text is kept locally while typing; only valid text is stored (invalid
- * keeps the old value, blank clears it). The text is replaced from the stored value only when that
- * value CHANGED from outside (a tapped suggestion) or when focus leaves the box.
- * The keyboard's action key goes to [FieldFocus.next]; the last box of a card gets Done, which closes
- * the keyboard (with no KeyboardActions given, Compose's default for Next moves focus and for Done hides it).
+ * One input box. The label ("Weight kg") sits on the border; while the box is empty it shows
+ * [displayWhenEmpty] greyed (the projected value by default). That text is display only: it is
+ * never stored and never makes the set complete.
+ * The user's text is kept locally while typing; only valid text is stored (invalid keeps the old
+ * value, blank clears it). The text is replaced from the stored value only when that value
+ * CHANGED from outside (a tapped suggestion) or when focus leaves the box.
+ * The keyboard's action key goes to [FieldFocus.next]; on the set's last box it is Done, which
+ * closes the keyboard and, once the set is complete, opens the next unfinished set.
  */
 @Composable
 private fun LogInput(
     row: SetRow,
     field: LogField,
     label: String,
+    displayWhenEmpty: String?,
     big: Boolean,
     actions: LoggerActions,
     focus: FieldFocus?,
@@ -530,13 +827,22 @@ private fun LogInput(
             keyboardType = if (whole) KeyboardType.Number else KeyboardType.Decimal,
             imeAction = if (after != null) ImeAction.Next else ImeAction.Done
         ),
+        keyboardActions = if (after != null) {
+            KeyboardActions.Default
+        } else {
+            KeyboardActions(onDone = {
+                defaultKeyboardAction(ImeAction.Done)
+                actions.onAdvance(row.id)
+            })
+        },
         textStyle = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.bodyLarge,
+        displayWhenEmpty = displayWhenEmpty,
         modifier = modifier.then(order).onFocusChanged { if (!it.isFocused) text = latestStored }
     )
 }
 
 @Composable
-private fun LoggerMenu(onSuperset: () -> Unit, onDrop: () -> Unit) {
+private fun LoggerMenu(row: SetRow, onSuperset: () -> Unit, onDrop: () -> Unit, onTag: (SetTag?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(TouchTarget)) {
@@ -545,6 +851,9 @@ private fun LoggerMenu(onSuperset: () -> Unit, onDrop: () -> Unit) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Superset") }, onClick = { open = false; onSuperset() })
             DropdownMenuItem(text = { Text("Drop set") }, onClick = { open = false; onDrop() })
+            if (row.kind != SetKind.DROP) {
+                SetTagMenuItems(current = row.tag, onTag = { open = false; onTag(it) })
+            }
         }
     }
 }

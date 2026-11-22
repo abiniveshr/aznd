@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
@@ -175,7 +176,14 @@ fun OutlinedTextField(
     label: @Composable (() -> Unit)? = null,
     singleLine: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    textStyle: TextStyle = LocalTextStyle.current
+    textStyle: TextStyle = LocalTextStyle.current,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /**
+     * Greyed text shown inside the box while it is EMPTY (e.g. a projected value). With it, the
+     * label always sits on the border, so label and display value are both visible. It is never
+     * part of [value].
+     */
+    displayWhenEmpty: String? = null
 ) {
     val style = LocalAzndStyle.current
     val width = style.fieldBorder
@@ -183,7 +191,8 @@ fun OutlinedTextField(
     val shape = OutlinedTextFieldDefaults.shape
 
     val underline = style.fieldBorderLine && width > 0.dp
-    val needsCustom = underline || if (width <= 0.dp) !cardFill.isPlain else width != 1.dp
+    // Material's own field hides the label inside an empty box, so a display value needs the hand-built one.
+    val needsCustom = displayWhenEmpty != null || underline || if (width <= 0.dp) !cardFill.isPlain else width != 1.dp
     if (needsCustom) {
         CustomOutlinedField(
             value = value,
@@ -195,7 +204,9 @@ fun OutlinedTextField(
             textStyle = textStyle,
             fill = if (width <= 0.dp) cardFill else null,
             shape = shape,
-            borderWidth = if (underline) 0.dp else width
+            borderWidth = if (underline) 0.dp else width,
+            keyboardActions = keyboardActions,
+            displayWhenEmpty = displayWhenEmpty
         )
         return
     }
@@ -219,6 +230,7 @@ fun OutlinedTextField(
         label = label,
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         textStyle = textStyle,
         colors = colors
     )
@@ -239,7 +251,9 @@ private fun CustomOutlinedField(
     textStyle: TextStyle,
     fill: com.ashrdev.aznd.ui.theme.ResolvedFill?,
     shape: Shape,
-    borderWidth: Dp
+    borderWidth: Dp,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    displayWhenEmpty: String? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
@@ -265,12 +279,26 @@ private fun CustomOutlinedField(
         textStyle = textStyle.merge(TextStyle(color = textColor)),
         cursorBrush = SolidColor(scheme.primary),
         keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         singleLine = singleLine,
         interactionSource = interactionSource,
         decorationBox = { innerTextField ->
+            val showDisplay = displayWhenEmpty != null && value.isEmpty()
             OutlinedTextFieldDefaults.DecorationBox(
-                value = value,
-                innerTextField = innerTextField,
+                // A non-empty value here keeps the label up on the border while the display value shows.
+                value = if (displayWhenEmpty != null && value.isEmpty()) " " else value,
+                innerTextField = {
+                    Box {
+                        if (showDisplay) {
+                            androidx.compose.material3.Text(
+                                text = displayWhenEmpty.orEmpty(),
+                                style = textStyle.merge(TextStyle(color = scheme.onSurfaceVariant.copy(alpha = 0.6f))),
+                                maxLines = 1
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
                 enabled = true,
                 singleLine = singleLine,
                 visualTransformation = VisualTransformation.None,

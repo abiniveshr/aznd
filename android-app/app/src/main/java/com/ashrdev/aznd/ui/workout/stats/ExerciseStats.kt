@@ -24,6 +24,7 @@ import com.ashrdev.aznd.domain.GraphStyle
 import com.ashrdev.aznd.domain.workout.LoggedSetData
 import com.ashrdev.aznd.domain.PointTint
 import com.ashrdev.aznd.domain.workout.SetKind
+import com.ashrdev.aznd.domain.workout.SetTag
 import com.ashrdev.aznd.ui.common.StatsGraph
 import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import com.ashrdev.aznd.ui.workout.exercise.ExercisePicker
@@ -112,7 +113,7 @@ suspend fun loadExerciseStatsAllSessions(viewModel: WorkoutViewModel, exercise: 
 
 /**
  * Converts logged sets to the shape [buildExerciseStatsData] expects, following [E1rmCalculator]:
- * DROP rows and sets without reps are skipped, and the weight handed on is the effective load
+ * DROP rows, warm-ups and sets without reps are skipped, and the weight handed on is the effective load
  * (bodyweight x share + extra for the two bodyweight types, so assisted negative weights reduce
  * the load; the plain weight otherwise). Sets whose load is not above zero are skipped, as the
  * calculator treats them as ineligible. Timed holds have no 1RM, so they yield no points.
@@ -126,7 +127,7 @@ fun allSessionSetPoints(
     val profile = exercise.toProfile()
     return rows.mapNotNull { r ->
         val reps = r.reps ?: return@mapNotNull null
-        if (r.kind == SetKind.DROP || reps <= 0) return@mapNotNull null
+        if (r.kind == SetKind.DROP || r.tag == SetTag.WARMUP || reps <= 0) return@mapNotNull null
         val load = calculator.load(profile, r.bodyweightKg, r.weightKg)
         if (load <= 0.0) return@mapNotNull null
         ExerciseSetPoint(sessionId = r.sessionId, startedAt = r.startedAt, value = reps, weight = load, rpe = r.rpe)

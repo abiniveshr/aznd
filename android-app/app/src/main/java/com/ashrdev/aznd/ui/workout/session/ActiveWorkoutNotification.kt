@@ -13,7 +13,10 @@ import com.ashrdev.aznd.data.workout.EMPTY_WORKOUT_ID
 import com.ashrdev.aznd.data.workout.FREESTYLE_NAME
 import com.ashrdev.aznd.data.workout.WorkoutSettingsStore
 import com.ashrdev.aznd.data.workout.toRow
+import com.ashrdev.aznd.domain.workout.ExerciseType
+import com.ashrdev.aznd.domain.workout.SetCompletion
 import com.ashrdev.aznd.domain.workout.SetRow
+import com.ashrdev.aznd.domain.workout.completionOf
 import com.ashrdev.aznd.reminders.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,10 +48,17 @@ object ActiveWorkoutNotification {
     /** One sync at a time, so an older database read cannot be posted after a newer one. */
     private val syncLock = Mutex()
 
-    /** A set counts once it has reps or seconds, like the Finish summary. Returns done to total. */
-    fun setCounts(rows: List<SetRow>): Pair<Int, Int> {
+    /**
+     * A set counts once all its data is entered (completionOf), the same rule the logger uses for
+     * its ticks. [typeOf] gives each exercise's type. Returns done to total.
+     */
+    fun setCounts(rows: List<SetRow>, typeOf: (Long) -> ExerciseType?, rpeOn: Boolean): Pair<Int, Int> {
         val sets = rows.filter { it.exerciseId != null }
-        return sets.count { (it.reps ?: 0) > 0 || (it.durationSec ?: 0) > 0 } to sets.size
+        val done = sets.count { r ->
+            val type = r.exerciseId?.let(typeOf) ?: return@count false
+            completionOf(r, type, rpeOn) == SetCompletion.COMPLETE
+        }
+        return done to sets.size
     }
 
     /** "Leg workout is in progress"; a name already ending in "workout" is not doubled; no name means Freestyle. */
@@ -117,7 +127,9 @@ object ActiveWorkoutNotification {
             if (session == null || name == null || !WorkoutSettingsStore.activeNotificationOn(app)) {
                 cancel(app)
             } else {
-                val (done, total) = setCounts(db.sessionDao().setsFor(session.id).map { it.toRow() })
+                val rows = db.sessionDao().setsFor(session.id).map { it.toRow() }
+                val types = db.exerciseDao().getByIds(rows.mapNotNull { it.exerciseId }.distinct()).associate { it.id to it.type }
+                val (done, total) = setCounts(rows, { types[it] }, WorkoutSettingsStore.trackRpeOn(app))
                 show(app, session.id, name, session.startedAt, done, total)
             }
         }

@@ -53,6 +53,7 @@ import com.ashrdev.aznd.domain.workout.SetKind
 import com.ashrdev.aznd.domain.workout.SetRow
 import com.ashrdev.aznd.domain.workout.previousRowFor
 import com.ashrdev.aznd.domain.workout.setLabels
+import com.ashrdev.aznd.domain.workout.topSetSubtext
 import com.ashrdev.aznd.domain.workout.targetLabel
 import com.ashrdev.aznd.ui.common.PrimaryAction
 import com.ashrdev.aznd.ui.common.ScreenScaffold
@@ -324,7 +325,8 @@ private fun WorkoutPage(
                                 ?.let { formatPreviousSet(rowExercise?.type ?: ExerciseType.WEIGHTED, it, false) }
                             Column(modifier = Modifier.padding(start = if (row.kind == SetKind.NORMAL) 0.dp else Space.md)) {
                                 Text(
-                                    text = label + name + if (target != null) " · target $target" else "",
+                                    text = label + name + (topSetSubtext(row)?.let { " · $it" } ?: "") +
+                                        if (target != null) " · target $target" else "",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 if (prev != null) {

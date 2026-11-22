@@ -51,7 +51,7 @@ object SessionStatsCalculator {
                     ExerciseWork(
                         ex.type,
                         ex.secondaryMuscles.size,
-                        list.map { SetEntry(it.kind, it.weightKg, it.reps, it.durationSec, it.rpe) }
+                        list.map { it.toEntry() }
                     )
                 }
                 SessionStat(

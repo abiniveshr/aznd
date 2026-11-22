@@ -86,7 +86,15 @@ import com.ashrdev.aznd.ui.common.InfoButton
 import com.ashrdev.aznd.ui.common.PhotoViewerDialog
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.SearchableDropdown
-import com.ashrdev.aznd.ui.common.rememberImagePicker
+import com.ashrdev.aznd.ui.common.MediaFiles
+import com.ashrdev.aznd.ui.common.VideoPlayer
+import com.ashrdev.aznd.ui.common.WorkoutMediaDialog
+import com.ashrdev.aznd.ui.common.rememberMediaPicker
+import com.ashrdev.aznd.ui.common.saveMediaToDevice
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.net.toUri
+import kotlinx.coroutines.launch
 import com.ashrdev.aznd.ui.common.rememberPhotoLoad
 import com.ashrdev.aznd.ui.common.rememberSubPageBar
 import com.ashrdev.aznd.ui.common.share.FlexAspect
@@ -168,7 +176,8 @@ private fun SummaryContent(
     var menuOpen by remember { mutableStateOf(false) }
     var nameAction by remember { mutableStateOf<NameAction?>(null) }
     var confirmUpdate by remember { mutableStateOf(false) }
-    val photoPicker = rememberImagePicker { uri -> viewModel.setPhoto(uri.toString()) }
+    val photoPicker = rememberMediaPicker(prefix = "session") { uri, _ -> viewModel.setPhoto(uri.toString()) }
+    val mediaPool by viewModel.mediaPool.collectAsState()
     val pagerState = rememberPagerState(initialPage = PAGE_SUMMARY) { SummaryPages.size }
     val subPages = rememberSubPageBar(pagerState, SummaryPages)
     val elapsed = ((data.finishedAt - data.startedAt) / 1000L).toInt().coerceAtLeast(0)
@@ -304,7 +313,9 @@ private fun SummaryContent(
                     data = data,
                     elapsed = elapsed,
                     bottomPadding = bottom,
+                    pool = mediaPool,
                     onPickPhoto = { photoPicker.launch() },
+                    onAssignPhoto = { viewModel.setPhoto(it) },
                     onDeletePhoto = { viewModel.setPhoto(null) }
                 )
             }
@@ -317,7 +328,9 @@ private fun SummaryPage(
     data: SummaryData,
     elapsed: Int,
     bottomPadding: Dp,
+    pool: List<String>,
     onPickPhoto: () -> Unit,
+    onAssignPhoto: (String) -> Unit,
     onDeletePhoto: () -> Unit
 ) {
     val density = LocalDensity.current
@@ -359,7 +372,9 @@ private fun SummaryPage(
             Spacer(modifier = Modifier.height(Space.md))
             SummaryPhoto(
                 uri = data.photoUri,
+                pool = pool,
                 onPick = onPickPhoto,
+                onAssign = onAssignPhoto,
                 onDelete = onDeletePhoto,
                 modifier = Modifier.fillMaxWidth().height(photoHeight)
             )
@@ -367,13 +382,45 @@ private fun SummaryPage(
     }
 }
 
+/**
+ * The workout's photo or video. A video starts PAUSED and plays only when its play button is
+ * pressed. Both kinds get the same buttons: Change (take / record / pick, or choose from the sets'
+ * pool), Save to device and Remove. An empty slot opens the same chooser.
+ */
 @Composable
-private fun SummaryPhoto(uri: String?, onPick: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+private fun SummaryPhoto(
+    uri: String?,
+    pool: List<String>,
+    onPick: () -> Unit,
+    onAssign: (String) -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val video = MediaFiles.isVideo(uri)
     val load = rememberPhotoLoad(uri, maxDimension = 1600)
     var showFull by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var chooser by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     val bitmap = load.bitmap
+    if (chooser) {
+        WorkoutMediaDialog(
+            current = uri,
+            pool = pool,
+            onAssign = onAssign,
+            onAdd = {
+                chooser = false
+                onPick()
+            },
+            onRemove = {
+                chooser = false
+                onDelete()
+            },
+            onDismiss = { chooser = false }
+        )
+    }
     if (uri != null && bitmap != null) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Box(
@@ -381,31 +428,33 @@ private fun SummaryPhoto(uri: String?, onPick: () -> Unit, onDelete: () -> Unit,
                     .aspectRatio(bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1))
                     .clip(shape)
             ) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = "Session photo",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable { showFull = true }
-                )
+                if (video) {
+                    VideoPlayer(uri = uri, modifier = Modifier.fillMaxSize())
+                } else {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = "Session photo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable { showFull = true }
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(Space.sm),
                     horizontalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
-                    IconButton(
-                        onClick = onPick,
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), CircleShape)
-                    ) {
-                        Icon(Icons.Default.AddAPhoto, contentDescription = "Change photo")
+                    val chip = Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), CircleShape)
+                    IconButton(onClick = { chooser = true }, modifier = chip) {
+                        Icon(Icons.Default.AddAPhoto, contentDescription = if (video) "Change video" else "Change photo")
                     }
-                    IconButton(
-                        onClick = { confirmDelete = true },
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), CircleShape)
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove photo")
+                    IconButton(onClick = { scope.launch { saveMediaToDevice(context, uri.toUri()) } }, modifier = chip) {
+                        Icon(Icons.Default.Download, contentDescription = "Save to device")
+                    }
+                    IconButton(onClick = { confirmDelete = true }, modifier = chip) {
+                        Icon(Icons.Default.Delete, contentDescription = if (video) "Remove video" else "Remove photo")
                     }
                 }
             }
@@ -413,8 +462,8 @@ private fun SummaryPhoto(uri: String?, onPick: () -> Unit, onDelete: () -> Unit,
         if (confirmDelete) {
             AlertDialog(
                 onDismissRequest = { confirmDelete = false },
-                title = { Text("Remove photo?") },
-                text = { Text("The photo is removed from this workout.") },
+                title = { Text(if (video) "Remove video?" else "Remove photo?") },
+                text = { Text(if (video) "The video is removed from this workout." else "The photo is removed from this workout.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDelete = false
@@ -424,7 +473,7 @@ private fun SummaryPhoto(uri: String?, onPick: () -> Unit, onDelete: () -> Unit,
                 dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
             )
         }
-        if (showFull) {
+        if (showFull && !video) {
             PhotoViewerDialog(uriString = uri, onDismiss = { showFull = false })
         }
     } else if (uri != null && load.loading) {
@@ -434,7 +483,7 @@ private fun SummaryPhoto(uri: String?, onPick: () -> Unit, onDelete: () -> Unit,
         Box(
             modifier = modifier
                 .clip(shape)
-                .clickable { onPick() }
+                .clickable { if (pool.isEmpty()) onPick() else chooser = true }
                 .drawBehind {
                     val stroke = 1.5.dp.toPx()
                     drawRoundRect(
@@ -458,7 +507,7 @@ private fun SummaryPhoto(uri: String?, onPick: () -> Unit, onDelete: () -> Unit,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Add photo",
+                    "Add photo or video",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

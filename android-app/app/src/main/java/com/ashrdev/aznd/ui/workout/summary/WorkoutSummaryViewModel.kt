@@ -51,8 +51,13 @@ class WorkoutSummaryViewModel(
     private val exerciseCompare = HashMap<String, Long>()
     private var busy = false
 
+    private val _mediaPool = MutableStateFlow<List<String>>(emptyList())
+    /** Photos / videos taken on this session's sets: any one can become the workout's. */
+    val mediaPool: StateFlow<List<String>> = _mediaPool.asStateFlow()
+
     init {
         reload()
+        viewModelScope.launch { _mediaPool.value = repository.setMediaOfHistory(historyId).map { it.uri } }
     }
 
     fun setCompareWith(id: Long?) {

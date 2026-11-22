@@ -12,8 +12,12 @@ data class LoggedSetData(
     val weightKg: Double?,
     val reps: Int?,
     val durationSec: Int?,
-    val rpe: Double?
+    val rpe: Double?,
+    /** Warm-up / top-set flag of the set (null = ordinary). */
+    val tag: SetTag? = null
 ) {
+    fun toEntry(): SetEntry = SetEntry(kind, weightKg, reps, durationSec, rpe, tag)
+
     /** A set only counts once it has reps or a held time (empty template rows don't). */
     val isLogged: Boolean get() = (reps ?: 0) > 0 || (durationSec ?: 0) > 0
 }

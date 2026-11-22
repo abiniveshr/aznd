@@ -63,6 +63,21 @@ interface SessionDao {
     @Query("SELECT * FROM logged_session WHERE id = :id")
     suspend fun getSession(id: Long): LoggedSession?
 
+    // ---- set media ----
+
+    @Insert
+    suspend fun insertMedia(media: SetMedia): Long
+
+    @Query("DELETE FROM set_media WHERE id = :id")
+    suspend fun deleteMedia(id: Long)
+
+    /** Every photo / video taken on the sets of a session, oldest first. */
+    @Query("SELECT * FROM set_media WHERE sessionId = :sessionId ORDER BY createdAt, id")
+    fun observeMedia(sessionId: Long): Flow<List<SetMedia>>
+
+    @Query("SELECT * FROM set_media WHERE sessionId = :sessionId ORDER BY createdAt, id")
+    suspend fun mediaFor(sessionId: Long): List<SetMedia>
+
     /** The unfinished session, if any. */
     @Query("SELECT * FROM logged_session WHERE finishedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
     fun observeActive(): Flow<LoggedSession?>
@@ -112,7 +127,7 @@ interface SessionDao {
         "SELECT ss.exerciseId AS exerciseId, ss.sessionId AS sessionId, ls.workoutId AS workoutId, " +
             "ls.startedAt AS startedAt, ls.finishedAt AS finishedAt, " +
             "ls.bodyweightKgSnapshot AS bodyweightKg, ss.kind AS kind, ss.weightKg AS weightKg, " +
-            "ss.reps AS reps, ss.durationSec AS durationSec, ss.rpe AS rpe " +
+            "ss.reps AS reps, ss.durationSec AS durationSec, ss.rpe AS rpe, ss.tag AS tag " +
             "FROM session_set ss INNER JOIN logged_session ls ON ls.id = ss.sessionId " +
             "WHERE ls.finishedAt IS NOT NULL AND ls.workoutId != 0"
     )
@@ -126,7 +141,7 @@ interface SessionDao {
         "SELECT ss.exerciseId AS exerciseId, ss.sessionId AS sessionId, ls.workoutId AS workoutId, " +
             "ls.startedAt AS startedAt, ls.finishedAt AS finishedAt, " +
             "ls.bodyweightKgSnapshot AS bodyweightKg, ss.kind AS kind, ss.weightKg AS weightKg, " +
-            "ss.reps AS reps, ss.durationSec AS durationSec, ss.rpe AS rpe " +
+            "ss.reps AS reps, ss.durationSec AS durationSec, ss.rpe AS rpe, ss.tag AS tag " +
             "FROM session_set ss INNER JOIN logged_session ls ON ls.id = ss.sessionId " +
             "WHERE ls.finishedAt IS NOT NULL"
     )
@@ -140,7 +155,7 @@ interface SessionDao {
         "SELECT ss.exerciseId AS exerciseId, ss.sessionId AS sessionId, ls.workoutId AS workoutId, " +
             "ls.startedAt AS startedAt, ls.finishedAt AS finishedAt, " +
             "ls.bodyweightKgSnapshot AS bodyweightKg, ss.kind AS kind, ss.weightKg AS weightKg, " +
-            "ss.reps AS reps, ss.durationSec AS durationSec, ss.rpe AS rpe " +
+            "ss.reps AS reps, ss.durationSec AS durationSec, ss.rpe AS rpe, ss.tag AS tag " +
             "FROM session_set ss INNER JOIN logged_session ls ON ls.id = ss.sessionId " +
             "WHERE ls.finishedAt IS NOT NULL AND ss.exerciseId = :exerciseId"
     )

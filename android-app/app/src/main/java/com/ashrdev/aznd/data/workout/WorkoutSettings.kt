@@ -1,6 +1,7 @@
 package com.ashrdev.aznd.data.workout
 
 import android.content.Context
+import com.ashrdev.aznd.domain.workout.EmptyFieldDisplay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +14,12 @@ data class WorkoutSettings(
     val trackRpe: Boolean = true,
     val targetReps: Boolean = true,
     /** The "workout in progress" notification; see ActiveWorkoutNotification. */
-    val activeNotification: Boolean = true
+    val activeNotification: Boolean = true,
+    /**
+     * What an empty input box of the running workout shows. Not stored or shown in Settings yet:
+     * the logger already reads it, so a future setting only has to persist it.
+     */
+    val emptyFieldDisplay: EmptyFieldDisplay = EmptyFieldDisplay.PROJECTED
 )
 
 /**
@@ -54,6 +60,10 @@ class WorkoutSettingsStore(context: Context) {
         private const val KEY_ACTIVE_NOTIFICATION = "active_notification"
 
         /** The notification code runs outside any screen, so it reads the switch without a store instance. */
+        /** The "Track RPE" switch, read without a store (the notification counts finished sets with it). */
+        fun trackRpeOn(context: Context): Boolean =
+            context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_RPE, true)
+
         fun activeNotificationOn(context: Context): Boolean =
             context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_ACTIVE_NOTIFICATION, true)
     }

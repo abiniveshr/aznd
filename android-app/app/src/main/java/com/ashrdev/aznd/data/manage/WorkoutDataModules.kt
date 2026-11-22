@@ -10,6 +10,7 @@ import com.ashrdev.aznd.data.workout.SetMode
 import com.ashrdev.aznd.data.workout.TrainingRepository
 import com.ashrdev.aznd.data.workout.WorkoutEntity
 import com.ashrdev.aznd.domain.workout.SetKind
+import com.ashrdev.aznd.domain.workout.SetTag
 import com.ashrdev.aznd.domain.workout.SetRow
 import com.ashrdev.aznd.ui.common.DayRange
 import org.json.JSONArray
@@ -55,6 +56,7 @@ class WorkoutRoutinesModule(
                         .put("parentId", row.parentId)
                         .put("targetMin", row.targetMin)
                         .put("targetMax", row.targetMax)
+                        .put("tag", row.tag?.name)
                 )
             }
             routines.put(JSONObject().put("name", workout.name).put("rows", rows))
@@ -86,7 +88,8 @@ class WorkoutRoutinesModule(
                     kind = enumOrNull<SetKind>(row.stringOrNull("kind")) ?: SetKind.NORMAL,
                     parentId = row.longOrNull("parentId"),
                     targetMin = row.intOrNull("targetMin"),
-                    targetMax = row.intOrNull("targetMax")
+                    targetMax = row.intOrNull("targetMax"),
+                    tag = enumOrNull<SetTag>(row.stringOrNull("tag"))
                 )
             }
             training.saveTemplate(workoutId, rows)
@@ -176,6 +179,7 @@ class WorkoutHistoryModule(
                         .put("reps", set.reps)
                         .put("durationSec", set.durationSec)
                         .put("rpe", set.rpe)
+                        .put("tag", set.tag?.name)
                 )
             }
             JSONObject()
@@ -302,7 +306,8 @@ class WorkoutHistoryModule(
                             weightKg = set.doubleOrNull("weightKg"),
                             reps = set.intOrNull("reps"),
                             durationSec = set.intOrNull("durationSec"),
-                            rpe = set.doubleOrNull("rpe")
+                            rpe = set.doubleOrNull("rpe"),
+                            tag = enumOrNull<SetTag>(set.stringOrNull("tag"))
                         )
                     )
                     idMap[set.getLong("id")] = newId

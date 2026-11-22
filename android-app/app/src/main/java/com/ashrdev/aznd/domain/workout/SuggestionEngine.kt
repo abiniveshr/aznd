@@ -20,7 +20,7 @@ data class SessionHistory(
     val sets: List<SetEntry>
 )
 
-/** The best e1RM found in history, and the weight of the set that produced it. */
+/** The top set's e1RM found in history, and the weight of that set. */
 data class SuggestionSource(val e1rm: Double, val sourceWeightKg: Double)
 
 /** [fieldKg] is what to type into the weight field (assistance is positive for ASSISTED). */
@@ -49,7 +49,8 @@ fun weightCap(sourceWeightKg: Double): Double {
 class SuggestionEngine(private val calculator: E1rmCalculator) {
 
     /**
-     * Best eligible e1RM from the most recent completed session of [workoutId] that has one;
+     * The top set's e1RM (the set flagged "Top set", else the best eligible set; see
+     * E1rmCalculator.topSet) from the most recent completed session of [workoutId] that has one;
      * otherwise from the most recent completed session of any workout; otherwise null.
      * (A session "contains" the exercise when it has at least one eligible set.)
      */
@@ -61,7 +62,7 @@ class SuggestionEngine(private val calculator: E1rmCalculator) {
         val recentFirst = history.sortedByDescending { it.finishedAt }
         fun sourceFrom(candidates: List<SessionHistory>): SuggestionSource? {
             for (session in candidates) {
-                val best = calculator.best(profile, session.bodyweightKg, session.sets) ?: continue
+                val best = calculator.topSet(profile, session.bodyweightKg, session.sets) ?: continue
                 return SuggestionSource(best.e1rm, best.set.weightKg ?: 0.0)
             }
             return null
