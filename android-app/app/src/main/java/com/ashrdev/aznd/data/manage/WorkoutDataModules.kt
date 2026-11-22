@@ -32,7 +32,11 @@ class WorkoutRoutinesModule(
 
     override suspend fun count(range: DayRange): Int = dao.countWorkouts()
 
-    override suspend fun delete(range: DayRange) = dao.deleteAllRoutines()
+    override suspend fun delete(range: DayRange) {
+        dao.deleteAllRoutines()
+        // This also discarded the running workout, whose notification has to go.
+        training.notifyActiveSessionChanged()
+    }
 
     override suspend fun export(range: DayRange): ModuleExport {
         val workouts = dao.workouts()

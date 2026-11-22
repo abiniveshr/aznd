@@ -6,12 +6,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Settings -> Workout. Both switches default ON. Switching OFF only HIDES things (RPE field and
+ * Settings -> Workout. All switches default ON. Switching OFF only HIDES things (RPE field and
  * RPE maths / target fields and suggestions); stored RPE and targets are never deleted.
  */
 data class WorkoutSettings(
     val trackRpe: Boolean = true,
-    val targetReps: Boolean = true
+    val targetReps: Boolean = true,
+    /** The "workout in progress" notification; see ActiveWorkoutNotification. */
+    val activeNotification: Boolean = true
 )
 
 /**
@@ -24,7 +26,8 @@ class WorkoutSettingsStore(context: Context) {
     private val state = MutableStateFlow(
         WorkoutSettings(
             trackRpe = prefs.getBoolean(KEY_RPE, true),
-            targetReps = prefs.getBoolean(KEY_TARGETS, true)
+            targetReps = prefs.getBoolean(KEY_TARGETS, true),
+            activeNotification = prefs.getBoolean(KEY_ACTIVE_NOTIFICATION, true)
         )
     )
     val settings: StateFlow<WorkoutSettings> = state.asStateFlow()
@@ -39,9 +42,19 @@ class WorkoutSettingsStore(context: Context) {
         state.value = state.value.copy(targetReps = on)
     }
 
-    private companion object {
-        const val FILE = "workout_settings"
-        const val KEY_RPE = "track_rpe"
-        const val KEY_TARGETS = "target_reps"
+    fun setActiveNotification(on: Boolean) {
+        prefs.edit().putBoolean(KEY_ACTIVE_NOTIFICATION, on).apply()
+        state.value = state.value.copy(activeNotification = on)
+    }
+
+    companion object {
+        private const val FILE = "workout_settings"
+        private const val KEY_RPE = "track_rpe"
+        private const val KEY_TARGETS = "target_reps"
+        private const val KEY_ACTIVE_NOTIFICATION = "active_notification"
+
+        /** The notification code runs outside any screen, so it reads the switch without a store instance. */
+        fun activeNotificationOn(context: Context): Boolean =
+            context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_ACTIVE_NOTIFICATION, true)
     }
 }

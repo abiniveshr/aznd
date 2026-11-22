@@ -139,6 +139,7 @@ class WorkoutViewModel(
         viewModelScope.launch {
             dao.renameWorkout(id, trimmed)
             dao.renameWorkoutHistory(id, trimmed)
+            training.notifyActiveSessionChanged()
         }
     }
 

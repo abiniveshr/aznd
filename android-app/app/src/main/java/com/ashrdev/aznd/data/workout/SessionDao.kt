@@ -67,6 +67,10 @@ interface SessionDao {
     @Query("SELECT * FROM logged_session WHERE finishedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
     fun observeActive(): Flow<LoggedSession?>
 
+    /** The unfinished session, if any, read once (the notification checks it without observing). */
+    @Query("SELECT * FROM logged_session WHERE finishedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
+    suspend fun getActive(): LoggedSession?
+
     @Query("SELECT * FROM session_set WHERE sessionId = :sessionId")
     suspend fun setsFor(sessionId: Long): List<LoggedSet>
 

@@ -1,5 +1,6 @@
 package com.ashrdev.aznd
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,9 +11,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
@@ -72,6 +75,7 @@ import com.ashrdev.aznd.ui.workout.stats.MuscleStatsScreen
 import com.ashrdev.aznd.ui.workout.stats.MuscleStatsViewModel
 import com.ashrdev.aznd.ui.workout.exercise.CustomExerciseListScreen
 import com.ashrdev.aznd.ui.workout.exercise.CustomExerciseListViewModel
+import com.ashrdev.aznd.ui.workout.session.ActiveWorkoutNotification
 import com.ashrdev.aznd.ui.workout.session.LoggerViewModel
 import com.ashrdev.aznd.ui.workout.builder.WorkoutBuilderScreen
 import com.ashrdev.aznd.ui.workout.session.WorkoutSessionScreen
@@ -103,10 +107,29 @@ import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import com.ashrdev.aznd.ui.workout.WorkoutViewModelFactory
 import com.ashrdev.aznd.ui.workout.WorkoutDetailPage
 import com.ashrdev.aznd.ui.workout.WorkoutDetailScreen
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+    /** Session id from a tap on the workout notification, waiting for the NavHost; cleared once handled. */
+    private var resumeSessionId by mutableStateOf<Long?>(null)
+
+    private fun readResumeIntent(intent: Intent?) {
+        val received = intent ?: return
+        if (received.action == ActiveWorkoutNotification.ACTION) {
+            resumeSessionId = received.getLongExtra(ActiveWorkoutNotification.EXTRA_SESSION_ID, ActiveWorkoutNotification.NO_SESSION)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readResumeIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Not after a rotation or restore: the same intent would navigate again.
+        if (savedInstanceState == null) readResumeIntent(intent)
         enableEdgeToEdge()
         PerformanceStore.init(this)
         ThemeStore.init(this)
@@ -115,7 +138,8 @@ class MainActivity : ComponentActivity() {
         val streakDao = database.streakDao()
         val trainingRepository = TrainingRepository(
             database.exerciseDao(), database.templateDao(), database.sessionDao(),
-            bodyweight = RoomBodyweightProvider(database.bodyDao()), legacy = dao
+            bodyweight = RoomBodyweightProvider(database.bodyDao()), legacy = dao,
+            onActiveSessionChanged = { ActiveWorkoutNotification.syncAsync(applicationContext) }
         )
         val workoutSettings = WorkoutSettingsStore(this)
         val graphRange = GraphRangeStore(this)
@@ -123,6 +147,8 @@ class MainActivity : ComponentActivity() {
         val dashboardStore = DashboardStore(this)
         val trackingSource = TrackingSource(streakDao, database.routineDao(), dao, database.foodDao(), database.bodyDao())
         ReminderScheduler.syncAsync(applicationContext)
+        // Removes or refreshes a notification left behind by a process that died.
+        ActiveWorkoutNotification.syncAsync(applicationContext)
         val dataTransfer = DataTransfer(DataRegistry.create(this, database, trainingRepository, macroTargets))
         setContent {
             ThemeHost {
@@ -168,6 +194,31 @@ class MainActivity : ComponentActivity() {
                   fun popToRoute(route: String): Boolean {
                       if (!settled()) return false
                       return navController.popBackStack(route, false)
+                  }
+
+                  // Tap on the workout notification: open the running session, or Workouts when it is gone.
+                  // Waits for the NavHost to settle (on a cold start it is still being created).
+                  LaunchedEffect(resumeSessionId) {
+                      val id = resumeSessionId ?: return@LaunchedEffect
+                      var tries = 0
+                      while (!settled() && tries++ < 50) delay(40)
+                      val running = trainingRepository.session(id)?.takeIf { it.finishedAt == null }
+                      if (running != null) {
+                          val top = navController.currentBackStackEntry
+                          val onTop = top?.destination?.route == Destination.WorkoutSession.route &&
+                              top.arguments?.getLong("workoutId") == running.workoutId
+                          if (!onTop) {
+                              // The session screen may sit deeper in the back stack: pop back to it instead of pushing a duplicate.
+                              val existing = runCatching { navController.getBackStackEntry(Destination.WorkoutSession.route) }.getOrNull()
+                              val deeper = existing != null && existing.arguments?.getLong("workoutId") == running.workoutId
+                              if (!(deeper && popToRoute(Destination.WorkoutSession.route))) {
+                                  navigateTo(Destination.WorkoutSession.createRoute(running.workoutId))
+                              }
+                          }
+                      } else {
+                          navigateTo(Destination.Workouts.route)
+                      }
+                      resumeSessionId = null
                   }
 
                   // Shared by every screen's bottom bar.

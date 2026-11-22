@@ -164,6 +164,8 @@ class LoggerViewModel(
     private var begun = false
     /** Set by Finish / Discard so a double tap cannot finish or delete the session twice. */
     private var closing = false
+    /** True once Finish or Discard was pressed; the notification is not refreshed after that. */
+    val isClosing: Boolean get() = closing
     /** Set under the lock once the session was finished or deleted: nothing is written for it after that. */
     private var sealed = false
     private var structuralDirty = false

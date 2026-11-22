@@ -27,12 +27,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.ashrdev.aznd.reminders.rememberNotificationPermission
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.ThirdAction
 import com.ashrdev.aznd.ui.common.rememberImagePicker
 import com.ashrdev.aznd.data.workout.toMeta
 import com.ashrdev.aznd.ui.workout.exercise.ExercisePickerDialog
 import com.ashrdev.aznd.ui.theme.Space
+import kotlinx.coroutines.delay
+
+/** The notification follows typing this long after the last change. */
+private const val NOTIFICATION_DEBOUNCE_MS = 400L
 
 /**
  * Screen for logging an active workout session. Exercises are swipeable cards (see [LoggerPager]).
@@ -74,6 +79,22 @@ fun WorkoutSessionScreen(
     val suggestions by viewModel.suggestions.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val deleted by viewModel.deletedSet.collectAsState()
+
+    // The "workout in progress" notification: asked for once, then kept in step with the logged sets.
+    val askNotifications = rememberNotificationPermission { granted ->
+        if (granted) ActiveWorkoutNotification.syncAsync(context)
+    }
+    LaunchedEffect(phase) {
+        if (phase == LoggerPhase.Active && ActiveWorkoutNotification.claimPermissionAsk(context)) askNotifications()
+    }
+    val setCounts = remember(state) { ActiveWorkoutNotification.setCounts(state.rows) }
+    LaunchedEffect(session?.id, workoutName, setCounts, phase) {
+        val s = session
+        if (s == null || phase != LoggerPhase.Active || workoutName.isEmpty()) return@LaunchedEffect
+        delay(NOTIFICATION_DEBOUNCE_MS)
+        if (viewModel.isClosing) return@LaunchedEffect
+        ActiveWorkoutNotification.show(context, s.id, workoutName, s.startedAt, setCounts.first, setCounts.second)
+    }
     var confirmDiscard by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<FinishSummary?>(null) }
     var showAddPicker by remember { mutableStateOf(false) }

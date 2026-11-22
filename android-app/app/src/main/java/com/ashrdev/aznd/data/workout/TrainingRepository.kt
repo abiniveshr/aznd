@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.map
  * [legacy] keeps the History / Stats / Dashboard screens working: they read the `exercises`,
  * `exercise_sets`, `sessions` and `logged_sets` tables. Saving a template mirrors its exercises
  * there, and finishing a session writes the matching history row. Pass null to switch it off.
+ *
+ * [onActiveSessionChanged] runs after anything that can end or change the running session (Finish,
+ * Discard, deleting its workout, saving a workout); the app uses it to refresh the workout notification.
  */
 class TrainingRepository(
     private val exercises: ExerciseDao,
@@ -31,8 +34,12 @@ class TrainingRepository(
     private val sessions: SessionDao,
     private val bodyweight: BodyweightProvider = PlaceholderBodyweightProvider,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val legacy: WorkoutDao? = null
+    private val legacy: WorkoutDao? = null,
+    private val onActiveSessionChanged: () -> Unit = {}
 ) {
+
+    /** For code that changes sessions without going through this class (Manage data deleting running sessions). */
+    fun notifyActiveSessionChanged() = onActiveSessionChanged()
 
     // ---- catalog ----
 
@@ -104,6 +111,7 @@ class TrainingRepository(
     suspend fun saveTemplate(workoutId: Long, rows: List<SetRow>) {
         templates.replaceTemplate(workoutId, rows)
         mirrorTemplate(workoutId, rows)
+        onActiveSessionChanged()
     }
 
     /**
@@ -114,6 +122,7 @@ class TrainingRepository(
     suspend fun deleteTemplate(workoutId: Long) {
         templates.deleteForWorkout(workoutId)
         sessions.deleteUnfinishedForWorkout(workoutId)
+        onActiveSessionChanged()
     }
 
     // ---- sessions ----
@@ -150,14 +159,19 @@ class TrainingRepository(
         // An empty workout in which nothing was logged leaves nothing behind.
         if (s.workoutId == EMPTY_WORKOUT_ID && sessions.setsFor(sessionId).isEmpty()) {
             sessions.deleteSession(sessionId)
+            onActiveSessionChanged()
             return null
         }
         val finishedAt = clock()
         sessions.setFinished(sessionId, finishedAt)
+        onActiveSessionChanged()
         return mirrorSession(s.copy(finishedAt = finishedAt))
     }
 
-    suspend fun discardSession(sessionId: Long) = sessions.deleteSession(sessionId)
+    suspend fun discardSession(sessionId: Long) {
+        sessions.deleteSession(sessionId)
+        onActiveSessionChanged()
+    }
 
     /** Attaches (or with null removes) the session's photo. */
     suspend fun setSessionPhoto(sessionId: Long, uri: String?) = sessions.setPhoto(sessionId, uri)
