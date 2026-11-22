@@ -88,6 +88,7 @@ internal fun specToJson(spec: FlexSpec): JSONObject {
         .put("moduleScale", s.moduleScale.toDouble())
         .put("moduleScaleSet", s.moduleScaleSet)
         .put("layoutMode", s.layoutMode.name)
+        .put("formatId", s.formatId?.takeUnless { it.startsWith("~") } ?: JSONObject.NULL)
     val blocks = JSONArray()
     spec.blocks.forEach { b ->
         blocks.put(
@@ -222,7 +223,8 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
         watermarkAlign = enumOr(s.optString("watermarkAlign"), d.watermarkAlign),
         moduleScale = s.optDouble("moduleScale", d.moduleScale.toDouble()).toFloat().coerceIn(FLEX_MODULE_MIN, FLEX_MODULE_MAX),
         moduleScaleSet = s.optBoolean("moduleScaleSet", d.moduleScaleSet),
-        layoutMode = enumOr(s.optString("layoutMode"), d.layoutMode)
+        layoutMode = enumOr(s.optString("layoutMode"), d.layoutMode),
+        formatId = s.stringOrNull("formatId")?.takeIf { it.isNotBlank() }
     )
     // Before alignment belonged to each block it was one setting for the whole card: carry it over.
     val oldAlign = enumOr(s.optString("align"), FlexAlign.START)

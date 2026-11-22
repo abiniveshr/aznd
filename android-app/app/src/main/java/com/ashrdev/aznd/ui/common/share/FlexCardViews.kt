@@ -431,6 +431,21 @@ internal fun LookTab(
 ) {
     val st = spec.style
     val app = LocalAzndStyle.current
+    // The formats for the Style row: loaded off the main thread each time the Look page opens (null until then).
+    val lookContext = LocalContext.current
+    var formats by remember { mutableStateOf<List<FlexFormat>?>(null) }
+    LaunchedEffect(Unit) {
+        formats = withContext(Dispatchers.IO) {
+            runCatching {
+                val formatStore = FlexFormatStore(lookContext)
+                formatStore.ensureShipped()
+                formatStore.all()
+            }.getOrNull()
+        }
+    }
+    // The format the poster uses; one that was deleted counts as Plain.
+    val loadedFormats = formats
+    val shownFormatId = if (loadedFormats == null) st.formatId else st.formatId?.takeIf { id -> loadedFormats.any { it.id == id } }
     // The app theme's elements, for the Copy button of the fill dialogs.
     val themeSources = ThemeColor.entries.map { e ->
         val resolved = app.fill(e)
@@ -442,7 +457,7 @@ internal fun LookTab(
         verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
         item {
-            FlexFoldSection("Starter looks", "Palettes and app themes") {
+            FlexFoldSection("Starter looks", "Palettes, themes and styles") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                     item {
                         // The app's own theme: screen fill, card fill, borders, corners and colours carry over.
@@ -467,6 +482,22 @@ internal fun LookTab(
                         }
                     }
                 }
+                Text("Style", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    item(key = "plain") {
+                        FlexStyleChip("Plain", null, shownFormatId == null, st) { style { it.copy(formatId = null) } }
+                    }
+                    items(loadedFormats.orEmpty(), key = { it.id }) { format ->
+                        FlexStyleChip(format.name, format, shownFormatId == format.id, st) {
+                            style { it.copy(formatId = format.id) }
+                        }
+                    }
+                }
+                Text(
+                    "Style sets text, font and decorations. Colours come from the palette and theme above, and each picture shows this poster's colours. Make or edit styles on the Formats page.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         backgroundItems(st, hasDefaultPhoto, style, onPickPhoto, themeSources)

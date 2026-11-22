@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.ashrdev.aznd.ui.common.share
 
 import android.content.Context
@@ -34,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -49,6 +52,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.streaks.StreakViewModel
@@ -58,12 +77,32 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.ashrdev.aznd.ui.theme.Space
 
+/** The chips above the Presets list: everything, the menu-flagged presets, one screen's, the person's own. */
+private enum class PresetFilter(val label: String, val screen: FlexPreset? = null) {
+    ALL("All"),
+    MENU("Menu"),
+    WORKOUT("Workout", FlexPreset.WORKOUT),
+    ROUTINE("Routine", FlexPreset.ROUTINE),
+    EXERCISE("Exercise", FlexPreset.EXERCISE),
+    STREAK_DAY("Streak day", FlexPreset.STREAK_DAY),
+    MINE("Mine");
+
+    fun matches(p: FlexCardPreset): Boolean = when (this) {
+        ALL -> true
+        MENU -> p.menus.isNotEmpty()
+        MINE -> !p.isShipped
+        else -> screen != null && screen in p.menus
+    }
+}
+
 /**
- * The Presets page: the built-in presets first (one per share source), then the person's own ([FlexCardPreset]),
- * each with a small picture of the poster filled with the person's real data (the choices Configure would start
- * from, see [defaultBindings]). Tapping a row starts Configure ([onConfigure]); the row's menu has Edit (the preset
- * editor on sample data, [onEdit]), Duplicate, Delete (own presets only) and Reset (a built-in preset goes back to
- * what it ships with; an own preset goes back to before its last update).
+ * The Presets page: the built-in presets first (the comparison presets, then one "<Screen> share" per screen), then the
+ * person's own ([FlexCardPreset]), each with a small picture of the poster filled with the person's real data (the choices
+ * Configure would start from, see [defaultBindings]). A row of chips filters the list (All, Menu, one screen, Mine); a preset
+ * flagged for screens ([FlexCardPreset.menus]) shows a "Menu" badge naming them, with a star for the screens it is the default
+ * of. Tapping a row starts Configure ([onConfigure]); the row's menu has Edit (the preset editor on sample data, [onEdit]),
+ * Menu screens... (which screens share from this preset, and which one is each screen's default), Duplicate, Delete (own
+ * presets only) and Reset (a built-in preset goes back to what it ships with; an own preset goes back to before its last update).
  *
  * Not to be confused with [FlexPreset], which is the share source (home, workout, routine ...).
  *
@@ -87,13 +126,33 @@ internal fun FlexPresetsPage(
     val presetStore = remember { FlexPresetStore(context) }
     var deleting by remember { mutableStateOf<FlexCardPreset?>(null) }
     var resetting by remember { mutableStateOf<FlexCardPreset?>(null) }
+    var menuScreens by remember { mutableStateOf<FlexCardPreset?>(null) }
+    // The chosen chip survives a swipe to another page and back (and a rotation).
+    var filterAt by rememberSaveable { mutableIntStateOf(0) }
+    val filter = PresetFilter.entries[filterAt.coerceIn(0, PresetFilter.entries.lastIndex)]
+    val shown = remember(presets, filter) { presets.filter { filter.matches(it) } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottom + Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
-        items(presets, key = { "p${it.id}" }) { preset ->
+        item(key = "filters") {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(PresetFilter.entries.toList(), key = { it.name }) { f ->
+                    FilterChip(
+                        selected = f == filter,
+                        onClick = { filterAt = f.ordinal },
+                        label = { Text(f.label) }
+                    )
+                }
+            }
+        }
+        items(shown, key = { "p${it.id}" }) { preset ->
             PresetRow(
                 preset = preset,
                 library = library,
@@ -102,6 +161,7 @@ internal fun FlexPresetsPage(
                 streakViewModel = streakViewModel,
                 onOpen = { onConfigure(preset) },
                 onEdit = { onEdit(preset) },
+                onMenuScreens = { menuScreens = preset },
                 onDuplicate = {
                     presetStore.duplicate(preset.id)
                     onChanged()
@@ -118,7 +178,7 @@ internal fun FlexPresetsPage(
                 }
             )
         }
-        if (presets.isEmpty()) {
+        if (shown.isEmpty()) {
             item(key = "hint") {
                 Column(
                     modifier = Modifier
@@ -134,21 +194,42 @@ internal fun FlexPresetsPage(
                     )
                     Spacer(modifier = Modifier.height(Space.sm))
                     Text(
-                        "Tap + to make your first preset",
+                        when {
+                            presets.isEmpty() -> "Tap + to make your first preset"
+                            filter == PresetFilter.MINE -> "You haven't made a preset yet. Tap + to make one."
+                            filter.screen != null ->
+                                "No preset is set for ${filter.screen?.defaultsName().orEmpty()} menus. Open a preset's menu and choose Menu screens…"
+                            else -> "No presets match this filter"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    if (presets.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(Space.md))
+                        OutlinedButton(onClick = { filterAt = 0 }) { Text("Show all") }
+                    }
                 }
             }
         }
     }
 
     deleting?.let { target ->
+        // A preset that is a screen's default hands it to the next flagged preset (the store does it): say so first.
+        val handover = FLEX_MENU_SCREENS.filter { it in target.defaultFor }.map { screen ->
+            val next = presets.firstOrNull { it.id != target.id && screen in it.menus }
+            if (next != null) "It is the default for ${screen.defaultsName()}; ${next.name} becomes the default."
+            else "No other preset is set for ${screen.defaultsName()}, so the built-in layout is used."
+        }
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete \"${target.name}\"?") },
-            text = { Text("The preset is removed. Pictures you already saved from it stay on the Saved page.") },
+            text = {
+                Text(
+                    ("The preset is removed. Pictures you already saved from it stay on the Saved page." +
+                        handover.joinToString("") { " $it" })
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     presetStore.delete(target.id)
@@ -181,6 +262,154 @@ internal fun FlexPresetsPage(
             dismissButton = { TextButton(onClick = { resetting = null }) { Text("Keep") } }
         )
     }
+    menuScreens?.let { target ->
+        MenuScreensDialog(
+            preset = target,
+            others = presets.filter { it.id != target.id },
+            onCancel = { menuScreens = null },
+            onDone = { menus, defaults ->
+                menuScreens = null
+                presetStore.setMenus(target.id, menus, defaults)
+                onChanged()
+                Toast.makeText(context, "Menu screens updated", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+}
+
+/**
+ * The "Menu screens" dialog of [preset]: one row per screen with a Share button ([FLEX_MENU_SCREENS]) with a checkbox "use on
+ * this screen" and a star that makes the preset that screen's default. A screen the preset cannot be used on is disabled with
+ * the reason under its name ([menuBlocker]). Nothing is written until Done ([onDone] gets the screens and the defaults).
+ * [others] are the other presets (to name the one that becomes a screen's default when this one stops being it).
+ */
+@Composable
+private fun MenuScreensDialog(
+    preset: FlexCardPreset,
+    others: List<FlexCardPreset>,
+    onCancel: () -> Unit,
+    onDone: (menus: Set<FlexPreset>, defaults: Set<FlexPreset>) -> Unit
+) {
+    var ticked by remember { mutableStateOf(preset.menus) }
+    var defaults by remember { mutableStateOf(preset.defaultFor) }
+    // A screen where no other preset is flagged has this one as its default as soon as it is ticked (the store's rule).
+    fun isDefault(screen: FlexPreset): Boolean =
+        screen in ticked && (screen in defaults || others.none { screen in it.menus })
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Menu screens") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Show this preset when sharing from these screens. The default opens first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(Space.sm))
+                FLEX_MENU_SCREENS.forEach { screen ->
+                    val on = screen in ticked
+                    val blocker = preset.spec.menuBlocker(screen)
+                    // A screen already ticked can always be unticked, whatever the poster holds now.
+                    val enabled = blocker == null || on
+                    val handover = if (!on && screen in preset.defaultFor) others.firstOrNull { screen in it.menus } else null
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .alpha(if (enabled) 1f else 0.5f)
+                            .toggleable(
+                                value = on,
+                                enabled = enabled,
+                                role = Role.Checkbox,
+                                onValueChange = { now ->
+                                    ticked = if (now) ticked + screen else ticked - screen
+                                    if (!now) defaults = defaults - screen
+                                }
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = on, onCheckedChange = null, enabled = enabled)
+                        Spacer(modifier = Modifier.width(Space.sm))
+                        Column(modifier = Modifier.weight(1f).padding(vertical = Space.xs)) {
+                            Text(screen.defaultsName(), style = MaterialTheme.typography.bodyLarge)
+                            val note = when {
+                                blocker != null -> blocker
+                                !on && handover != null -> "${handover.name} becomes the default."
+                                !on -> "Tick the screen first to make this the default."
+                                else -> null
+                            }
+                            if (note != null) {
+                                Text(
+                                    note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (blocker != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        val star = isDefault(screen)
+                        IconButton(
+                            enabled = on && !star,
+                            onClick = { defaults = defaults + screen }
+                        ) {
+                            Icon(
+                                if (star) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = if (star) "Default for ${screen.defaultsName()}" else "Make default for ${screen.defaultsName()}"
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onDone(ticked, FLEX_MENU_SCREENS.filter { isDefault(it) }.toSet()) }) { Text("Done") }
+        },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
+    )
+}
+
+/** The "Menu · Workout, Routine" pill of a flagged preset; a star marks the screens it is the default of. */
+@Composable
+private fun MenuBadge(preset: FlexCardPreset) {
+    val screens = FLEX_MENU_SCREENS.filter { it in preset.menus }
+    if (screens.isEmpty()) return
+    val defaults = screens.filter { it in preset.defaultFor }
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 24.dp).padding(horizontal = Space.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Menu · ", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            if (screens.size >= 3) {
+                if (defaults.isNotEmpty()) {
+                    Icon(
+                        Icons.Default.Star,
+                        contentDescription = "Default for " + defaults.joinToString(", ") { it.defaultsName() },
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+                Text("${screens.size} screens", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            } else {
+                screens.forEachIndexed { i, screen ->
+                    if (screen in defaults) {
+                        Icon(
+                            Icons.Default.Star,
+                            contentDescription = "Default for ${screen.defaultsName()}",
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                    Text(
+                        screen.defaultsName() + if (i < screens.lastIndex) ", " else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -192,6 +421,7 @@ private fun PresetRow(
     streakViewModel: StreakViewModel,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
+    onMenuScreens: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onReset: () -> Unit
@@ -220,6 +450,10 @@ private fun PresetRow(
             Spacer(modifier = Modifier.width(Space.md))
             Column(modifier = Modifier.weight(1f)) {
                 Text(preset.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (preset.menus.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(Space.xs))
+                    MenuBadge(preset)
+                }
                 Text(
                     detail,
                     style = MaterialTheme.typography.labelMedium,
@@ -237,10 +471,22 @@ private fun PresetRow(
                         menu = false
                         onEdit()
                     })
+                    DropdownMenuItem(text = { Text("Menu screens…") }, onClick = {
+                        menu = false
+                        onMenuScreens()
+                    })
                     DropdownMenuItem(text = { Text("Duplicate") }, onClick = {
                         menu = false
                         onDuplicate()
                     })
+                    DropdownMenuItem(
+                        text = { Text(if (preset.isShipped) "Reset to original" else "Undo last change") },
+                        enabled = preset.isShipped || preset.history.isNotEmpty(),
+                        onClick = {
+                            menu = false
+                            onReset()
+                        }
+                    )
                     if (!preset.isShipped) {
                         DropdownMenuItem(
                             text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
@@ -250,14 +496,6 @@ private fun PresetRow(
                             }
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(if (preset.isShipped) "Reset to original" else "Undo last change") },
-                        enabled = preset.isShipped || preset.history.isNotEmpty(),
-                        onClick = {
-                            menu = false
-                            onReset()
-                        }
-                    )
                 }
             }
         }
@@ -299,7 +537,7 @@ private fun CardThumbnail(
 private const val THUMB_SHORT = 360
 
 /** What a thumbnail shows: the preset's spec and the choices it was filled with (the library is one load of the person's data). */
-private data class ThumbKey(val spec: FlexSpec, val bindings: FlexBindings, val library: FlexLibrary)
+private data class ThumbKey(val spec: FlexSpec, val bindings: FlexBindings, val library: FlexLibrary, val formatStamp: Long)
 
 /** Thumbnails by what they show; a few are enough for a screenful. */
 private val thumbCache = LruCache<ThumbKey, Bitmap>(16)
@@ -315,7 +553,7 @@ private suspend fun thumbnailOf(
 ): Bitmap? {
     val spec = preset.spec
     val bindings = defaultBindings(spec, library, FlexBindingStore.load(context, preset.id), share)
-    val key = ThumbKey(spec, bindings, library)
+    val key = ThumbKey(spec, bindings, library, FlexFormats.stamp(spec.style.formatId))
     thumbCache.get(key)?.let { return it }
     val content = loadBoundContent(context, spec, bindings, library, workoutViewModel, streakViewModel)
     val bound = spec.bound(bindings)

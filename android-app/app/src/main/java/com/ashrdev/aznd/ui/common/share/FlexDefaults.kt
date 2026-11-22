@@ -6,20 +6,16 @@ import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 // ---------------------------------------------------------------------------------------------
-// Defaults: one "blueprint" per app screen that has a Share button. A blueprint is a FlexSpec the person designs on
-// sample data; sharing from the screen fills it with that screen's data (see [prepareScreenShare]).
-// In a blueprint every Photo card is a slot: "the screen's photo #n" (the n-th photo card that is on, in card order); its
-// own keys are only what the editor draws (a sample picture).
+// Menu presets: a preset flagged for an app screen with a Share button ([FlexCardPreset.menus]) is what sharing from that screen
+// starts from; the flagged preset that is the screen's default opens first (see [FlexPresetStore.defaultFor]). Such a preset is a
+// "blueprint": a FlexSpec the person designs on sample data; sharing from the screen fills it with that screen's data (see
+// [prepareScreenShare]). In a blueprint every Photo card is a slot: "the screen's photo #n" (the n-th photo card that is on, in
+// card order); its own keys are only what the editor draws (a sample picture).
 // ---------------------------------------------------------------------------------------------
 
-/** The screens with a Share button that have a blueprint, in Defaults-page order. */
-val FLEX_DEFAULT_SOURCES: List<FlexPreset> =
-    listOf(FlexPreset.WORKOUT, FlexPreset.ROUTINE, FlexPreset.EXERCISE, FlexPreset.STREAK_DAY)
-
-/** The name of the screen's entry on the Defaults page. */
+/** The screen's name where the person picks screens (filter chips, Menu screens dialog, preset names). */
 fun FlexPreset.defaultsName(): String = when (this) {
     FlexPreset.HOME -> "Home"
     FlexPreset.WORKOUT -> "Workout"
@@ -28,7 +24,7 @@ fun FlexPreset.defaultsName(): String = when (this) {
     FlexPreset.STREAK_DAY -> "Streak day"
 }
 
-/** The card types this screen's blueprint may hold: the screen's own list plus Title and Text. */
+/** The card types a preset flagged for this screen may hold: the screen's own list plus Title and Text. */
 fun FlexPreset.allowedTypes(): Set<FlexBlockType> = when (this) {
     FlexPreset.HOME -> setOf(FlexBlockType.HEADER, FlexBlockType.STREAKS, FlexBlockType.WORKOUT_STATS, FlexBlockType.PHOTO, FlexBlockType.TEXT)
     FlexPreset.WORKOUT -> setOf(FlexBlockType.HEADER, FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.PHOTO, FlexBlockType.TEXT)
@@ -44,37 +40,58 @@ fun FlexPreset.allowedStats(): List<FlexWorkoutStat> = when (this) {
     else -> emptyList()
 }
 
-/** Saved blueprints, one JSON string per screen (own file: the old per-source card store is not reused, so nothing stale is read). */
-object FlexDefaultsStore {
-    private const val FILE = "flex_defaults"
+/** The card types every one of [screens] can show (null for no screens: any type). */
+fun menuAllowedTypes(screens: Set<FlexPreset>): Set<FlexBlockType>? =
+    if (screens.isEmpty()) null else screens.map { it.allowedTypes() }.reduce { a, b -> a intersect b }
 
-    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+/** The Workout stats a preset flagged for [screens] may show: those every screen that limits them allows (null = all of them). */
+fun menuAllowedStats(screens: Set<FlexPreset>): List<FlexWorkoutStat>? {
+    val limited = screens.map { it.allowedStats() }.filter { it.isNotEmpty() }
+    if (limited.isEmpty()) return null
+    return limited.reduce { a, b -> a.filter { it in b } }.takeIf { it.isNotEmpty() }
+}
 
-    private fun key(source: FlexPreset) = "blueprint_${source.id}"
-
-    /** The saved blueprint, else the built-in one. */
-    suspend fun load(context: Context, source: FlexPreset): FlexSpec =
-        saved(context, source) ?: builtIn(context, source)
-
-    private fun saved(context: Context, source: FlexPreset): FlexSpec? {
-        val raw = prefs(context).getString(key(source), null) ?: return null
-        val spec = runCatching { specFromJson(JSONObject(raw)) }.getOrNull() ?: return null
-        val allowed = source.allowedTypes()
-        val kept = spec.blocks.filter { it.type in allowed }
-        return (if (kept.size == spec.blocks.size) spec else spec.copy(blocks = kept)).reconciled()
+/**
+ * Why this poster cannot be flagged for [screen] ("Has a Graph card; Workout can't show it."), null when it can: every card it
+ * has must be a type of [FlexPreset.allowedTypes], and its Workout stats cards must use only [FlexPreset.allowedStats].
+ */
+fun FlexSpec.menuBlocker(screen: FlexPreset): String? {
+    val name = screen.defaultsName()
+    val allowed = screen.allowedTypes()
+    blocks.firstOrNull { it.type !in allowed }?.let {
+        val label = it.type.label
+        val article = if (label.first().lowercaseChar() in "aeiou") "an" else "a"
+        return "Has $article $label card; $name can't show it."
     }
-
-    fun save(context: Context, source: FlexPreset, spec: FlexSpec) {
-        prefs(context).edit().putString(key(source), specToJson(spec).toString()).apply()
+    val stats = screen.allowedStats()
+    if (stats.isNotEmpty()) {
+        val bad = blocks.filter { it.type == FlexBlockType.WORKOUT_STATS && it.stat !in stats }.map { it.stat.label }.distinct()
+        if (bad.isNotEmpty()) return "Uses stats $name can't show: ${bad.joinToString(", ")}."
     }
+    return null
+}
 
-    /** The hand-designed blueprint the screen ships with ([flexBuiltInBlueprint]): explicit cards, one photo slot at most, no layout (auto align decides). */
-    @Suppress("UNUSED_PARAMETER")
-    suspend fun builtIn(context: Context, source: FlexPreset): FlexSpec = flexBuiltInBlueprint(source)
+/** The blocks of this poster that [source] may hold, the poster reconciled; the poster itself when nothing is left out. */
+fun FlexSpec.restrictedTo(source: FlexPreset): FlexSpec {
+    val allowed = source.allowedTypes()
+    val kept = blocks.filter { it.type in allowed }
+    return (if (kept.size == blocks.size) this else copy(blocks = kept)).reconciled()
+}
 
-    fun reset(context: Context, source: FlexPreset) {
-        prefs(context).edit().remove(key(source)).apply()
+/**
+ * This poster in blueprint form for a preset flagged for [screens]: a Photo card is an empty slot (the shared item's picture
+ * goes in it) and, with Exercise among the screens, a Graph card plots "this exercise's 1RM" ([FLEX_SCREEN_EXERCISE_1RM]).
+ */
+fun FlexSpec.asMenuBlueprint(screens: Set<FlexPreset>): FlexSpec {
+    val next = blocks.map { b ->
+        when {
+            b.type == FlexBlockType.PHOTO -> if (b.keys == null && b.text.isEmpty()) b else b.copy(keys = null, text = "")
+            b.type == FlexBlockType.GRAPH && FlexPreset.EXERCISE in screens ->
+                b.copy(graph = b.graph.copy(variables = listOf(FLEX_SCREEN_EXERCISE_1RM)))
+            else -> b
+        }
     }
+    return if (next == blocks) this else copy(blocks = next)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -86,7 +103,7 @@ data class FlexScreenShare(val spec: FlexSpec, val bindings: FlexBindings)
 
 /**
  * The use screen's starting point when sharing from a screen: bindings from the share context only (no remembered values),
- * card text / graph / calendar from the blueprint, and the blueprint with every card the item has no data for turned off.
+ * card text / graph / calendar from the blueprint (the screen's flagged preset), and the blueprint with every card the item has no data for turned off.
  *
  * Cards the blueprint has off stay off, but get their bindings too, so the use screen can turn them on with data behind them.
  */

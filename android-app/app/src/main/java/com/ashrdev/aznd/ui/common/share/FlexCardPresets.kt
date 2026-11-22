@@ -10,6 +10,10 @@ import org.json.JSONObject
  * [id] 0 or less means "not stored yet". [shippedKey] is the stable key of the built-in preset ([FlexComparisonPreset.key]) this
  * one is, null for the person's own presets; built-in ones cannot be deleted and can be reset to the spec they ship with.
  * [history] holds the specs the preset had before its last updates, newest first, at most [FLEX_PRESET_HISTORY].
+ *
+ * [menus] are the screens the preset is flagged for (the menu flag, never HOME): sharing from such a screen starts from a
+ * flagged preset. [defaultFor] are the screens this preset is the default for (a subset of [menus]); the store keeps at most
+ * one default per screen, see [FlexPresetStore.defaultFor].
  */
 data class FlexCardPreset(
     val id: Long,
@@ -17,7 +21,9 @@ data class FlexCardPreset(
     val spec: FlexSpec,
     val updatedAt: Long,
     val shippedKey: String? = null,
-    val history: List<FlexSpec> = emptyList()
+    val history: List<FlexSpec> = emptyList(),
+    val menus: Set<FlexPreset> = emptySet(),
+    val defaultFor: Set<FlexPreset> = emptySet()
 ) {
     /** True for a built-in preset (not deletable, resettable). */
     val isShipped: Boolean get() = shippedKey != null
@@ -27,28 +33,61 @@ data class FlexCardPreset(
 const val FLEX_PRESET_HISTORY = 3
 
 /**
- * Keeps the [FlexCardPreset]s: the built-in ones (the comparison presets, added by [ensureShipped]) and the person's
- * own. Plain SharedPreferences with one JSON array string, written with the same spec encoding as [FlexStore].
+ * Keeps the [FlexCardPreset]s: the built-in ones (the comparison presets and one "<Screen> share" per menu screen, added by
+ * [ensureShipped]) and the person's own. Plain SharedPreferences with one JSON array string, written with the same spec encoding as [FlexStore].
  */
 class FlexPresetStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    /** Every preset: the built-in ones first (in the order of the share sources), then the person's, most recently updated first. */
-    fun all(): List<FlexCardPreset> = synchronized(LOCK) {
-        val order = flexComparisonPresets().map { it.key }
-        val (builtIn, own) = read().partition { it.shippedKey != null }
-        builtIn.sortedBy { order.indexOf(it.shippedKey) } + own.sortedByDescending { it.updatedAt }
+    /** Every preset: the built-in ones first (in the order of [flexShippedPresets]), then the person's, most recently updated first. */
+    fun all(): List<FlexCardPreset> = synchronized(LOCK) { ordered(read()) }
+
+    /** The presets flagged for [screen], in list order (built-in first). */
+    fun flaggedFor(screen: FlexPreset): List<FlexCardPreset> = all().filter { screen in it.menus }
+
+    /** The preset sharing from [screen] opens first: its default, else the first flagged one; null when none is flagged. */
+    fun defaultFor(screen: FlexPreset): FlexCardPreset? {
+        val flagged = flaggedFor(screen)
+        return flagged.firstOrNull { screen in it.defaultFor } ?: flagged.firstOrNull()
+    }
+
+    /**
+     * Flags preset [id] for [menus] (HOME is ignored) and makes it the default of [defaults] (those that are in [menus]); a
+     * screen it is made the default of loses its old default. A screen it gains has its photo and graph cards put into
+     * blueprint form ([asMenuBlueprint]; the old spec goes on the history). Null when [id] is not stored.
+     */
+    fun setMenus(id: Long, menus: Set<FlexPreset>, defaults: Set<FlexPreset>): FlexCardPreset? = synchronized(LOCK) {
+        val list = read().toMutableList()
+        val at = list.indexOfFirst { it.id == id }
+        val old = list.getOrNull(at) ?: return@synchronized null
+        val flagged = menus.filter { it != FlexPreset.HOME }.toSet()
+        var spec = old.spec
+        var history = old.history
+        if ((flagged - old.menus).isNotEmpty()) {
+            val next = spec.asMenuBlueprint(flagged)
+            if (next != spec) {
+                history = (listOf(spec) + history).take(FLEX_PRESET_HISTORY)
+                spec = next
+            }
+        }
+        list[at] = old.copy(
+            spec = spec, history = history, menus = flagged,
+            defaultFor = defaults.filter { it in flagged }.toSet(), updatedAt = System.currentTimeMillis()
+        )
+        claimDefaults(list, at)
+        write(list)
+        read().firstOrNull { it.id == id }
     }
 
     fun get(id: Long): FlexCardPreset? = synchronized(LOCK) { read().firstOrNull { it.id == id } }
 
     /**
-     * Adds the built-in preset of every comparison preset that has none yet (see [flexComparisonPresets]); does nothing once they are
+     * Adds the built-in preset of every shipped preset that has none yet (see [flexShippedPresets]); does nothing once they are
      * all there. Nothing to load (the specs are plain data); it stays a suspend function for its callers.
      */
     suspend fun ensureShipped() {
-        val all = flexComparisonPresets()
+        val all = flexShippedPresets()
         synchronized(LOCK) {
             val list = read().toMutableList()
             val have = list.mapNotNull { it.shippedKey }.toSet()
@@ -56,7 +95,10 @@ class FlexPresetStore(context: Context) {
             if (missing.isEmpty()) return
             val now = System.currentTimeMillis()
             missing.forEach { p ->
-                list += FlexCardPreset(id = nextId(list), name = p.name, spec = p.spec, updatedAt = now, shippedKey = p.key)
+                list += FlexCardPreset(
+                    id = nextId(list), name = p.name, spec = p.spec, updatedAt = now, shippedKey = p.key,
+                    menus = p.menus, defaultFor = p.menus
+                )
             }
             write(list)
         }
@@ -65,8 +107,9 @@ class FlexPresetStore(context: Context) {
     /**
      * Stores [preset] (replacing the one with its id) and returns what was stored. An id of 0 or less gets a new id;
      * [FlexCardPreset.updatedAt] is always set to now. When the stored preset's spec changes, the spec it had goes on
-     * its history (newest first, at most [FLEX_PRESET_HISTORY]); the history and [FlexCardPreset.shippedKey] of the stored
-     * preset are kept, whatever [preset] carries.
+     * its history (newest first, at most [FLEX_PRESET_HISTORY]); the history, [FlexCardPreset.shippedKey], [FlexCardPreset.menus] and
+     * [FlexCardPreset.defaultFor] of the stored preset are kept, whatever [preset] carries (change the menu flag with [setMenus]).
+     * A new preset takes its menu flag from [preset]; a screen it is the default of loses its old default.
      */
     fun save(preset: FlexCardPreset): FlexCardPreset = synchronized(LOCK) {
         val list = read().toMutableList()
@@ -80,9 +123,12 @@ class FlexPresetStore(context: Context) {
         }
         val stored = preset.copy(
             id = id, updatedAt = System.currentTimeMillis(), history = history,
-            shippedKey = if (old != null) old.shippedKey else preset.shippedKey
+            shippedKey = if (old != null) old.shippedKey else preset.shippedKey,
+            menus = if (old != null) old.menus else preset.menus,
+            defaultFor = if (old != null) old.defaultFor else preset.defaultFor
         )
         if (at >= 0) list[at] = stored else list += stored
+        claimDefaults(list, if (at >= 0) at else list.lastIndex)
         write(list)
         stored
     }
@@ -108,25 +154,31 @@ class FlexPresetStore(context: Context) {
         stored
     }
 
-    /** Puts a built-in preset back to the spec it ships with (its history is cleared). Null when [id] is not a built-in one. */
+    /** Puts a built-in preset back to the spec (and menu flag) it ships with (its history is cleared). Null when [id] is not a built-in one. */
     suspend fun resetShipped(id: Long): FlexCardPreset? {
         val key = get(id)?.shippedKey ?: return null
-        val original = flexComparisonPresets().firstOrNull { it.key == key }?.spec ?: return null
+        val original = flexShippedPresets().firstOrNull { it.key == key } ?: return null
         return synchronized(LOCK) {
             val list = read().toMutableList()
             val at = list.indexOfFirst { it.id == id }
             val old = list.getOrNull(at) ?: return@synchronized null
-            val stored = old.copy(spec = original, history = emptyList(), updatedAt = System.currentTimeMillis())
+            val stored = old.copy(
+                spec = original.spec, history = emptyList(), menus = original.menus,
+                defaultFor = old.defaultFor.filter { it in original.menus }.toSet(), updatedAt = System.currentTimeMillis()
+            )
             list[at] = stored
             write(list)
-            stored
+            read().firstOrNull { it.id == id }
         }
     }
 
-    /** A copy of the person's or a built-in preset named "<name> copy" with a new id (never built-in), null when [id] is not stored. */
+    /**
+     * A copy of the person's or a built-in preset named "<name> copy" with a new id (never built-in), null when [id] is not stored.
+     * The copy is flagged for the same screens but is never their default (the original stays it).
+     */
     fun duplicate(id: Long): FlexCardPreset? {
         val source = get(id) ?: return null
-        return save(source.copy(id = 0, name = "${source.name} copy", shippedKey = null, history = emptyList()))
+        return save(source.copy(id = 0, name = "${source.name} copy", shippedKey = null, history = emptyList(), defaultFor = emptySet()))
     }
 
     /** "Preset N": the first number not used by a name already saved. */
@@ -166,7 +218,9 @@ class FlexPresetStore(context: Context) {
                                     if (h != null) for (k in 0 until h.length()) {
                                         runCatching { add(specFromJson(h.getJSONObject(k))) }
                                     }
-                                }.take(FLEX_PRESET_HISTORY)
+                                }.take(FLEX_PRESET_HISTORY),
+                                menus = screensOf(o.optJSONArray("menus")),
+                                defaultFor = screensOf(o.optJSONArray("defaultFor"))
                             )
                         )
                     }
@@ -175,7 +229,55 @@ class FlexPresetStore(context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private fun write(list: List<FlexCardPreset>) {
+    /** The menu screens named in [arr] (unknown ids and Home are left out; missing = none). */
+    private fun screensOf(arr: JSONArray?): Set<FlexPreset> {
+        if (arr == null) return emptySet()
+        val out = LinkedHashSet<FlexPreset>()
+        for (i in 0 until arr.length()) {
+            val id = arr.optString(i, "")
+            FLEX_MENU_SCREENS.firstOrNull { it.id == id }?.let { out += it }
+        }
+        return out
+    }
+
+    /** The built-in presets first (in the order of [flexShippedPresets]), then the person's, most recently updated first. */
+    private fun ordered(list: List<FlexCardPreset>): List<FlexCardPreset> {
+        val order = flexShippedPresets().map { it.key }
+        val (builtIn, own) = list.partition { it.shippedKey != null }
+        return builtIn.sortedBy { order.indexOf(it.shippedKey) } + own.sortedByDescending { it.updatedAt }
+    }
+
+    /** The preset at [at] is the default of its [FlexCardPreset.defaultFor] screens: no other preset is. */
+    private fun claimDefaults(list: MutableList<FlexCardPreset>, at: Int) {
+        val mine = list[at].defaultFor
+        if (mine.isEmpty()) return
+        for (i in list.indices) {
+            if (i != at && list[i].defaultFor.any { it in mine }) list[i] = list[i].copy(defaultFor = list[i].defaultFor - mine)
+        }
+    }
+
+    /** [list] with the menu rules applied: flags only for menu screens, defaults inside the flags, one default per flagged screen. */
+    private fun normalised(list: List<FlexCardPreset>): List<FlexCardPreset> {
+        val clean = list.map { p ->
+            val menus = p.menus.filter { it in FLEX_MENU_SCREENS }.toSet()
+            val defaults = p.defaultFor.filter { it in menus }.toSet()
+            if (menus == p.menus && defaults == p.defaultFor) p else p.copy(menus = menus, defaultFor = defaults)
+        }
+        val order = ordered(clean)
+        val owner = HashMap<FlexPreset, Long>()
+        for (screen in FLEX_MENU_SCREENS) {
+            val flagged = order.filter { screen in it.menus }
+            val chosen = flagged.firstOrNull { screen in it.defaultFor } ?: flagged.firstOrNull() ?: continue
+            owner[screen] = chosen.id
+        }
+        return clean.map { p ->
+            val want = owner.filterValues { it == p.id }.keys.toSet()
+            if (want == p.defaultFor) p else p.copy(defaultFor = want)
+        }
+    }
+
+    private fun write(stored: List<FlexCardPreset>) {
+        val list = normalised(stored)
         val arr = JSONArray()
         list.forEach { p ->
             val history = JSONArray()
@@ -188,6 +290,8 @@ class FlexPresetStore(context: Context) {
                     .put("spec", specToJson(p.spec))
                     .put("history", history)
                     .put("shippedKey", p.shippedKey ?: "")
+                    .put("menus", JSONArray(p.menus.map { it.id }))
+                    .put("defaultFor", JSONArray(p.defaultFor.map { it.id }))
             )
         }
         prefs.edit().putString(KEY_PRESETS, arr.toString()).apply()

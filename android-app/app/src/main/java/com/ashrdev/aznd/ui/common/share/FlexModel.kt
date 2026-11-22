@@ -31,6 +31,7 @@ import kotlin.math.min
  *  - FlexPainter.kt    draws a card with android.graphics, so the same code makes the preview and the PNG
  *  - FlexExport.kt     PNG file, share sheet, save to gallery
  *  - FlexStore.kt      remembers each preset's customisation
+ *  - FlexFormat.kt     formats: text wrappers, fonts and decorations on top of a card's colours (FlexFormatStore.kt, FlexFormatPaint.kt)
  *  - FlexScreen.kt     the editor
  */
 
@@ -112,7 +113,7 @@ fun FlexStyle.photoLimit(): FlexPhotoLimit {
     val w = (aspect.width - 2 * pad).coerceAtLeast(100f)
     // Free size has no height of its own: judge it as a 4:5 post.
     val cardH = if (aspect.height > 0) aspect.height else FlexAspect.PORTRAIT.height
-    val h = (cardH - 2 * padV - footer).coerceAtLeast(100f)
+    val h = (cardH - 2 * padV - footer - flexFormatInsets(formatId)).coerceAtLeast(100f)
     val top = w / (h / 2f)
     val side = (w / 2f) / h
     val useTop = abs(ln(top)) <= abs(ln(side)) + 0.0001f
@@ -130,7 +131,7 @@ fun FlexStyle.photoFillLimit(): FlexPhotoLimit {
     val footer = if (watermark && watermarkText.isNotBlank()) FLEX_FOOTER else 0f
     val w = (aspect.width - 2 * padding.toFloat()).coerceAtLeast(100f)
     val cardH = if (aspect.height > 0) aspect.height else FlexAspect.PORTRAIT.height
-    val h = (cardH - 2 * paddingV.toFloat() - footer).coerceAtLeast(100f)
+    val h = (cardH - 2 * paddingV.toFloat() - footer - flexFormatInsets(formatId)).coerceAtLeast(100f)
     return FlexPhotoLimit(w, h, 0.5f..3.6f)
 }
 
@@ -294,7 +295,9 @@ data class FlexStyle(
      * best fit's to choose (it may have set [moduleScale] itself), and the Auto button next to the slider clears it.
      */
     val moduleScaleSet: Boolean = false,
-    val layoutMode: FlexLayoutMode = FlexLayoutMode.SPLIT
+    val layoutMode: FlexLayoutMode = FlexLayoutMode.SPLIT,
+    /** The format (see FlexFormat.kt) that styles the text and adds decorations; null is Plain (none). An id nobody knows is Plain too. */
+    val formatId: String? = null
 ) {
     /**
      * The air a title keeps above it when it is the first tile at the top edge: about half the card padding,

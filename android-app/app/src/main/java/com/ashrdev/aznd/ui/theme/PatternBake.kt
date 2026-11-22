@@ -2,14 +2,13 @@ package com.ashrdev.aznd.ui.theme
 
 import android.content.Context
 import android.content.res.Configuration
-import com.ashrdev.aznd.ui.common.share.FlexDefaultsStore
+import com.ashrdev.aznd.ui.common.share.FLEX_MENU_SCREENS
 import com.ashrdev.aznd.ui.common.share.FlexPreset
 import com.ashrdev.aznd.ui.common.share.FlexPresetStore
 import com.ashrdev.aznd.ui.common.share.FlexSpec
 import com.ashrdev.aznd.ui.common.share.FlexStore
-import com.ashrdev.aznd.ui.common.share.FLEX_DEFAULT_SOURCES
+import com.ashrdev.aznd.ui.common.share.flexBuiltInBlueprint
 import com.ashrdev.aznd.ui.dashboard.DashboardStore
-import kotlinx.coroutines.runBlocking
 import java.io.DataInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -150,14 +149,14 @@ object PatternBake {
             addTiles(out, look.tileFill.patterns, false)
         }.onFailure { complete = false }
         runCatching {
-            for (preset in FlexPresetStore(context).all()) {
+            // Every preset, which includes the menu-flagged ones (what sharing from a screen opens).
+            val store = FlexPresetStore(context)
+            for (preset in store.all()) {
                 addTiles(out, preset.spec)
                 for (old in preset.history) addTiles(out, old)
             }
-        }.onFailure { complete = false }
-        runCatching {
-            // load() is a suspend function that never suspends: it only reads SharedPreferences.
-            for (source in FLEX_DEFAULT_SOURCES) addTiles(out, runBlocking { FlexDefaultsStore.load(context, source) })
+            // A screen with nothing flagged shares from its built-in blueprint.
+            for (source in FLEX_MENU_SCREENS) if (store.flaggedFor(source).isEmpty()) addTiles(out, flexBuiltInBlueprint(source))
         }.onFailure { complete = false }
         runCatching {
             val store = FlexStore(context)

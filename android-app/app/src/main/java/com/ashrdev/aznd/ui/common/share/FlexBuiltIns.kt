@@ -5,8 +5,9 @@ import com.ashrdev.aznd.ui.common.tiling.TileLeaf
 import com.ashrdev.aznd.ui.common.tiling.TileNode
 
 // ---------------------------------------------------------------------------------------------
-// The built-in designs: the Defaults blueprints (one per screen with a Share button) and the comparison presets of the Presets
-// list. Pure data (no Android): the JVM harness compiles this file. Every spec is explicit. The four blueprints leave the layout
+// The built-in designs: the menu blueprints (one per screen with a Share button, shipped as "<Screen> share" presets flagged for
+// their screen) and the comparison presets of the Presets list. Pure data (no Android): the JVM harness compiles this file.
+// Every spec is explicit. The four blueprints leave the layout
 // to the tiler (layout = null, auto align on open); the comparison presets whose story depends on the arrangement (two columns,
 // two equal heroes) ship a hand-made tree, which the editor keeps (it only auto-aligns a spec without a layout).
 // ---------------------------------------------------------------------------------------------
@@ -34,8 +35,27 @@ enum class FlexPreset(val id: String, val label: String) {
     }
 }
 
-/** A built-in multi-screen preset of the Presets list: a stable [key] (stored on the preset), its [name] and the [spec] it ships with. */
-data class FlexComparisonPreset(val key: String, val name: String, val spec: FlexSpec)
+/**
+ * A built-in preset of the Presets list: a stable [key] (stored on the preset), its [name] and the [spec] it ships with.
+ * [menus] are the screens it ships flagged for (and as the default of); empty for the comparison presets.
+ */
+data class FlexComparisonPreset(val key: String, val name: String, val spec: FlexSpec, val menus: Set<FlexPreset> = emptySet())
+
+/** The screens with a Share button that a preset can be flagged for (never Home: its Share opens the Presets list), in list order. */
+val FLEX_MENU_SCREENS: List<FlexPreset> =
+    listOf(FlexPreset.WORKOUT, FlexPreset.ROUTINE, FlexPreset.EXERCISE, FlexPreset.STREAK_DAY)
+
+/** The shipped key of the "<Screen> share" preset of [source]. */
+fun flexMenuShippedKey(source: FlexPreset): String = "menu_${source.id}"
+
+/**
+ * Every built-in preset in list order: the comparison presets, then one "<Screen> share" per menu screen
+ * ([flexBuiltInBlueprint], flagged for its screen and the default of it).
+ */
+fun flexShippedPresets(): List<FlexComparisonPreset> =
+    flexComparisonPresets() + FLEX_MENU_SCREENS.map { s ->
+        FlexComparisonPreset(flexMenuShippedKey(s), "${s.label} share", flexBuiltInBlueprint(s), setOf(s))
+    }
 
 private fun leaf(id: Int): TileNode = TileLeaf(id)
 
@@ -68,7 +88,7 @@ private fun builtIn(
 )
 
 /**
- * The blueprint a screen ships with: hand-designed, at most one photo slot (a slot turns itself off when the item has no picture),
+ * The blueprint a screen ships with (its "<Screen> share" preset): hand-designed, at most one photo slot (a slot turns itself off when the item has no picture),
  * the optional extras (Text, a second stat) off. [FlexPreset.HOME] has no blueprint (its Share opens the Presets list); it gets
  * a small overview only so the function is total.
  */

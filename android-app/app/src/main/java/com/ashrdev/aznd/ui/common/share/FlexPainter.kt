@@ -284,7 +284,19 @@ object FlexPainter {
         val clipped: Boolean get() = cuts > 0
     }
 
-    private fun footerOf(st: FlexStyle): Float = if (st.watermark && st.watermarkText.isNotBlank()) FLEX_FOOTER else 0f
+    /**
+     * The height at the foot of the card that no tile may use: the watermark's line, and the room the poster's format
+     * reserves at the top and bottom ([FlexFormat.insetTop], [FlexFormat.insetBottom]; 0 for Plain). The top part is
+     * counted here too (it takes height from the tiles like the footer does), but the tiles start below it: see [insetTopOf].
+     */
+    private fun footerOf(st: FlexStyle): Float =
+        (if (st.watermark && st.watermarkText.isNotBlank()) FLEX_FOOTER else 0f) + flexFormatInsets(st.formatId)
+
+    /** The extra margin the poster's format reserves above the tiles, card pixels (0 for Plain). */
+    private fun insetTopOf(st: FlexStyle): Float = FlexFormatRuntime.of(st.formatId)?.insetTop ?: 0f
+
+    /** The extra margin the poster's format reserves under the tiles, card pixels (0 for Plain). */
+    private fun insetBottomOf(st: FlexStyle): Float = FlexFormatRuntime.of(st.formatId)?.insetBottom ?: 0f
 
     fun plan(spec: FlexSpec, content: FlexContent, assets: FlexAssets): FlexPlan {
         if (spec.style.layoutMode == FlexLayoutMode.FREE) return planFree(spec, content, assets)
@@ -293,6 +305,7 @@ object FlexPainter {
         c.dry = true
         val pad = st.padding.toFloat()
         val padV = st.paddingV.toFloat()
+        val originY = padV + insetTopOf(st)
         val footer = footerOf(st)
         val availW = st.aspect.width - 2 * pad
         val gap = st.spacing.toFloat()
@@ -313,7 +326,7 @@ object FlexPainter {
             // Flow with no tiling of the person's own may pair small blocks where that clearly saves room (see TileFlow).
             val tree = if (spec.layout == null && !free && st.aspect != FlexAspect.WIDE) {
                 val stackBanner = TileTree.banner(stack)
-                TileFlow.paired(stack, shown.associate { it.id to m.item(it, stackBanner) }, gap, FlexTileRules, pad, padV, availW, roomOf(st))
+                TileFlow.paired(stack, shown.associate { it.id to m.item(it, stackBanner) }, gap, FlexTileRules, pad, originY, availW, roomOf(st))
             } else stack
             val banner = TileTree.banner(tree)
             val tiler = m.tiler(shown, banner, byContent = free)
@@ -324,7 +337,7 @@ object FlexPainter {
                 st.aspect.height.toFloat()
             }
             val availH = height - 2 * padV - footer
-            val solved = tiler.solve(tree, pad, padV, availW, availH)
+            val solved = tiler.solve(tree, pad, originY, availW, availH)
             var cuts = 0
             var minScale = 1f
             val boxes = ArrayList<FlexBlockBox>()
@@ -384,7 +397,7 @@ object FlexPainter {
             rules = arranged.solved.dividers,
             groupSizes = arranged.solved.groupSizes,
             contentLeft = pad,
-            contentTop = padV,
+            contentTop = originY,
             contentWidth = availW,
             contentHeight = arranged.availH,
             gap = gap,
@@ -582,15 +595,17 @@ object FlexPainter {
         c.dry = true
         val pad = st.padding.toFloat()
         val padV = st.paddingV.toFloat()
+        val originY = padV + insetTopOf(st)
         val footer = footerOf(st)
         val availW = st.aspect.width - 2 * pad
         val gap = st.spacing.toFloat()
         val m = Metrics(c, content, availW)
         val shown = spec.blocks.filter { it.enabled && content.forBlock(it.id).has(it.type) }.filter { m.heightOf(it, availW) > 0f }
         val maxH = maxBoxH(st, padV, footer)
-        val rects = freeRects(shown, m, pad, padV, availW, gap, maxH)
-        val bottom = rects.values.maxOfOrNull { it[1] + it[3] } ?: padV
-        val height = if (st.aspect == FlexAspect.FREE) max(bottom + padV + footer, MIN_FREE_HEIGHT) else st.aspect.height.toFloat()
+        val rects = freeRects(shown, m, pad, originY, availW, gap, maxH)
+        val bottom = rects.values.maxOfOrNull { it[1] + it[3] } ?: originY
+        // The boxes already start below the top inset, so only the bottom one is added here.
+        val height = if (st.aspect == FlexAspect.FREE) max(bottom + padV + footer - insetTopOf(st), MIN_FREE_HEIGHT) else st.aspect.height.toFloat()
         var clipped = false
         var minScale = 1f
         val boxes = ArrayList<FlexBlockBox>()
@@ -614,7 +629,7 @@ object FlexPainter {
             dividers = emptyList(),
             groupSizes = emptyMap(),
             contentLeft = pad,
-            contentTop = padV,
+            contentTop = originY,
             contentWidth = availW,
             contentHeight = height - 2 * padV - footer,
             gap = gap,
@@ -694,7 +709,9 @@ object FlexPainter {
         val moduleScale: Float,
         val panel: Boolean,
         val content: Int,
-        val width: Long
+        val width: Long,
+        /** The format the text is drawn in (identity of its prepared form; 0 for Plain). */
+        val format: Int
     )
 
     private val measures = java.util.concurrent.ConcurrentHashMap<MeasureKey, Measured>()
@@ -708,7 +725,8 @@ object FlexPainter {
             val st = c.st
             val key = MeasureKey(
                 b.type, b.variant, b.keys, b.limit, b.text, b.flag, b.size, st.font, st.textScale, st.moduleScale,
-                st.panel != FlexPanel.NONE, System.identityHashCode(ct.forBlock(b.id)), (w * 100).roundToLong()
+                st.panel != FlexPanel.NONE, System.identityHashCode(ct.forBlock(b.id)), (w * 100).roundToLong(),
+                System.identityHashCode(c.fmt)
             )
             measures[key]?.let { return it }
             if (measures.size > MEASURE_CACHE) measures.clear()
@@ -1087,7 +1105,7 @@ object FlexPainter {
         val st = spec.style
         val c = Ctx(Canvas(), st, assets).also { it.dry = true }
         val pad = st.padding.toFloat()
-        val footer = if (st.watermark && st.watermarkText.isNotBlank()) FLEX_FOOTER else 0f
+        val footer = footerOf(st)
         val availW = st.aspect.width - 2 * pad
         val gap = st.spacing.toFloat()
         val free = st.aspect == FlexAspect.FREE
@@ -1429,7 +1447,7 @@ object FlexPainter {
      * in [drawDrawable]. [free]: a cropping drawable (a photo) may take any crop within its range, else it keeps
      * the crop it has. Sizes are in the block's tile, so a block drawn bigger ([FlexBlock.size]) needs more room.
      */
-    private fun drawableShape(c: Ctx, b: FlexBlock, ct: FlexContent): DrawableShape = when (b.type) {
+    private fun drawableShape(c: Ctx, b: FlexBlock, ct: FlexContent): DrawableShape = when (b.type.also { c.tile = it }) {
         FlexBlockType.PHOTO -> {
             val bmp = photoBitmap(c, b, ct)
             val lim = c.limits
@@ -1491,6 +1509,7 @@ object FlexPainter {
 
     /** A drawable in its tile, [w] by [h] in the block's own units (its [FlexBlock.size] is applied around this). */
     private fun drawDrawable(c: Ctx, b: FlexBlock, ct: FlexContent, w: Float, h: Float) {
+        c.tile = b.type
         when (b.type) {
             FlexBlockType.PHOTO -> drawPhoto(c, b, ct, w, h)
             FlexBlockType.GRAPH -> graph(c, b, ct, w, h)
@@ -1521,10 +1540,17 @@ object FlexPainter {
         val rounded = st.cardRadius > 0
         val layer = if (rounded) canvas.saveLayer(0f, 0f, w, h, null) else -1
 
-        val ctx = Ctx(canvas, st, assets).also { it.fieldW = w; it.fieldH = h }
+        val ctx = Ctx(canvas, st, assets).also { it.fieldW = w; it.fieldH = h; it.cardW = w; it.cardH = h }
+        val fmt = ctx.fmt
+        if (fmt != null) {
+            ctx.kit.backdrop.reset(st, assets.background, w, h)
+            ctx.backdrop = ctx.kit.backdrop
+        }
         drawBackground(ctx, w, h)
+        if (fmt != null && fmt.below.isNotEmpty()) drawElements(ctx, fmt, fmt.below, spec, content, plan, poses)
         drawContent(ctx, spec, content, plan, poses, w, h)
         drawBorder(ctx, w, h, plan)
+        if (fmt != null && fmt.above.isNotEmpty()) drawElements(ctx, fmt, fmt.above, spec, content, plan, poses)
 
         if (rounded) {
             val r = st.cardRadius.toFloat()
@@ -1541,11 +1567,152 @@ object FlexPainter {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Format elements (PNGs, texts, shapes)
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The boxes of the poster's format's elements on the card, in card pixels, in drawing order (so the last one
+     * that contains a point is the one on top): for the editor to select and move them. An element attached to a card
+     * type has one box per shown card of that type (a card the person is dragging is left out). [format] shows an unsaved
+     * format (see [FlexFormats.preview]); then [planned] must be the plan of `FlexFormats.preview(spec, format)`, not of
+     * [spec] (the format's insets change the plan); without it the plan is made here. Empty for Plain.
+     */
+    fun elementBoxes(
+        spec: FlexSpec,
+        content: FlexContent,
+        assets: FlexAssets,
+        format: FlexFormat? = null,
+        planned: FlexPlan? = null
+    ): List<FlexElementBox> {
+        val shown = FlexFormats.preview(spec, format)
+        val fmt = FlexFormatRuntime.of(shown.style.formatId) ?: return emptyList()
+        if (!fmt.hasElements) return emptyList()
+        val p = planned ?: plan(shown, content, assets)
+        val out = ArrayList<FlexElementBox>()
+        fun add(list: Array<FlexElement>) {
+            for (e in list) {
+                when (val a = e.anchor) {
+                    FlexAnchor.Poster -> {
+                        val r = RectF()
+                        flexElementRect(e, 0f, 0f, p.width, p.height, r)
+                        out += FlexElementBox(e.id, null, r, e.rotation, e.flipH)
+                    }
+                    is FlexAnchor.Tile -> for (box in p.boxes) {
+                        val b = shown.blocks.firstOrNull { it.id == box.id } ?: continue
+                        if (b.type != a.type) continue
+                        val r = RectF()
+                        flexElementRect(e, box.left, box.top, box.width, box.height, r)
+                        out += FlexElementBox(e.id, box.id, r, e.rotation, e.flipH)
+                    }
+                }
+            }
+        }
+        add(fmt.below)
+        add(fmt.above)
+        return out
+    }
+
+    private fun drawElements(c: Ctx, fmt: FormatRuntime, list: Array<FlexElement>, spec: FlexSpec, content: FlexContent, plan: FlexPlan, poses: FlexPoses?) {
+        c.tile = null
+        for (e in list) {
+            when (val a = e.anchor) {
+                FlexAnchor.Poster -> drawElement(c, fmt, e, content, 0f, 0f, plan.width, plan.height)
+                is FlexAnchor.Tile -> for (box in plan.boxes) {
+                    val b = spec.blocks.firstOrNull { it.id == box.id } ?: continue
+                    if (b.type != a.type || box.id == poses?.heldId) continue
+                    val o = poses?.offsets?.get(box.id)
+                    drawElement(c, fmt, e, content.forBlock(box.id), box.left + (o?.dx ?: 0f), box.top + (o?.dy ?: 0f), box.width, box.height)
+                }
+            }
+        }
+    }
+
+    /** [argb] with its alpha multiplied by [k]. */
+    private fun fadedBy(argb: Int, k: Float): Int =
+        (argb and 0xFFFFFF) or ((((argb ushr 24) * k).roundToInt()).coerceIn(0, 255) shl 24)
+
+    private fun withTokens(c: Ctx, text: String, ct: FlexContent): String {
+        if (text.indexOf('{') < 0) return text
+        return text.replace("{title}", ct.title).replace("{date}", ct.dateText).replace("{watermark}", c.st.watermarkText)
+    }
+
+    /** One element in its anchor box ([ax], [ay], [aw], [ah]); drawn at the top level of the card, so its numbers are card pixels. */
+    private fun drawElement(c: Ctx, fmt: FormatRuntime, e: FlexElement, ct: FlexContent, ax: Float, ay: Float, aw: Float, ah: Float) {
+        val r = c.kit.elRect
+        flexElementRect(e, ax, ay, aw, ah, r)
+        val isLine = e is FlexElement.Shape && e.kind == FlexShapeKind.LINE
+        if (r.width() <= 0f || (r.height() <= 0f && !isLine)) return
+        val canvas = c.canvas
+        val opacity = e.opacity.coerceIn(0f, 1f)
+        if (opacity <= 0f) return
+        val theme = c.theme()
+        val bg = c.backdrop?.colorAt(r.centerX(), r.centerY()) ?: (c.st.bgA or (0xFF shl 24))
+        val saved = canvas.save()
+        if (e.rotation != 0f) canvas.rotate(e.rotation, r.centerX(), r.centerY())
+        if (e.flipH) canvas.scale(-1f, 1f, r.centerX(), r.centerY())
+        when (e) {
+            is FlexElement.Image -> {
+                val bmp = FlexFormatFiles.bitmap(fmt.format.id, e.path)
+                if (bmp != null && bmp.width > 0 && bmp.height > 0) {
+                    val k = min(r.width() / bmp.width, r.height() / bmp.height)
+                    val dw = bmp.width * k
+                    val dh = bmp.height * k
+                    val dst = c.kit.elDst
+                    dst.set(r.centerX() - dw / 2f, r.centerY() - dh / 2f, r.centerX() + dw / 2f, r.centerY() + dh / 2f)
+                    val paint = c.kit.imagePaint
+                    paint.alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
+                    canvas.drawBitmap(bmp, null, dst, paint)
+                }
+            }
+            is FlexElement.Text -> {
+                val color = e.color.resolve(theme, bg)
+                val p = c.inkRaw(e.font ?: fmt.font ?: c.st.font, e.sizePx, e.bold, color, opacity, e.letterSpacing)
+                val x = when (e.align) {
+                    FlexAlign.START -> r.left
+                    FlexAlign.CENTER -> r.centerX()
+                    FlexAlign.END -> r.right
+                }
+                val align = when (e.align) {
+                    FlexAlign.START -> Paint.Align.LEFT
+                    FlexAlign.CENTER -> Paint.Align.CENTER
+                    FlexAlign.END -> Paint.Align.RIGHT
+                }
+                canvas.drawText(withTokens(c, e.text, ct), x, r.centerY() - (p.ascent() + p.descent()) / 2f, c.aligned(p, align))
+            }
+            is FlexElement.Shape -> {
+                val fillColor = e.fill?.resolve(theme, bg)
+                val strokeColor = e.stroke?.resolve(theme, bg)
+                val corner = min(e.corner, min(r.width(), r.height()) / 2f).coerceAtLeast(0f)
+                if (e.kind != FlexShapeKind.LINE && fillColor != null) {
+                    c.fill.color = fadedBy(fillColor, opacity)
+                    when (e.kind) {
+                        FlexShapeKind.RECT -> canvas.drawRect(r, c.fill)
+                        FlexShapeKind.ROUND_RECT -> canvas.drawRoundRect(r, corner, corner, c.fill)
+                        else -> canvas.drawOval(r, c.fill)
+                    }
+                }
+                val lineColor = if (e.kind == FlexShapeKind.LINE) (strokeColor ?: fillColor) else strokeColor
+                if (lineColor != null && e.strokeWidth > 0f) {
+                    c.stroke.color = fadedBy(lineColor, opacity)
+                    c.stroke.strokeWidth = e.strokeWidth
+                    when (e.kind) {
+                        FlexShapeKind.RECT -> canvas.drawRect(r, c.stroke)
+                        FlexShapeKind.ROUND_RECT -> canvas.drawRoundRect(r, corner, corner, c.stroke)
+                        FlexShapeKind.CIRCLE -> canvas.drawOval(r, c.stroke)
+                        FlexShapeKind.LINE -> canvas.drawLine(r.left, r.centerY(), r.right, r.centerY(), c.stroke)
+                    }
+                }
+            }
+        }
+        canvas.restoreToCount(saved)
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Drawing context
     // -----------------------------------------------------------------------------------------
 
     /** Wrapped lines, and how far left of its box they are drawn (when a word made them wider than the box). */
-    private class Lines(val layout: StaticLayout, val shift: Float) {
+    private class Lines(val layout: StaticLayout, val shift: Float, val fm: FormattedText? = null) {
         val height: Int get() = layout.height
     }
 
@@ -1566,7 +1733,9 @@ object FlexPainter {
         val paint: TextPaint,
         val width: Float,
         val centered: Boolean,
-        val rightAligned: Boolean
+        val rightAligned: Boolean,
+        /** A formatted text (compared by identity): its runs carry their colours, so two of them never share a layout. */
+        val tag: Any? = null
     )
 
     private class Laid(val lines: Lines, val widest: Float)
@@ -1585,6 +1754,13 @@ object FlexPainter {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG)
         val rule = Paint(Paint.ANTI_ALIAS_FLAG)
         val rulePath = Path()
+
+        /** Formatted texts made by the poster's format (see [FormatRuntime.styled]), so a text is the same object on every draw. */
+        val fmts = HashMap<Any, CharSequence>()
+        val backdrop = FlexBackdrop()
+        val elRect = RectF()
+        val elDst = RectF()
+        val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     }
 
     private const val KIT_PAINTS = 400
@@ -1596,6 +1772,57 @@ object FlexPainter {
 
     private class Ctx(val canvas: Canvas, val st: FlexStyle, val assets: FlexAssets) {
         val kit: Kit = kits.get()!!
+
+        /** The poster's format, prepared for drawing; null is Plain (nothing below changes how text is measured or drawn). */
+        val fmt: FormatRuntime? = FlexFormatRuntime.of(st.formatId)
+
+        /** The type of the card whose content is being measured or drawn (null: the poster's own, the watermark); set where a card's content starts. */
+        var tile: FlexBlockType? = null
+
+        /** Drawing only, and only with a format: what colour rules read to know the background behind a text. */
+        var backdrop: FlexBackdrop? = null
+
+        /** The card's size in card pixels, for turning a point of the canvas in use into a card point (drawing only). */
+        var cardW = 0f
+        var cardH = 0f
+        private var themeColors: FlexThemeColors? = null
+
+        fun theme(): FlexThemeColors = themeColors ?: FlexThemeColors(st).also { themeColors = it }
+
+        /** The card point under ([x], [y]) of the canvas as it is now. */
+        private fun cardX(x: Float): Float = if (fieldW > 0f && cardW > 0f) (x - fieldX) * (cardW / fieldW) else x
+        private fun cardY(y: Float): Float = if (fieldH > 0f && cardH > 0f) (y - fieldY) * (cardH / fieldH) else y
+
+        /** Chooses the colours of [f]'s runs for the place ([x], [y]) of the canvas as it is now. */
+        fun bindColors(f: FormattedText, x: Float, y: Float) {
+            val bg = backdrop?.colorAt(cardX(x), cardY(y)) ?: (st.bgA or (0xFF shl 24))
+            f.bind(theme(), bg)
+        }
+
+        /** [s] as the poster's format shows text of [role] on the card being drawn: its template, case and colours. Plain: [s]. */
+        fun text(role: FlexTextRole, s: String): CharSequence {
+            val f = fmt ?: return s
+            if (kit.fmts.size > KIT_LAYOUTS) kit.fmts.clear()
+            return f.styled(kit.fmts, role, tile, s, true)
+        }
+
+        /** As [text] but without the template: only the format's case and text colour apply (labels that must stay as short as they are). */
+        fun tone(role: FlexTextRole, s: String): CharSequence {
+            val f = fmt ?: return s
+            if (kit.fmts.size > KIT_LAYOUTS) kit.fmts.clear()
+            return f.styled(kit.fmts, role, tile, s, false)
+        }
+
+        /** [a] and [b] (either may be null) with [sep] between, keeping any formatted colours. */
+        fun join(sep: String, a: CharSequence?, b: CharSequence?): CharSequence = joinFormatted(kit.fmts, sep, a, b)
+
+        /** A card point of the canvas as it is now recorded as covered by a panel of [argb]. */
+        private fun notePanel(x: Float, y: Float, w: Float, h: Float, argb: Int) {
+            val bd = backdrop ?: return
+            val kx = if (fieldW > 0f && cardW > 0f) cardW / fieldW else 1f
+            val ky = if (fieldH > 0f && cardH > 0f) cardH / fieldH else 1f
+            bd.addPanel(cardX(x), cardY(y), cardX(x) + w * kx, cardY(y) + h * ky, argb)
+        }
 
         /** While true, blocks only measure. */
         var dry = false
@@ -1667,9 +1894,9 @@ object FlexPainter {
          * A cached text paint, shared by every draw on this thread: never change it (use [aligned] for another text align).
          * [size] is in card pixels before the card's text scale is applied.
          */
-        fun ink(size: Float, bold: Boolean, color: Int, alpha: Float = 1f, letter: Float = 0f): TextPaint {
+        fun ink(size: Float, bold: Boolean, color: Int, alpha: Float = 1f, letter: Float = 0f, role: FlexTextRole? = null): TextPaint {
             // The face is in the key, so a font that failed to load once is picked up when it can.
-            val face = FlexFonts.face(st.font, bold)
+            val face = FlexFonts.face(fmt?.fontFor(role, tile) ?: st.font, bold)
             val key = InkKey(size, bold, color, alpha, letter, face, st.textScale)
             kit.inks[key]?.let { return it }
             if (kit.inks.size >= KIT_PAINTS) kit.inks.clear()
@@ -1684,6 +1911,26 @@ object FlexPainter {
             return made
         }
 
+        /**
+         * A cached paint for a format's text element: [size] is in card pixels as it is (the poster's text size does
+         * not apply), [color] carries its own alpha, which [alpha] (the element's opacity) multiplies.
+         */
+        fun inkRaw(font: FlexFont, size: Float, bold: Boolean, color: Int, alpha: Float, letter: Float): TextPaint {
+            val face = FlexFonts.face(font, bold)
+            val key = InkKey(size, bold, color, alpha, letter, face, -1f)
+            kit.inks[key]?.let { return it }
+            if (kit.inks.size >= KIT_PAINTS) kit.inks.clear()
+            val made = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = size
+                typeface = face
+                this.color = color
+                this.alpha = (((color ushr 24) * alpha).roundToInt()).coerceIn(0, 255)
+                letterSpacing = letter
+            }
+            kit.inks[key] = made
+            return made
+        }
+
         /** [p] with its text align set, on a scratch paint that is only good until the next call. */
         fun aligned(p: TextPaint, align: Paint.Align): TextPaint {
             val q = kit.scratch
@@ -1692,7 +1939,7 @@ object FlexPainter {
             return q
         }
 
-        fun kicker(): TextPaint = ink(28f, true, st.accent, 1f, 0.12f)
+        fun kicker(role: FlexTextRole = FlexTextRole.KICKER): TextPaint = ink(28f, true, st.accent, 1f, 0.12f, role)
 
         fun lineH(p: Paint): Float = p.descent() - p.ascent()
 
@@ -1703,7 +1950,8 @@ object FlexPainter {
          * and a dry run notes how much wider the box must be.
          */
         fun layout(s: CharSequence, p: TextPaint, width: Float, centered: Boolean, rightAligned: Boolean = right): Lines {
-            val key = LayoutKey(s.toString(), p, width, centered, rightAligned)
+            val fm = s as? FormattedText
+            val key = LayoutKey(s.toString(), p, width, centered, rightAligned, fm)
             kit.layouts[key]?.let { hit ->
                 if (dry && hit.widest > width) overflow = max(overflow, hit.widest - width)
                 return hit.lines
@@ -1712,7 +1960,8 @@ object FlexPainter {
             for (word in s.split(' ', '\n', '\t')) if (word.isNotEmpty()) widest = max(widest, p.measureText(word))
             if (dry && widest > width) overflow = max(overflow, widest - width)
             val lw = if (widest > width + 1f) width else max(width, widest + 0.5f)
-            val l = StaticLayout.Builder.obtain(s, 0, s.length, p, ceil(lw).toInt().coerceAtLeast(1))
+            val src: CharSequence = fm?.spanned ?: s
+            val l = StaticLayout.Builder.obtain(src, 0, src.length, p, ceil(lw).toInt().coerceAtLeast(1))
                 .setAlignment(
                     when {
                         centered -> Layout.Alignment.ALIGN_CENTER
@@ -1731,7 +1980,7 @@ object FlexPainter {
                 rightAligned -> -extra
                 else -> 0f
             }
-            val lines = Lines(l, shift)
+            val lines = Lines(l, shift, fm)
             if (kit.layouts.size >= KIT_LAYOUTS) kit.layouts.clear()
             kit.layouts[key] = Laid(lines, widest)
             return lines
@@ -1739,6 +1988,7 @@ object FlexPainter {
 
         fun drawLayout(l: Lines, x: Float, y: Float) {
             if (dry) return
+            l.fm?.let { bindColors(it, x + l.layout.width / 2f, y + l.height / 2f) }
             canvas.save()
             canvas.translate(x + l.shift, y)
             l.layout.draw(canvas)
@@ -1746,7 +1996,7 @@ object FlexPainter {
         }
 
         /** Wrapped text in a box; returns its height. */
-        fun para(s: String, p: TextPaint, x: Float, y: Float, width: Float, centered: Boolean = center): Float {
+        fun para(s: CharSequence, p: TextPaint, x: Float, y: Float, width: Float, centered: Boolean = center): Float {
             if (s.isBlank()) return 0f
             val l = layout(s, p, width, centered)
             drawLayout(l, x, y)
@@ -1759,11 +2009,40 @@ object FlexPainter {
         }
 
         /** One line of text whose top edge is at [top]; [x] is its left, centre or right per [align]. */
-        fun line(s: String, p: TextPaint, x: Float, top: Float, align: Paint.Align): Float {
-            if (!dry) {
-                canvas.drawText(s, x, top - p.ascent(), aligned(p, align))
-            }
+        fun line(s: CharSequence, p: TextPaint, x: Float, top: Float, align: Paint.Align): Float {
+            if (!dry) textAt(s, p, x, top - p.ascent(), align)
             return lineH(p)
+        }
+
+        /**
+         * One line of text with its baseline at [baseline]; [x] is its left, centre or right per [align]. A formatted
+         * text is drawn run by run, each in its own colour (chosen for the place it is drawn at).
+         */
+        fun textAt(s: CharSequence, p: TextPaint, x: Float, baseline: Float, align: Paint.Align) {
+            if (dry) return
+            if (s !is FormattedText) {
+                canvas.drawText(s.toString(), x, baseline, aligned(p, align))
+                return
+            }
+            val total = p.measureText(s.plain)
+            val x0 = when (align) {
+                Paint.Align.LEFT -> x
+                Paint.Align.CENTER -> x - total / 2f
+                Paint.Align.RIGHT -> x - total
+            }
+            bindColors(s, x0 + total / 2f, baseline + (p.ascent() + p.descent()) / 2f)
+            val q = aligned(p, Paint.Align.LEFT)
+            var off = 0f
+            for (i in s.segs.indices) {
+                val seg = s.segs[i]
+                if (seg.text.isEmpty()) continue
+                s.styleRun(i, q)
+                canvas.drawText(seg.text, x0 + off, baseline, q)
+                off += p.measureText(seg.text)
+                // Back to the paint's own colour for the next run.
+                q.set(p)
+                q.textAlign = Paint.Align.LEFT
+            }
         }
 
         fun rule(x: Float, y: Float, w: Float) {
@@ -1795,6 +2074,13 @@ object FlexPainter {
 
         fun panelRect(x: Float, y: Float, w: Float, h: Float) {
             if (dry || st.panel == FlexPanel.NONE) return
+            if (backdrop != null) {
+                when (st.panel) {
+                    FlexPanel.FILLED -> notePanel(x, y, w, h, (st.panelColor and 0xFFFFFF) or ((st.panelAlpha * 255f).roundToInt().coerceIn(0, 255) shl 24))
+                    FlexPanel.GLASS -> notePanel(x, y, w, h, (36 shl 24) or 0xFFFFFF)
+                    else -> Unit
+                }
+            }
             val r = RectF(x, y, x + w, y + h)
             val rad = min(st.panelRadius.toFloat(), min(w, h) / 2f)
             when (st.panel) {
@@ -1968,7 +2254,7 @@ object FlexPainter {
             val t = st.borderWidth.toFloat()
             val padV = st.paddingV.toFloat()
             val bottom = plan.contentTop + plan.contentHeight
-            drawRule(c, plan.contentLeft, padV / 2f - t / 2f, plan.contentWidth, t, st.borderColor, false)
+            drawRule(c, plan.contentLeft, insetTopOf(st) + padV / 2f - t / 2f, plan.contentWidth, t, st.borderColor, false)
             drawRule(c, plan.contentLeft, bottom + padV / 2f - t / 2f, plan.contentWidth, t, st.borderColor, false)
             return
         }
@@ -2008,19 +2294,20 @@ object FlexPainter {
 
         if (st.watermark && st.watermarkText.isNotBlank()) {
             val pad = st.padding.toFloat()
-            val p = c.ink(26f, true, st.textColor, 0.5f, 0.1f)
-            val baseline = h - max(st.paddingV * 0.55f, 40f)
-            val wp = c.aligned(p, when (st.watermarkAlign) {
+            c.tile = null
+            val p = c.ink(26f, true, st.textColor, 0.5f, 0.1f, FlexTextRole.WATERMARK)
+            val baseline = h - max(st.paddingV * 0.55f, 40f) - insetBottomOf(st)
+            val align = when (st.watermarkAlign) {
                 FlexAlign.START -> Paint.Align.LEFT
                 FlexAlign.CENTER -> Paint.Align.CENTER
                 FlexAlign.END -> Paint.Align.RIGHT
-            })
+            }
             val x = when (st.watermarkAlign) {
                 FlexAlign.START -> pad
                 FlexAlign.CENTER -> w / 2f
                 FlexAlign.END -> w - pad
             }
-            c.canvas.drawText(st.watermarkText, x, baseline, wp)
+            c.textAt(c.text(FlexTextRole.WATERMARK, st.watermarkText), p, x, baseline, align)
         }
     }
 
@@ -2031,6 +2318,7 @@ object FlexPainter {
      */
     private fun drawTile(c: Ctx, b: FlexBlock, ct: FlexContent, box: FlexBlockBox, left: Float, top: Float, grow: Float = 1f) {
         c.align = b.hAlign
+        c.tile = b.type
         val canvas = c.canvas
         canvas.save()
         val fieldX = c.fieldX
@@ -2124,8 +2412,8 @@ object FlexPainter {
     private fun calendarHead(c: Ctx, b: FlexBlock, ct: FlexContent): Float {
         val src = ct.calendars.sourceFor(b.cal.source) ?: return 0f
         var h = 0f
-        if (src.label.isNotBlank()) h += c.lineH(c.kicker()) + 10f
-        h += c.lineH(c.ink(44f, true, c.st.textColor)) + 14f
+        if (src.label.isNotBlank()) h += c.lineH(c.kicker(FlexTextRole.CALENDAR_LABEL)) + 10f
+        h += c.lineH(c.ink(44f, true, c.st.textColor, role = FlexTextRole.CALENDAR_LABEL)) + 14f
         return h
     }
 
@@ -2150,8 +2438,8 @@ object FlexPainter {
         val ix = pad
         val iw = w - 2 * pad
         var top = pad
-        if (src.label.isNotBlank()) top += aligned(c, src.label.uppercase(), c.kicker(), ix, iw, top) + 10f
-        top += aligned(c, view.title(), c.ink(44f, true, st.textColor), ix, iw, top) + 14f
+        if (src.label.isNotBlank()) top += aligned(c, c.text(FlexTextRole.CALENDAR_LABEL, src.label.uppercase()), c.kicker(FlexTextRole.CALENDAR_LABEL), ix, iw, top) + 10f
+        top += aligned(c, c.text(FlexTextRole.CALENDAR_LABEL, view.title()), c.ink(44f, true, st.textColor, role = FlexTextRole.CALENDAR_LABEL), ix, iw, top) + 14f
 
         val weekdayW = if (b.flag) FlexCalendarShape.WEEKDAY_W else 0f
         val labelH = FlexCalendarShape.LABEL_H
@@ -2166,18 +2454,18 @@ object FlexPainter {
         val bandH = labelH + 7 * cell
         val dots = b.variant == 1
         val showNumbers = !dots && cell >= FlexCalendarShape.NUMBER_MIN
-        val small = c.ink(20f, true, st.textColor, 0.6f)
+        val small = c.ink(20f, true, st.textColor, 0.6f, role = FlexTextRole.CALENDAR_LABEL)
         val numSize = (cell * 0.38f).coerceAtMost(40f)
 
         plan.labels.forEach { label ->
             val y = top + label.band * (bandH + bandGap)
-            c.line(MonthKey(view.year, label.month).shortName(), small, daysX + label.col * cell, y + (labelH - c.lineH(small)) / 2f, Paint.Align.LEFT)
+            c.line(c.tone(FlexTextRole.CALENDAR_LABEL, MonthKey(view.year, label.month).shortName()), small, daysX + label.col * cell, y + (labelH - c.lineH(small)) / 2f, Paint.Align.LEFT)
         }
         if (b.flag) {
             for (band in plan.bands.indices) for (row in 0 until 7) {
                 if (cell < 30f && row % 2 == 0) continue
                 val y = top + band * (bandH + bandGap) + labelH + row * cell
-                c.line(plan.weekdayLetter(row), small, gridX + weekdayW / 2f, y + (cell - c.lineH(small)) / 2f, Paint.Align.CENTER)
+                c.line(c.tone(FlexTextRole.CALENDAR_LABEL, plan.weekdayLetter(row)), small, gridX + weekdayW / 2f, y + (cell - c.lineH(small)) / 2f, Paint.Align.CENTER)
             }
         }
 
@@ -2224,7 +2512,7 @@ object FlexPainter {
             if (showNumbers) {
                 val onMark = filled && strength >= 0.5f
                 // Today is bold and underlined; days of months before the source began are faded.
-                val p = c.ink(numSize, isToday, if (onMark) st.bgA else st.textColor, if (reachable) 1f else 0.4f)
+                val p = c.ink(numSize, isToday, if (onMark) st.bgA else st.textColor, if (reachable) 1f else 0.4f, role = FlexTextRole.CALENDAR_LABEL)
                 val label = slot.dayOfMonth.toString()
                 c.line(label, p, cx, cy - c.lineH(p) / 2f, Paint.Align.CENTER)
                 if (isToday) {
@@ -2286,6 +2574,7 @@ object FlexPainter {
      * grows or shrinks with it and the card lays out around it.
      */
     private fun block(c: Ctx, b: FlexBlock, ct: FlexContent, x: Float, y: Float, w: Float): Float {
+        c.tile = b.type
         val k = scaleOf(c, b)
         c.target = if (c.fillTo > 0f) c.fillTo / k else 0f
         if (k == 1f) return blockContent(c, b, ct, x, y, w)
@@ -2341,7 +2630,7 @@ object FlexPainter {
         listOfNotNull(l.rpe?.let { "RPE ${formatWeight(it)}" }, fmtDate(l.dateMs)).joinToString(" · ")
 
     /** One line [s] in [p] at [top], placed in [x], [w] by the block's alignment; returns its height. */
-    private fun aligned(c: Ctx, s: String, p: TextPaint, x: Float, w: Float, top: Float): Float =
+    private fun aligned(c: Ctx, s: CharSequence, p: TextPaint, x: Float, w: Float, top: Float): Float =
         c.line(s, p, c.alignX(x, w), top, c.paintAlign())
 
     /**
@@ -2506,7 +2795,7 @@ object FlexPainter {
     }
 
     /** What a statistic block shows, as cells. Null when there is nothing to show. */
-    private fun statBlock(c: Ctx, b: FlexBlock, ct: FlexContent): StatBlock? = when (b.type) {
+    private fun statBlock(c: Ctx, b: FlexBlock, ct: FlexContent): StatBlock? = when (b.type.also { c.tile = it }) {
         FlexBlockType.STREAKS -> streaks(c, b, ct)
         FlexBlockType.WORKOUT_STATS -> when (b.stat) {
             FlexWorkoutStat.TOP_SET -> topSet(c, b, ct)
@@ -2519,23 +2808,27 @@ object FlexPainter {
     /** A kicker line above the cells, e.g. "TOP SETS". */
     private fun headingCell(c: Ctx, text: String): StatCell {
         val p = c.kicker()
-        return StatCell(p.measureText(text), c.lineH(p)) { x, y, w, _ -> aligned(c, text, p, x, w, y) }
+        val shown = c.text(FlexTextRole.KICKER, text)
+        return StatCell(p.measureText(shown.toString()), c.lineH(p)) { x, y, w, _ -> aligned(c, shown, p, x, w, y) }
     }
 
     /** A row of a list: a name (and a detail under it) on the left, a value on the right. */
     private fun liftRow(c: Ctx, name: String, meta: String?, right: String, rightSize: Float): StatCell {
         val st = c.st
-        val nameP = c.ink(36f, true, st.textColor)
-        val metaP = c.ink(26f, false, st.textColor, 0.65f)
-        val rightP = c.ink(rightSize, true, st.accent)
-        val textW = max(nameP.measureText(name), meta?.let { metaP.measureText(it) } ?: 0f)
-        val textH = c.lineH(nameP) + (if (meta != null) c.lineH(metaP) + 4f else 0f)
+        val nameP = c.ink(36f, true, st.textColor, role = FlexTextRole.LIST_TITLE)
+        val metaP = c.ink(26f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val rightP = c.ink(rightSize, true, st.accent, role = FlexTextRole.STAT_VALUE)
+        val nameT = c.text(FlexTextRole.LIST_TITLE, name)
+        val metaT = meta?.let { c.text(FlexTextRole.LIST_DETAIL, it) }
+        val rightT = c.text(FlexTextRole.STAT_VALUE, right)
+        val textW = max(nameP.measureText(nameT.toString()), metaT?.let { metaP.measureText(it.toString()) } ?: 0f)
+        val textH = c.lineH(nameP) + (if (metaT != null) c.lineH(metaP) + 4f else 0f)
         val rowH = max(textH, c.lineH(rightP))
-        return StatCell(textW + 24f + rightP.measureText(right), rowH) { x, y, w, h ->
+        return StatCell(textW + 24f + rightP.measureText(rightT.toString()), rowH) { x, y, w, h ->
             val ty = y + (h - textH) / 2f
-            c.line(name, nameP, x, ty, Paint.Align.LEFT)
-            if (meta != null) c.line(meta, metaP, x, ty + c.lineH(nameP) + 4f, Paint.Align.LEFT)
-            c.line(right, rightP, x + w, y + (h - c.lineH(rightP)) / 2f, Paint.Align.RIGHT)
+            c.line(nameT, nameP, x, ty, Paint.Align.LEFT)
+            if (metaT != null) c.line(metaT, metaP, x, ty + c.lineH(nameP) + 4f, Paint.Align.LEFT)
+            c.line(rightT, rightP, x + w, y + (h - c.lineH(rightP)) / 2f, Paint.Align.RIGHT)
         }
     }
 
@@ -2558,19 +2851,20 @@ object FlexPainter {
         val gapX = if (logo != null) 24f else 0f
         val numP = c.ink(80f, true, st.accent)
         val unitP = c.ink(28f, false, st.textColor, 0.7f)
-        val nameP = c.ink(40f, true, st.textColor)
-        val subP = c.ink(26f, false, st.textColor, 0.65f)
+        val nameP = c.ink(40f, true, st.textColor, role = FlexTextRole.LIST_TITLE)
+        val subP = c.ink(26f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val num = s.days.toString()
         val unit = if (s.days == 1) "day" else "days"
-        val sub = if (b.flag && s.longest > 0) "Longest run: ${s.longest} days" else null
+        val nameT = c.text(FlexTextRole.LIST_TITLE, s.name)
+        val sub = if (b.flag && s.longest > 0) c.text(FlexTextRole.LIST_DETAIL, "Longest run: ${s.longest} days") else null
         val rightW = max(max(numP.measureText(num), numP.measureText("000")), unitP.measureText(unit))
-        val textW = max(nameP.measureText(s.name), sub?.let { subP.measureText(it) } ?: 0f)
+        val textW = max(nameP.measureText(nameT.toString()), sub?.let { subP.measureText(it.toString()) } ?: 0f)
         val textH = c.lineH(nameP) + (if (sub != null) c.lineH(subP) + 6f else 0f)
         val rightH = c.lineH(numP) + c.lineH(unitP) - 10f
         return StatCell(avatar + gapX + textW + 28f + rightW, max(max(textH, avatar), rightH)) { x, y, w, h ->
             val tx = x + avatar + gapX
             val ty = y + (h - textH) / 2f
-            c.line(s.name, nameP, tx, ty, Paint.Align.LEFT)
+            c.line(nameT, nameP, tx, ty, Paint.Align.LEFT)
             if (sub != null) c.line(sub, subP, tx, ty + c.lineH(nameP) + 6f, Paint.Align.LEFT)
             if (logo != null) {
                 val top = y + (h - avatar) / 2f
@@ -2584,17 +2878,18 @@ object FlexPainter {
 
     private fun streakTile(c: Ctx, b: FlexBlock, s: FlexStreakItem): StatCell {
         val st = c.st
-        val nameP = c.ink(32f, true, st.textColor, 0.85f)
+        val nameP = c.ink(32f, true, st.textColor, 0.85f, role = FlexTextRole.LIST_TITLE)
         val numP = c.ink(110f, true, st.accent)
-        val longP = c.ink(24f, false, st.textColor, 0.65f)
+        val longP = c.ink(24f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val num = s.days.toString()
         val unit = if (s.days == 1) "day" else "days"
-        val longest = if (b.flag && s.longest > 0) "Longest ${s.longest}" else null
-        val minW = maxOf(nameP.measureText(s.name), numberUnitWidth(c, num, unit, 110f, "000"), longest?.let { longP.measureText(it) } ?: 0f)
+        val nameT = c.text(FlexTextRole.LIST_TITLE, s.name)
+        val longest = if (b.flag && s.longest > 0) c.text(FlexTextRole.LIST_DETAIL, "Longest ${s.longest}") else null
+        val minW = maxOf(nameP.measureText(nameT.toString()), numberUnitWidth(c, num, unit, 110f, "000"), longest?.let { longP.measureText(it.toString()) } ?: 0f)
         val h = c.lineH(nameP) + 8f + c.lineH(numP) + (if (longest != null) 6f + c.lineH(longP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
-            cy += aligned(c, s.name, nameP, x, w, cy) + 8f
+            cy += aligned(c, nameT, nameP, x, w, cy) + 8f
             cy += numberWithUnit(c, x, w, cy, num, unit, 110f)
             if (longest != null) aligned(c, longest, longP, x, w, cy + 6f)
         }
@@ -2602,17 +2897,17 @@ object FlexPainter {
 
     private fun streakHero(c: Ctx, b: FlexBlock, s: FlexStreakItem): StatCell {
         val st = c.st
-        val name = s.name.uppercase()
-        val nameP = c.ink(34f, true, st.accent, 1f, 0.08f)
+        val name = c.text(FlexTextRole.KICKER, s.name.uppercase())
+        val nameP = c.ink(34f, true, st.accent, 1f, 0.08f, FlexTextRole.KICKER)
         val num = s.days.toString()
         val numP = c.ink(300f, true, st.accent)
-        val days = if (s.days == 1) "DAY" else "DAYS"
-        val daysP = c.ink(44f, true, st.textColor, 0.8f, 0.2f)
-        val longest = if (b.flag && s.longest > 0) "Longest run: ${s.longest} days" else null
-        val longP = c.ink(30f, false, st.textColor, 0.65f)
+        val days = c.text(FlexTextRole.STAT_LABEL, if (s.days == 1) "DAY" else "DAYS")
+        val daysP = c.ink(44f, true, st.textColor, 0.8f, 0.2f, FlexTextRole.STAT_LABEL)
+        val longest = if (b.flag && s.longest > 0) c.text(FlexTextRole.LIST_DETAIL, "Longest run: ${s.longest} days") else null
+        val longP = c.ink(30f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val minW = maxOf(
-            nameP.measureText(name), max(numP.measureText(num), numP.measureText("000")),
-            daysP.measureText(days), longest?.let { longP.measureText(it) } ?: 0f
+            nameP.measureText(name.toString()), max(numP.measureText(num), numP.measureText("000")),
+            daysP.measureText(days.toString()), longest?.let { longP.measureText(it.toString()) } ?: 0f
         )
         val h = c.lineH(nameP) + 4f + c.lineH(numP) + c.lineH(daysP) + (if (longest != null) 10f + c.lineH(longP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
@@ -2639,20 +2934,22 @@ object FlexPainter {
     private fun topSetHero(c: Ctx, b: FlexBlock, l: FlexLiftItem): StatCell {
         val st = c.st
         val kickerP = c.kicker()
-        val nameP = c.ink(40f, true, st.textColor, 0.9f)
+        val nameP = c.ink(40f, true, st.textColor, 0.9f, role = FlexTextRole.LIST_TITLE)
         val big = setText(l)
-        val bigP = c.ink(130f, true, st.accent)
-        val meta = if (b.flag) liftMeta(l) else null
-        val metaP = c.ink(30f, false, st.textColor, 0.7f)
+        val bigP = c.ink(130f, true, st.accent, role = FlexTextRole.STAT_VALUE)
+        val kickerT = c.text(FlexTextRole.KICKER, "TOP SET")
+        val nameT = c.text(FlexTextRole.LIST_TITLE, l.name)
+        val meta = if (b.flag) c.text(FlexTextRole.LIST_DETAIL, liftMeta(l)) else null
+        val metaP = c.ink(30f, false, st.textColor, 0.7f, role = FlexTextRole.LIST_DETAIL)
         val minW = maxOf(
-            kickerP.measureText("TOP SET"), nameP.measureText(l.name),
-            max(bigP.measureText(big), bigP.measureText("000.0 kg × 00")), meta?.let { metaP.measureText(it) } ?: 0f
+            kickerP.measureText(kickerT.toString()), nameP.measureText(nameT.toString()),
+            max(bigP.measureText(big), bigP.measureText("000.0 kg × 00")), meta?.let { metaP.measureText(it.toString()) } ?: 0f
         )
         val h = c.lineH(kickerP) + 8f + c.lineH(nameP) + 6f + c.lineH(bigP) + (if (meta != null) 8f + c.lineH(metaP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
-            cy += aligned(c, "TOP SET", kickerP, x, w, cy) + 8f
-            cy += aligned(c, l.name, nameP, x, w, cy) + 6f
+            cy += aligned(c, kickerT, kickerP, x, w, cy) + 8f
+            cy += aligned(c, nameT, nameP, x, w, cy) + 6f
             cy += aligned(c, big, bigP, x, w, cy)
             if (meta != null) aligned(c, meta, metaP, x, w, cy + 8f)
         }
@@ -2677,36 +2974,39 @@ object FlexPainter {
         val st = c.st
         val kickerP = c.kicker()
         val num = one(l.e1rm)
-        val nameP = c.ink(42f, true, st.textColor)
-        val calc = if (b.flag) calcFrom(l) else null
-        val calcP = c.ink(30f, false, st.textColor, 0.65f)
+        val nameP = c.ink(42f, true, st.textColor, role = FlexTextRole.LIST_TITLE)
+        val kickerT = c.text(FlexTextRole.KICKER, "ESTIMATED 1RM")
+        val nameT = c.text(FlexTextRole.LIST_TITLE, l.name)
+        val calc = if (b.flag) c.text(FlexTextRole.LIST_DETAIL, calcFrom(l)) else null
+        val calcP = c.ink(30f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val minW = maxOf(
-            kickerP.measureText("ESTIMATED 1RM"), numberUnitWidth(c, num, "kg", 260f, "000.0"),
-            nameP.measureText(l.name), calc?.let { calcP.measureText(it) } ?: 0f
+            kickerP.measureText(kickerT.toString()), numberUnitWidth(c, num, "kg", 260f, "000.0"),
+            nameP.measureText(nameT.toString()), calc?.let { calcP.measureText(it.toString()) } ?: 0f
         )
         val h = c.lineH(kickerP) + 6f + c.lineH(c.ink(260f, true, st.accent)) + 6f + c.lineH(nameP) +
             (if (calc != null) 6f + c.lineH(calcP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
-            cy += aligned(c, "ESTIMATED 1RM", kickerP, x, w, cy) + 6f
+            cy += aligned(c, kickerT, kickerP, x, w, cy) + 6f
             cy += numberWithUnit(c, x, w, cy, num, "kg", 260f) + 6f
-            cy += aligned(c, l.name, nameP, x, w, cy)
+            cy += aligned(c, nameT, nameP, x, w, cy)
             if (calc != null) aligned(c, calc, calcP, x, w, cy + 6f)
         }
     }
 
     private fun oneRmTile(c: Ctx, b: FlexBlock, l: FlexLiftItem): StatCell {
         val st = c.st
-        val nameP = c.ink(30f, true, st.textColor, 0.85f)
+        val nameP = c.ink(30f, true, st.textColor, 0.85f, role = FlexTextRole.LIST_TITLE)
         val num = one(l.e1rm)
-        val calcP = c.ink(24f, false, st.textColor, 0.65f)
+        val calcP = c.ink(24f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val nameT = c.text(FlexTextRole.LIST_TITLE, l.name)
         // "Calculated from" and the set it came from are two labels, each on its own line: neither ever wraps.
-        val calc = if (b.flag) listOf("Calculated from", calcSet(l)) else emptyList()
-        val minW = maxOf(nameP.measureText(l.name), numberUnitWidth(c, num, "kg", 100f, "000.0"), calc.maxOfOrNull { calcP.measureText(it) } ?: 0f)
+        val calc = if (b.flag) listOf(c.text(FlexTextRole.LIST_DETAIL, "Calculated from"), c.text(FlexTextRole.LIST_DETAIL, calcSet(l))) else emptyList()
+        val minW = maxOf(nameP.measureText(nameT.toString()), numberUnitWidth(c, num, "kg", 100f, "000.0"), calc.maxOfOrNull { calcP.measureText(it.toString()) } ?: 0f)
         val h = c.lineH(nameP) + 8f + c.lineH(c.ink(100f, true, st.accent)) + (if (calc.isNotEmpty()) 6f + calc.size * c.lineH(calcP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
-            cy += aligned(c, l.name, nameP, x, w, cy) + 8f
+            cy += aligned(c, nameT, nameP, x, w, cy) + 8f
             cy += numberWithUnit(c, x, w, cy, num, "kg", 100f)
             if (calc.isNotEmpty()) cy += 6f
             for (line in calc) cy += aligned(c, line, calcP, x, w, cy)
@@ -2724,10 +3024,10 @@ object FlexPainter {
         val head = if (which.isNotBlank()) headingCell(c, which.uppercase()) else null
         if (b.variant == 1) {
             // One line: the stats as one sentence, which breaks only between stats when it is too long.
-            val p = c.ink(44f, true, st.textColor)
+            val p = c.ink(44f, true, st.textColor, role = FlexTextRole.STAT_VALUE)
             val cells = stats.map { s ->
-                val text = "${s.value} ${s.label.lowercase()}"
-                StatCell(p.measureText(text), c.lineH(p)) { x, y, _, _ -> c.line(text, p, x, y, Paint.Align.LEFT) }
+                val text = c.text(FlexTextRole.STAT_VALUE, "${s.value} ${s.label.lowercase()}")
+                StatCell(p.measureText(text.toString()), c.lineH(p)) { x, y, _, _ -> c.line(text, p, x, y, Paint.Align.LEFT) }
             }
             return StatBlock(cells, stats.size, heading = head, gapY = 0f, cellPanels = false, separator = "  ·  ", sepPaint = p)
         }
@@ -2737,13 +3037,14 @@ object FlexPainter {
             n == 4 -> 2
             else -> 3
         }
-        val valueP = c.ink(50f, true, st.accent)
-        val labelP = c.ink(24f, false, st.textColor, 0.65f, 0.08f)
+        val valueP = c.ink(50f, true, st.accent, role = FlexTextRole.STAT_VALUE)
+        val labelP = c.ink(24f, false, st.textColor, 0.65f, 0.08f, FlexTextRole.STAT_LABEL)
         val cells = stats.map { s ->
-            val label = s.label.uppercase()
-            val minW = max(max(valueP.measureText(s.value), valueP.measureText("00,000 kg")), labelP.measureText(label))
+            val label = c.text(FlexTextRole.STAT_LABEL, s.label.uppercase())
+            val value = c.text(FlexTextRole.STAT_VALUE, s.value)
+            val minW = max(max(valueP.measureText(value.toString()), valueP.measureText("00,000 kg")), labelP.measureText(label.toString()))
             StatCell(minW, c.lineH(valueP) + 4f + c.lineH(labelP)) { x, y, w, _ ->
-                c.line(s.value, valueP, x + w / 2f, y, Paint.Align.CENTER)
+                c.line(value, valueP, x + w / 2f, y, Paint.Align.CENTER)
                 c.line(label, labelP, x + w / 2f, y + c.lineH(valueP) + 4f, Paint.Align.CENTER)
             }
         }
@@ -2759,7 +3060,7 @@ object FlexPainter {
         val title = b.text.ifBlank { ct.title }
         var h = 0f
         if (ct.kicker.isNotBlank()) {
-            h += c.para(ct.kicker.uppercase(), c.ink(30f, true, st.accent, 1f, 0.12f), x, y + h, w)
+            h += c.para(c.text(FlexTextRole.KICKER, ct.kicker.uppercase()), c.ink(30f, true, st.accent, 1f, 0.12f, FlexTextRole.KICKER), x, y + h, w)
             h += 14f
         }
         if (title.isNotBlank()) {
@@ -2768,15 +3069,17 @@ object FlexPainter {
                 2 -> 56f
                 else -> 84f
             }
-            h += c.para(title, c.ink(size, true, st.textColor), x, y + h, w)
+            h += c.para(c.text(FlexTextRole.TITLE, title), c.ink(size, true, st.textColor, role = FlexTextRole.TITLE), x, y + h, w)
         }
-        val sub = listOfNotNull(
-            ct.subtitle.takeIf { it.isNotBlank() },
-            ct.dateText.takeIf { b.flag && it.isNotBlank() }
-        ).joinToString("  ·  ")
+        // The subtitle and the date are two kinds of text, so each gets its own format before they are joined.
+        val sub = c.join(
+            "  ·  ",
+            ct.subtitle.takeIf { it.isNotBlank() }?.let { c.text(FlexTextRole.SUBTITLE, it) },
+            ct.dateText.takeIf { b.flag && it.isNotBlank() }?.let { c.text(FlexTextRole.DATE, it) }
+        )
         if (sub.isNotBlank()) {
             h += 12f
-            h += c.para(sub, c.ink(34f, false, st.textColor, 0.7f), x, y + h, w)
+            h += c.para(sub, c.ink(34f, false, st.textColor, 0.7f, role = FlexTextRole.SUBTITLE), x, y + h, w)
         }
         return h
     }
@@ -2798,34 +3101,35 @@ object FlexPainter {
                             append(ex.sets.size).append(if (ex.sets.size == 1) " set" else " sets")
                             if (best != null) append(" · ").append(best.text(false))
                         }
-                        val rightP = c.ink(28f, false, st.textColor, 0.75f)
-                        val rightW = min(rightP.measureText(right), iw * 0.5f)
+                        val rightP = c.ink(28f, false, st.textColor, 0.75f, role = FlexTextRole.LIST_DETAIL)
+                        val rightT = c.text(FlexTextRole.LIST_DETAIL, right)
+                        val rightW = min(rightP.measureText(rightT.toString()), iw * 0.5f)
                         // The name keeps at least 100 px beside the sets.
                         c.needs(rightW + 20f + 100f, iw)
-                        val nameL = c.layout(ex.name, c.ink(34f, true, st.textColor), (iw - rightW - 20f).coerceAtLeast(100f), false)
-                        val rightL = c.layout(right, rightP, rightW + 2f, false)
+                        val nameL = c.layout(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(34f, true, st.textColor, role = FlexTextRole.LIST_TITLE), (iw - rightW - 20f).coerceAtLeast(100f), false)
+                        val rightL = c.layout(rightT, rightP, rightW + 2f, false)
                         val rowH = max(nameL.height, rightL.height).toFloat()
                         c.drawLayout(nameL, ix, iy + h + (rowH - nameL.height) / 2f)
                         c.drawLayout(rightL, ix + iw - rightW - 2f, iy + h + (rowH - rightL.height) / 2f)
                         h += rowH
                     }
                     2 -> {
-                        h += c.para(ex.name, c.ink(38f, true, st.textColor), ix, iy + h, iw)
+                        h += c.para(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(38f, true, st.textColor, role = FlexTextRole.LIST_TITLE), ix, iy + h, iw)
                         if (best != null) {
                             h += 4f
-                            h += c.para("Best: ${best.text(b.flag)}", c.ink(32f, true, st.accent), ix, iy + h, iw)
+                            h += c.para(c.text(FlexTextRole.LIST_DETAIL, "Best: ${best.text(b.flag)}"), c.ink(32f, true, st.accent, role = FlexTextRole.LIST_DETAIL), ix, iy + h, iw)
                         }
                     }
                     else -> {
-                        h += c.para(ex.name, c.ink(40f, true, st.textColor), ix, iy + h, iw)
+                        h += c.para(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(40f, true, st.textColor, role = FlexTextRole.LIST_TITLE), ix, iy + h, iw)
                         h += 6f
                         val shown = ex.sets.take(8)
-                        val setP = c.ink(30f, false, st.textColor, 0.8f)
+                        val setP = c.ink(30f, false, st.textColor, 0.8f, role = FlexTextRole.LIST_DETAIL)
                         shown.forEachIndexed { n, set ->
-                            h += c.para("${n + 1}.  ${set.text(b.flag)}", setP, ix, iy + h, iw, false) + 4f
+                            h += c.para(c.text(FlexTextRole.LIST_DETAIL, "${n + 1}.  ${set.text(b.flag)}"), setP, ix, iy + h, iw, false) + 4f
                         }
                         if (ex.sets.size > shown.size) {
-                            h += c.para("+ ${ex.sets.size - shown.size} more", c.ink(26f, false, st.textColor, 0.55f), ix, iy + h, iw, false)
+                            h += c.para(c.text(FlexTextRole.LIST_DETAIL, "+ ${ex.sets.size - shown.size} more"), c.ink(26f, false, st.textColor, 0.55f, role = FlexTextRole.LIST_DETAIL), ix, iy + h, iw, false)
                         }
                     }
                 }
@@ -2846,20 +3150,21 @@ object FlexPainter {
             items.forEachIndexed { i, r ->
                 if (i > 0) h += if (compact) 12f else 20f
                 val right = if (b.flag) (r.target ?: "${r.sets} sets") else "${r.sets} sets"
-                val rightP = c.ink(if (compact) 30f else 36f, true, st.accent)
+                val rightP = c.ink(if (compact) 30f else 36f, true, st.accent, role = FlexTextRole.LIST_DETAIL)
+                val rightT = c.text(FlexTextRole.LIST_DETAIL, right)
                 // The target is one line on the right, given at most 45% of the row; the name keeps at least 100 px.
-                val rightFull = rightP.measureText(right)
+                val rightFull = rightP.measureText(rightT.toString())
                 c.needs(rightFull / 0.45f, iw)
                 val rightW = min(rightFull, iw * 0.45f)
                 c.needs(rightW + 20f + 100f, iw)
-                val nameL = c.layout(r.name, c.ink(if (compact) 32f else 38f, true, st.textColor), (iw - rightW - 20f).coerceAtLeast(100f), false)
-                val tagL = if (!compact && !r.tag.isNullOrBlank()) c.layout(r.tag, c.ink(26f, false, st.textColor, 0.6f), iw, false) else null
+                val nameL = c.layout(c.text(FlexTextRole.LIST_TITLE, r.name), c.ink(if (compact) 32f else 38f, true, st.textColor, role = FlexTextRole.LIST_TITLE), (iw - rightW - 20f).coerceAtLeast(100f), false)
+                val tagL = if (!compact && !r.tag.isNullOrBlank()) c.layout(c.text(FlexTextRole.LIST_DETAIL, r.tag), c.ink(26f, false, st.textColor, 0.6f, role = FlexTextRole.LIST_DETAIL), iw, false) else null
                 val textH = nameL.height + (tagL?.let { it.height + 2f } ?: 0f)
                 val rowH = max(textH, c.lineH(rightP))
                 val ty = iy + h + (rowH - textH) / 2f
                 c.drawLayout(nameL, ix, ty)
                 if (tagL != null) c.drawLayout(tagL, ix, ty + nameL.height + 2f)
-                c.line(right, rightP, ix + iw, iy + h + (rowH - c.lineH(rightP)) / 2f, Paint.Align.RIGHT)
+                c.line(rightT, rightP, ix + iw, iy + h + (rowH - c.lineH(rightP)) / 2f, Paint.Align.RIGHT)
                 h += rowH
             }
             h
@@ -2905,13 +3210,13 @@ object FlexPainter {
     /** The height of the graph's heading: its one title, or a line for each of two series (a legend). 0 when nothing is plotted. */
     private fun graphHeadH(c: Ctx, n: Int): Float = when (n) {
         0 -> 0f
-        1 -> c.lineH(c.kicker()) + 14f
-        else -> n * (c.lineH(c.kicker()) + 4f) + 10f
+        1 -> c.lineH(c.kicker(FlexTextRole.CHART_LABEL)) + 14f
+        else -> n * (c.lineH(c.kicker(FlexTextRole.CHART_LABEL)) + 4f) + 10f
     }
 
     private fun graphHeadW(c: Ctx, g: GraphData): Float {
-        val p = c.kicker()
-        val widest = g.series.maxOfOrNull { p.measureText(graphTitle(it)) } ?: 0f
+        val p = c.kicker(FlexTextRole.CHART_LABEL)
+        val widest = g.series.maxOfOrNull { p.measureText(c.text(FlexTextRole.CHART_LABEL, graphTitle(it)).toString()) } ?: 0f
         return if (g.series.size > 1) widest + GRAPH_SWATCH + 12f else widest
     }
 
@@ -2930,15 +3235,15 @@ object FlexPainter {
         val colors = graphColors(c.st)
         var top = pad
         if (g.series.size == 1) {
-            top += aligned(c, graphTitle(g.series[0]), c.kicker(), ix, iw, top) + 14f
+            top += aligned(c, c.text(FlexTextRole.CHART_LABEL, graphTitle(g.series[0])), c.kicker(FlexTextRole.CHART_LABEL), ix, iw, top) + 14f
         } else {
             val swatch = Paint(Paint.ANTI_ALIAS_FLAG)
             g.series.forEachIndexed { i, s ->
-                val p = c.ink(28f, true, colors[i], 1f, 0.12f)
+                val p = c.ink(28f, true, colors[i], 1f, 0.12f, FlexTextRole.CHART_LABEL)
                 swatch.color = colors[i]
                 val mid = top + c.lineH(p) / 2f
                 c.canvas.drawRoundRect(RectF(ix, mid - 4f, ix + GRAPH_SWATCH, mid + 4f), 4f, 4f, swatch)
-                c.line(graphTitle(s), p, ix + GRAPH_SWATCH + 12f, top, Paint.Align.LEFT)
+                c.line(c.text(FlexTextRole.CHART_LABEL, graphTitle(s)), p, ix + GRAPH_SWATCH + 12f, top, Paint.Align.LEFT)
                 top += c.lineH(p) + 4f
             }
             top += 10f
@@ -2963,8 +3268,8 @@ object FlexPainter {
             val gy = y + h * i / 3f
             c.canvas.drawLine(x, gy, x + w, gy, grid)
         }
-        val p = c.ink(34f, false, st.textColor, 0.55f)
-        c.line(text, p, x + w / 2f, y + (h - c.lineH(p)) / 2f, Paint.Align.CENTER)
+        val p = c.ink(34f, false, st.textColor, 0.55f, role = FlexTextRole.CHART_LABEL)
+        c.line(c.tone(FlexTextRole.CHART_LABEL, text), p, x + w / 2f, y + (h - c.lineH(p)) / 2f, Paint.Align.CENTER)
     }
 
     /** Date labels under a graph: day and month, or month and year when it spans most of a year. */
@@ -3102,7 +3407,7 @@ object FlexPainter {
         if (labels) {
             g.series.forEachIndexed { i, _ ->
                 if (shared && i > 0) return@forEachIndexed       // one left axis, in the neutral colour
-                val p = if (two && !shared) c.ink(24f, false, colors[i], 0.9f) else c.ink(24f, false, st.textColor, 0.65f)
+                val p = if (two && !shared) c.ink(24f, false, colors[i], 0.9f, role = FlexTextRole.CHART_LABEL) else c.ink(24f, false, st.textColor, 0.65f, role = FlexTextRole.CHART_LABEL)
                 val range = highs[i] - lows[i]
                 val align = if (i == 0) Paint.Align.RIGHT else Paint.Align.LEFT
                 val lx = if (i == 0) left - 12f else left + width + 12f
@@ -3110,7 +3415,7 @@ object FlexPainter {
                 c.line(axisNum(lows[i] + range / 2.0), p, lx, top + height / 2f - c.lineH(p) / 2f, align)
                 c.line(axisNum(if (g.series[i].bars || g.series[i].startAtZero) lows[i] else max(lows[i], 0.0)), p, lx, top + height - c.lineH(p) + 4f, align)
             }
-            val p = c.ink(24f, false, st.textColor, 0.65f)
+            val p = c.ink(24f, false, st.textColor, 0.65f, role = FlexTextRole.CHART_LABEL)
             val long = span > 300 * 86_400_000.0
             val dateTop = top + height + 10f
             c.line(graphDate(t0, long), p, left, dateTop, Paint.Align.LEFT)
@@ -3126,24 +3431,24 @@ object FlexPainter {
         if (note.isBlank()) return 0f
         val date = if (b.flag) ct.dateText else ""
         if (b.variant == 1) {
-            var h = c.para(note, c.ink(46f, false, st.textColor, 0.95f), x, y, w)
+            var h = c.para(c.text(FlexTextRole.BODY, note), c.ink(46f, false, st.textColor, 0.95f, role = FlexTextRole.BODY), x, y, w)
             if (date.isNotBlank()) {
                 h += 12f
-                h += c.para(date, c.ink(28f, false, st.textColor, 0.6f), x, y + h, w)
+                h += c.para(c.text(FlexTextRole.DATE, date), c.ink(28f, false, st.textColor, 0.6f, role = FlexTextRole.DATE), x, y + h, w)
             }
             return h
         }
         return c.panel(x, y, w) { ix, iy, iw ->
-            val markP = c.ink(130f, true, st.accent)
+            val markP = c.ink(130f, true, st.accent, role = FlexTextRole.BODY)
             var h = 0f
             val ax = c.alignX(ix, iw)
             val al = c.paintAlign()
             c.line("“", markP, ax, iy, al)
             h += c.lineH(markP) * 0.55f
-            h += c.para(note, c.ink(46f, false, st.textColor), ix, iy + h, iw)
+            h += c.para(c.text(FlexTextRole.BODY, note), c.ink(46f, false, st.textColor, role = FlexTextRole.BODY), ix, iy + h, iw)
             if (date.isNotBlank()) {
                 h += 14f
-                h += c.para("— $date", c.ink(28f, false, st.textColor, 0.6f), ix, iy + h, iw)
+                h += c.para(c.join("", "— ", c.text(FlexTextRole.DATE, date)), c.ink(28f, false, st.textColor, 0.6f, role = FlexTextRole.DATE), ix, iy + h, iw)
             }
             h
         }
@@ -3157,7 +3462,7 @@ object FlexPainter {
             1 -> {
                 val bar = 8f
                 val gap = 26f
-                val l = c.layout(s, c.ink(48f, false, st.textColor), w - bar - gap, false)
+                val l = c.layout(c.text(FlexTextRole.BODY, s), c.ink(48f, false, st.textColor, role = FlexTextRole.BODY), w - bar - gap, false)
                 if (!c.dry) {
                     c.fill.color = st.accent
                     c.fill.alpha = 255
@@ -3166,8 +3471,8 @@ object FlexPainter {
                 c.drawLayout(l, x + bar + gap, y)
                 l.height.toFloat()
             }
-            2 -> c.para(s, c.ink(104f, true, st.textColor), x, y, w)
-            else -> c.para(s, c.ink(46f, false, st.textColor, 0.92f), x, y, w)
+            2 -> c.para(c.text(FlexTextRole.BODY, s), c.ink(104f, true, st.textColor, role = FlexTextRole.BODY), x, y, w)
+            else -> c.para(c.text(FlexTextRole.BODY, s), c.ink(46f, false, st.textColor, 0.92f, role = FlexTextRole.BODY), x, y, w)
         }
     }
 }

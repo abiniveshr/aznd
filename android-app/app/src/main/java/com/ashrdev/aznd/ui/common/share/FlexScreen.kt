@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -15,11 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -34,19 +32,17 @@ import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Left to right: pictures made before, card presets, the per-screen defaults (blueprints). Opens on the middle one. */
+/** Left to right: pictures made before, card presets (the menu presets of the screens too), text formats. Opens on the middle one. */
 private val FlexRootPages = listOf(
     BarPage("Saved", Icons.Default.PhotoLibrary),
     BarPage("Presets", Icons.Default.Dashboard),
-    BarPage("Defaults", Icons.Default.Tune)
+    BarPage("Formats", Icons.Default.TextFields)
 )
 private const val PAGE_PRESETS = 1
+private const val PAGE_FORMATS = 2
 
 /** What the editor was opened for: [initial] null is a new preset, else that preset (edited on sample data). */
 private class EditTarget(val initial: FlexCardPreset?)
-
-/** The Defaults editor: the [source] screen's blueprint [preset] ("<Name> default"), edited on sample data. */
-private class DefaultTarget(val source: FlexPreset, val preset: FlexCardPreset)
 
 /** The Use screen: [preset] with the choices Configure ended with. */
 private class UseTarget(val preset: FlexCardPreset, val bindings: FlexBindings)
@@ -54,13 +50,14 @@ private class UseTarget(val preset: FlexCardPreset, val bindings: FlexBindings)
 /**
  * Flex: the poster maker behind every share button. Three swipeable pages, also tabs in the bottom bar: Saved
  * (posters made before), Presets (the designs, drawn with the person's real data; tap one to Configure it and then
- * Use it) and Defaults (one blueprint for each screen with a Share button, edited on sample data).
- * The + in the top bar, or Edit on a preset, replaces the screen with the preset editor while it is open.
+ * Use it; a preset can carry a menu flag for the screens that share from it) and Formats (how the text, font and decorations
+ * of a poster look: Terminal, HTML, your own).
+ * The + in the top bar, or Edit on a preset (or a format), replaces the screen with the editor while it is open.
  *
  * [preset] is the screen Flex was opened from. With [a], [b] and [s] it tells Configure which workout, exercise,
  * routine or streak day the share started at (see [FlexShareContext]); opened from Home there is no such context.
  * Opened from any other screen than Home, Flex skips the pages: it goes straight to the Use screen with that screen's
- * blueprint filled with that screen's data ([FlexScreenShareFlow]); back leaves Flex.
+ * default menu preset filled with that screen's data ([FlexScreenShareFlow]); back leaves Flex.
  * With [card] (the shipped key of a card preset, e.g. "then_vs_now"), [then] and [a] (history session ids) Flex skips the pages and
  * Configure too: it opens that preset on the Use screen with the "then" cards (2 and 3) on session [then] and the "now" cards (4 and 5)
  * on session [a] ([FlexCardShareFlow]).
@@ -110,7 +107,6 @@ fun FlexScreen(
         return
     }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val presetStore = remember { FlexPresetStore(context) }
     // The person's data to choose from: loaded once per visit, off the main thread.
     val library by produceState<FlexLibrary?>(null) {
@@ -132,27 +128,27 @@ fun FlexScreen(
     var editing by remember { mutableStateOf<EditTarget?>(null) }
     var configuring by remember { mutableStateOf<FlexCardPreset?>(null) }
     var using by remember { mutableStateOf<UseTarget?>(null) }
-    var editingDefault by remember { mutableStateOf<DefaultTarget?>(null) }
-    /** Changes when a default was saved or reset, so the Defaults page draws its pictures again. */
-    var defaultsKey by remember { mutableIntStateOf(0) }
+    /** The format open in the format editor (a new one from the + on the Formats page, or one from its list). */
+    var editingFormat by remember { mutableStateOf<FlexFormat?>(null) }
+    /** Changes when a format was saved, so the Formats page draws its pictures again. */
+    var formatsKey by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = PAGE_PRESETS, pageCount = { FlexRootPages.size })
     val bar = rememberSubPageBar(pagerState, FlexRootPages)
 
     val target = editing
     val useTarget = using
-    val defaultTarget = editingDefault
-    if (defaultTarget != null) {
-        FlexPresetEditor(
-            initial = defaultTarget.preset,
+    val formatTarget = editingFormat
+    if (formatTarget != null) {
+        FlexFormatEditor(
+            initial = formatTarget,
+            onClose = { editingFormat = null },
             onSaved = {
-                defaultsKey++
-                editingDefault = null
+                formatsKey++
+                editingFormat = null
             },
-            onClose = { editingDefault = null },
             onHome = onHome,
-            onOpenSettings = onOpenSettings,
-            allowed = defaultTarget.source
+            onOpenSettings = onOpenSettings
         )
         return
     }
@@ -195,10 +191,14 @@ fun FlexScreen(
         onOpenSettings = onOpenSettings,
         subPages = bar,
         topBarActions = {
-            // Only the Presets page makes presets.
+            // Only the Presets page makes presets and only the Formats page makes formats.
             if (pagerState.currentPage == PAGE_PRESETS) {
                 IconButton(onClick = { editing = EditTarget(null) }) {
                     Icon(Icons.Default.Add, contentDescription = "New preset")
+                }
+            } else if (pagerState.currentPage == PAGE_FORMATS) {
+                IconButton(onClick = { editingFormat = FlexFormats.blank() }) {
+                    Icon(Icons.Default.Add, contentDescription = "New format")
                 }
             }
         }
@@ -224,24 +224,11 @@ fun FlexScreen(
                     onEdit = { editing = EditTarget(it) },
                     onChanged = { presets = presetStore.all() }
                 )
-                else -> FlexDefaultsPage(
+                else -> FlexFormatsPage(
                     bottom = bottom,
-                    refreshKey = defaultsKey,
-                    onEdit = { source ->
-                        // The blueprint is read off the main thread; the editor opens once it is there.
-                        scope.launch {
-                            val spec = runCatching { FlexDefaultsStore.load(context, source) }.getOrNull()
-                            if (spec == null) {
-                                Toast.makeText(context, "Couldn't open the default", Toast.LENGTH_SHORT).show()
-                            } else {
-                                editingDefault = DefaultTarget(
-                                    source,
-                                    FlexCardPreset(id = 0L, name = source.defaultsName() + " default", spec = spec, updatedAt = 0L)
-                                )
-                            }
-                        }
-                    },
-                    onChanged = { defaultsKey++ }
+                    refreshKey = formatsKey,
+                    onEdit = { editingFormat = it },
+                    onChanged = { formatsKey++ }
                 )
             }
         }
@@ -339,15 +326,25 @@ private fun FlexCardShareFlow(
     )
 }
 
-/** What the screen-share flow starts from: the person's data, the stored blueprint and the blueprint filled for this item. */
-private class ScreenStart(val library: FlexLibrary, val blueprint: FlexSpec, val shared: FlexScreenShare)
+/**
+ * What the screen-share flow starts from: the person's data, the screen's menu preset ([chosen], null for the built-in layout
+ * when none is flagged), every preset flagged for the screen, the preset's spec and that spec filled for this item.
+ */
+private class ScreenStart(
+    val library: FlexLibrary,
+    val chosen: FlexCardPreset?,
+    val flagged: List<FlexCardPreset>,
+    val blueprint: FlexSpec,
+    val shared: FlexScreenShare
+)
 
 /**
  * A share started on a screen ([source] is not Home; [a], [b], [s] identify the item, see [FlexShareContext]): no pages,
- * no presets list, no Configure. It loads the person's data and the screen's blueprint ([FlexDefaultsStore.load]), fills
- * the blueprint with the item ([prepareScreenShare]) and opens the very same Use screen as a preset ([FlexPresetEditor]
- * in [FlexEditorMode.USE]) on it, titled "<Name> default". Share goes to the Export screen as usual. Nothing is remembered
- * between such shares (no [FlexBindingStore]); back leaves Flex ([onBack]).
+ * no presets list, no Configure. It loads the person's data and the screen's default menu preset ([FlexPresetStore.defaultFor],
+ * else the built-in layout [flexBuiltInBlueprint]), fills it with the item ([prepareScreenShare]) and opens the very same Use
+ * screen as a preset ([FlexPresetEditor] in [FlexEditorMode.USE]) on it, titled with the preset's name. With two or more
+ * flagged presets the Use screen can switch to another one ([chosenId]: the poster is made again for it). Share goes to the
+ * Export screen as usual. Nothing is remembered between such shares (no [FlexBindingStore]); back leaves Flex ([onBack]).
  */
 @Composable
 private fun FlexScreenShareFlow(
@@ -365,13 +362,23 @@ private fun FlexScreenShareFlow(
     val context = LocalContext.current
     val share = remember(source, a, b, s) { FlexShareContext(source, a, b, s) }
     var failed by remember { mutableStateOf(false) }
-    val start by produceState<ScreenStart?>(null, share) {
+    /** The preset the person switched to; null = the screen's default. */
+    var chosenId by remember { mutableStateOf<Long?>(null) }
+    /** The person's data is loaded once, however often the preset is switched. */
+    val libraryHolder = remember { arrayOfNulls<FlexLibrary>(1) }
+    val start by produceState<ScreenStart?>(null, share, chosenId) {
+        // A switch shows the spinner again until the poster for the new preset is ready.
+        value = null
         value = runCatching {
             withContext(Dispatchers.IO) {
-                val library = FlexLibrary.load(context, workoutViewModel, streakViewModel)
-                val blueprint = FlexDefaultsStore.load(context, source)
+                val library = libraryHolder[0] ?: FlexLibrary.load(context, workoutViewModel, streakViewModel).also { libraryHolder[0] = it }
+                val store = FlexPresetStore(context)
+                store.ensureShipped()
+                val flagged = store.flaggedFor(source)
+                val chosen = flagged.firstOrNull { it.id == chosenId } ?: store.defaultFor(source)
+                val blueprint = (chosen?.spec ?: flexBuiltInBlueprint(source)).restrictedTo(source)
                 val shared = prepareScreenShare(context, blueprint, share, library, workoutViewModel, streakViewModel)
-                ScreenStart(library, blueprint, shared)
+                ScreenStart(library, chosen, flagged, blueprint, shared)
             }
         }.getOrNull()
         if (value == null) failed = true
@@ -385,7 +392,7 @@ private fun FlexScreenShareFlow(
     val ready = start
     if (ready == null) {
         ScreenScaffold(
-            title = source.defaultsName() + " default",
+            title = source.label + " share",
             subtitle = "Use preset",
             onBack = onBack,
             onHome = onHome,
@@ -400,10 +407,12 @@ private fun FlexScreenShareFlow(
     val preset = remember(ready, aspect) {
         val spec = ready.shared.spec
         FlexCardPreset(
-            id = 0L,
-            name = source.defaultsName() + " default",
+            id = ready.chosen?.id ?: 0L,
+            name = ready.chosen?.name ?: (source.label + " share"),
             spec = if (aspect != null) spec.copy(style = spec.style.copy(aspect = aspect)) else spec,
-            updatedAt = 0L
+            updatedAt = 0L,
+            menus = ready.chosen?.menus.orEmpty(),
+            defaultFor = ready.chosen?.defaultFor.orEmpty()
         )
     }
     FlexPresetEditor(
@@ -417,8 +426,9 @@ private fun FlexScreenShareFlow(
         initialBindings = ready.shared.bindings,
         workoutViewModel = workoutViewModel,
         streakViewModel = streakViewModel,
-        allowed = source,
         blueprint = ready.blueprint,
-        share = share
+        share = share,
+        switcher = ready.flagged,
+        onSwitch = { chosenId = it.id }
     )
 }

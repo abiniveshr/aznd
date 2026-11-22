@@ -38,10 +38,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -64,6 +67,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -72,6 +76,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -101,6 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.FillCopySource
 import com.ashrdev.aznd.ui.common.FillEditor
@@ -162,7 +168,7 @@ private fun fitKeyOf(spec: FlexSpec): Any {
     val blocks = spec.blocks.sortedBy { it.id }.map { fitBlockOf(it) }
     return listOf(
         blocks, st.aspect, st.moduleScale, st.textScale, st.font, st.padding, st.paddingV, st.spacing, st.panel,
-        st.watermark && st.watermarkText.isNotBlank()
+        st.watermark && st.watermarkText.isNotBlank(), st.formatId, FlexFormats.stamp(st.formatId)
     )
 }
 
@@ -241,26 +247,32 @@ internal fun FlexPresetEditor(
     workoutViewModel: WorkoutViewModel? = null,
     streakViewModel: StreakViewModel? = null,
     onKept: () -> Unit = {},
-    /**
-     * The screen whose blueprint ("<Name> default", see FlexDefaults.kt) this poster is: with [FlexEditorMode.EDIT] the
-     * Defaults page's editor (Save writes the blueprint, no name), with [FlexEditorMode.USE] a share started on that
-     * screen (the same Use screen as for a preset). Only that screen's card types and stats are offered either way.
-     */
-    allowed: FlexPreset? = null,
-    /** Screen share only: the blueprint as stored (before the cards the item has no data for were turned off). */
+    /** Screen share only: the preset's spec as stored (before the cards the item has no data for were turned off). */
     blueprint: FlexSpec? = null,
-    /** Screen share only: where the share started, for the defaults of cards turned on or added here. */
-    share: FlexShareContext? = null
+    /**
+     * Screen share only: where the share started (a [initial] that is the screen's menu preset filled with the item). Gives the
+     * defaults of cards turned on or added here, and "Save layout to <preset name>" on the Use screen.
+     */
+    share: FlexShareContext? = null,
+    /** Screen share only: the presets flagged for the screen. With two or more the Use screen offers "Switch preset...". */
+    switcher: List<FlexCardPreset> = emptyList(),
+    /** Screen share only: the person chose another of [switcher] (the poster is made again for it). */
+    onSwitch: (FlexCardPreset) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val presetStore = remember { FlexPresetStore(context) }
     val use = mode == FlexEditorMode.USE && initial != null && library != null &&
         workoutViewModel != null && streakViewModel != null
-    /** The Use screen of a share started on a screen: no remembered choices, no Configure, "Save layout to ... default". */
-    val screenFlow = use && allowed != null
-    /** The Defaults page's editor: Save writes the blueprint of [allowed]. */
-    val blueprintEdit = !use && allowed != null
+    /** The Use screen of a share started on a screen: no remembered choices, no Configure, "Save layout to <preset name>". */
+    val screenFlow = use && share != null
+    /**
+     * The menu screens the poster is flagged for: a share from a screen has that one, a menu preset the ones it is flagged for.
+     * Only the card types (and stats) every one of them can show are offered; none = a preset for no screen in particular.
+     */
+    val menuScreens: Set<FlexPreset> = if (share != null && screenFlow) setOf(share.source) else initial?.menus.orEmpty()
+    /** Editing a menu preset: its photo cards are slots for the shared item's pictures, there is nothing to pick. */
+    val slotEdit = !use && menuScreens.isNotEmpty()
 
     // On the Use screen the preset's spec is there from the start (the data is real, there is no sample to wait for).
     var spec by remember { mutableStateOf<FlexSpec?>(if (use) initial?.spec?.reconciled() else null) }
@@ -276,8 +288,8 @@ internal fun FlexPresetEditor(
                 loadBoundContent(context, sp, bindings, library!!, workoutViewModel!!, streakViewModel!!)
             }.getOrNull() ?: value
         } else {
-            // The sample's title matches the screen the blueprint is for (a preset has no subject: blank kicker).
-            FlexSampleContent.forSubject(FlexSampleContent.load(context), allowed)
+            // The sample's title matches the screen the preset is flagged for, when it is one (else no subject: blank kicker).
+            FlexSampleContent.forSubject(FlexSampleContent.load(context), menuScreens.singleOrNull())
         }
     }
     /** The poster as drawn: the preset's spec with the data choices applied. Equal to [spec] in the editor. */
@@ -580,6 +592,9 @@ internal fun FlexPresetEditor(
     var nameDialog by remember { mutableStateOf(0) }
     var nameDraft by remember { mutableStateOf("") }
     var askDiscard by remember { mutableStateOf(false) }
+    /** Screen share: the "Switch preset" list is open / the preset the person picked while the poster has changes (waiting for a yes). */
+    var switching by remember { mutableStateOf(false) }
+    var pendingSwitch by remember { mutableStateOf<FlexCardPreset?>(null) }
 
     fun save(withName: String) {
         val sp = spec ?: return
@@ -599,33 +614,34 @@ internal fun FlexPresetEditor(
     }
     /** Screen share: the Use screen as opened or as last saved; what "the person turned a card on or off here" is measured against. */
     var enabledRef by remember { mutableStateOf(initial?.spec) }
-    /** Screen share: the blueprint as it is stored now (what a card the person did not touch goes back to). */
+    /** Screen share: the preset's spec as it is stored now (what a card the person did not touch goes back to). */
     var blueprintNow by remember { mutableStateOf(blueprint) }
+    /** Screen share: the stored preset "Save layout to <name>" writes; null for the built-in layout used when nothing is flagged. */
+    var layoutTarget by remember { mutableStateOf(initial?.takeIf { it.id > 0 }) }
     /**
-     * Screen share: "Save layout to <Name> default". Writes the base spec (layout, look, card options; never the data
+     * Screen share: the poster in the form the preset stores. Writes the base spec (layout, look, card options; never the data
      * choices). Cards the share turned off for lack of data ([prepareScreenShare]) keep the enabled state of the stored
-     * blueprint, unless the person turned that card on or off on this screen since the screen opened (or was last saved).
+     * spec, unless the person turned that card on or off on this screen since the screen opened (or was last saved).
      */
-    fun saveToDefault() {
-        val source = allowed ?: return
-        val sp = spec ?: return
+    fun layoutToStore(): FlexSpec? {
+        val sp = spec ?: return null
         val ref = enabledRef?.blocks.orEmpty().associateBy { it.id }
         val kept = blueprintNow?.blocks.orEmpty().associateBy { it.id }
         val base = blueprintNow
-        val out = if (base == null) sp else sp.copy(blocks = sp.blocks.map { c ->
+        return if (base == null) sp else sp.copy(blocks = sp.blocks.map { c ->
             val r = ref[c.id]
             val o = kept[c.id]
             if (o == null) {
                 // A card added on this screen: saved in blueprint form (data is the share's, not this card's).
                 when {
                     c.type == FlexBlockType.PHOTO -> c.copy(keys = null, text = "")
-                    c.type == FlexBlockType.GRAPH && allowed == FlexPreset.EXERCISE ->
+                    c.type == FlexBlockType.GRAPH && FlexPreset.EXERCISE in menuScreens ->
                         c.copy(graph = c.graph.copy(variables = listOf(FLEX_SCREEN_EXERCISE_1RM)))
                     else -> c
                 }
             } else {
-                // The stored blueprint's card with this screen's layout/look and card options; what the share filled in
-                // (photo pictures, a graph's resolved variables) and the card's own text stay the blueprint's.
+                // The stored card with this screen's layout/look and card options; what the share filled in
+                // (photo pictures, a graph's resolved variables) and the card's own text stay the stored ones.
                 c.copy(
                     keys = o.keys,
                     text = o.text,
@@ -634,22 +650,36 @@ internal fun FlexPresetEditor(
                 )
             }
         }).reconciled()
-        FlexDefaultsStore.save(context, source, out)
+    }
+    /** Screen share: "Save layout to <preset name>" writes the stored preset (through the store, so Undo last change works). */
+    fun saveToPreset() {
+        val target = layoutTarget ?: return
+        val sp = spec ?: return
+        val out = layoutToStore() ?: return
+        presetStore.save(FlexCardPreset(id = target.id, name = target.name, spec = out, updatedAt = 0L))
         enabledRef = sp
         blueprintNow = out
         startSpec = sp
-        Toast.makeText(context, "Saved to ${source.defaultsName()} default", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Saved to ${target.name}. Undo from Presets > Undo last change.", Toast.LENGTH_LONG).show()
     }
-    /** Defaults page's editor: stores the blueprint (no name to ask). */
-    fun saveBlueprint() {
-        val source = allowed ?: return
+    /** Screen share with nothing flagged: stores the layout as a new preset named [withName], flagged for the screen and its default. */
+    fun saveAsNewPreset(withName: String) {
+        val source = share?.source ?: return
         val sp = spec ?: return
-        FlexDefaultsStore.save(context, source, sp)
-        val base = initial ?: return
-        onSaved(base.copy(spec = sp))
+        val out = layoutToStore() ?: return
+        val saved = presetStore.save(
+            FlexCardPreset(id = 0L, name = withName, spec = out, updatedAt = 0L, menus = setOf(source), defaultFor = setOf(source))
+        )
+        layoutTarget = saved
+        name = withName
+        enabledRef = sp
+        blueprintNow = out
+        startSpec = sp
+        Toast.makeText(context, "Saved as $withName", Toast.LENGTH_SHORT).show()
     }
     fun askName(mode: Int) {
-        nameDraft = name.ifBlank { initial?.name?.takeIf { it.isNotBlank() } ?: presetStore.nextDefaultName() }
+        nameDraft = if (mode == 3) presetStore.nextDefaultName()
+        else name.ifBlank { initial?.name?.takeIf { it.isNotBlank() } ?: presetStore.nextDefaultName() }
         nameDialog = mode
     }
     fun requestClose() {
@@ -698,12 +728,12 @@ internal fun FlexPresetEditor(
             onHome = onHome,
             onOpenSettings = onOpenSettings,
             library = if (use) library else null,
-            allowed = allowed
+            screens = menuScreens
         )
     } else {
         ScreenScaffold(
             title = name.ifBlank { "New preset" },
-            subtitle = if (use) "Use preset" else if (blueprintEdit) "Default" else "Preset",
+            subtitle = if (use) "Use preset" else "Preset",
             onBack = { requestClose() },
             onHome = onHome,
             onOpenSettings = onOpenSettings,
@@ -716,18 +746,45 @@ internal fun FlexPresetEditor(
                     }) {
                         Icon(Icons.Default.Share, contentDescription = "Share")
                     }
+                    // Two or more presets for this screen: the switch is one tap away, not only in the menu.
+                    if (screenFlow && switcher.size >= 2) {
+                        IconButton(enabled = ready && !aligning && !veil.up, onClick = { switching = true }) {
+                            Icon(Icons.Default.SwapHoriz, contentDescription = "Switch preset")
+                        }
+                    }
                     Box {
                         IconButton(onClick = { moreMenu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "More")
                         }
                         DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                             if (screenFlow) {
+                                if (switcher.size >= 2) {
+                                    DropdownMenuItem(
+                                        text = { Text("Switch preset\u2026") },
+                                        onClick = {
+                                            moreMenu = false
+                                            switching = true
+                                        }
+                                    )
+                                }
+                                val target = layoutTarget
                                 DropdownMenuItem(
-                                    text = { Text("Save layout to ${allowed?.defaultsName().orEmpty()} default") },
-                                    enabled = ready,
+                                    text = {
+                                        Column {
+                                            Text(if (target != null) "Save layout to ${target.name}" else "Save layout as a new preset")
+                                            if (!dirty) {
+                                                Text(
+                                                    "Nothing changed yet",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    },
+                                    enabled = ready && dirty,
                                     onClick = {
                                         moreMenu = false
-                                        saveToDefault()
+                                        if (target != null) saveToPreset() else askName(3)
                                     }
                                 )
                             } else {
@@ -751,16 +808,13 @@ internal fun FlexPresetEditor(
                         }
                     }
                 } else {
-                    if (!blueprintEdit) {
-                        IconButton(enabled = ready, onClick = { askName(2) }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Rename")
-                        }
+                    IconButton(enabled = ready, onClick = { askName(2) }) {
+                        Icon(Icons.Default.Edit, contentDescription = "Rename")
                     }
                     IconButton(
                         enabled = ready,
                         onClick = {
-                            if (blueprintEdit) saveBlueprint()
-                            else if (stored) save(name.ifBlank { initial?.name.orEmpty() }) else askName(1)
+                            if (stored) save(name.ifBlank { initial?.name.orEmpty() }) else askName(1)
                         }
                     ) {
                         Icon(Icons.Default.Check, contentDescription = "Save")
@@ -845,9 +899,9 @@ internal fun FlexPresetEditor(
                                         },
                                         onSelect = { selectedBlock = it },
                                         dataBound = use,
-                                        allowedStats = allowed?.allowedStats()?.takeIf { it.isNotEmpty() },
-                                        fixedGraphVariable = allowed == FlexPreset.EXERCISE,
-                                        photoSlot = blueprintEdit,
+                                        allowedStats = menuAllowedStats(menuScreens),
+                                        fixedGraphVariable = FlexPreset.EXERCISE in menuScreens,
+                                        photoSlot = slotEdit,
                                         firstOpen = !dataFold
                                     )
                                 },
@@ -872,8 +926,8 @@ internal fun FlexPresetEditor(
                                 onMode = { setMode(it) },
                                 aligning = aligning,
                                 veiled = veil.up,
-                                // Blueprint editor: photo cards are slots (the shared item's photos), there is nothing to pick.
-                                onPickPhoto = if (blueprintEdit) null else ({ id: Int ->
+                                // Menu preset editor: photo cards are slots (the shared item's photos), there is nothing to pick.
+                                onPickPhoto = if (slotEdit) null else ({ id: Int ->
                                     photoFor = id
                                     cardPicker.launch()
                                 })
@@ -934,7 +988,7 @@ internal fun FlexPresetEditor(
         )
     }
     if (nameDialog != 0) {
-        val saving = nameDialog == 1
+        val saving = nameDialog == 1 || nameDialog == 3
         AlertDialog(
             onDismissRequest = { nameDialog = 0 },
             title = { Text(if (saving) "Name this preset" else "Rename preset") },
@@ -952,13 +1006,64 @@ internal fun FlexPresetEditor(
                     enabled = nameDraft.isNotBlank(),
                     onClick = {
                         val chosen = nameDraft.trim()
+                        val asNew = nameDialog == 3
                         nameDialog = 0
-                        name = chosen
-                        if (saving) save(chosen)
+                        if (asNew) saveAsNewPreset(chosen) else {
+                            name = chosen
+                            if (saving) save(chosen)
+                        }
                     }
                 ) { Text(if (saving) "Save" else "OK") }
             },
             dismissButton = { TextButton(onClick = { nameDialog = 0 }) { Text("Cancel") } }
+        )
+    }
+    if (switching) {
+        val screen = share?.source
+        AlertDialog(
+            onDismissRequest = { switching = false },
+            title = { Text("Switch preset") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    switcher.forEach { p ->
+                        val current = p.id == initial?.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable {
+                                    switching = false
+                                    if (!current) {
+                                        if (history.canUndo || dirty) pendingSwitch = p else onSwitch(p)
+                                    }
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = current, onClick = null)
+                            Spacer(modifier = Modifier.width(Space.md))
+                            Text(
+                                p.name + if (screen != null && screen in p.defaultFor) " (default)" else "",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { switching = false }) { Text("Close") } }
+        )
+    }
+    pendingSwitch?.let { next ->
+        AlertDialog(
+            onDismissRequest = { pendingSwitch = null },
+            title = { Text("Switch to ${next.name}?") },
+            text = { Text("Your changes to this poster are lost.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingSwitch = null
+                    onSwitch(next)
+                }) { Text("Switch", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingSwitch = null }) { Text("Keep editing") } }
         )
     }
     if (askDiscard) {
