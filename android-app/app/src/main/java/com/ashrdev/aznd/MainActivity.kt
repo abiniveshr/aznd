@@ -420,7 +420,7 @@ class MainActivity : ComponentActivity() {
                                     onViewExercise = { exId ->
                                         navigateTo(Destination.ExerciseViewer.createRoute(exId))
                                     },
-                                    onShare = { id -> navigateTo(FlexPreset.ROUTINE.route(a = id)) },
+                                    onShare = { id -> navigateTo(FlexPreset.WORKOUT.route(a = id)) },
                                     onSaveRecord = { name -> workoutViewModel.saveWorkoutRecord(workoutId, name) },
                                     deleteTemplate = trainingRepository::deleteTemplate,
                                     onDeleted = {
@@ -507,10 +507,10 @@ class MainActivity : ComponentActivity() {
                                 onHome = goHome,
                                 onOpenSettings = openSettings,
                                 onShare = { aspect ->
-                                    navigateTo(FlexPreset.WORKOUT.route(a = sessionId, aspect = aspect))
+                                    navigateTo(FlexPreset.SESSION.route(a = sessionId, aspect = aspect))
                                 },
                                 onShareCompare = { thenId ->
-                                    navigateTo(FlexPreset.WORKOUT.route(a = sessionId, card = "then_vs_now", then = thenId))
+                                    navigateTo(FlexPreset.SESSION.route(a = sessionId, card = "then_vs_now", then = thenId))
                                 }
                             )
                         }
@@ -525,7 +525,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = goBack,
                                 onHome = goHome,
                                 onOpenSettings = openSettings,
-                                onShare = { navigateTo(FlexPreset.WORKOUT.route(a = sessionId)) }
+                                onShare = { navigateTo(FlexPreset.SESSION.route(a = sessionId)) }
                             )
                         }
                         composable(

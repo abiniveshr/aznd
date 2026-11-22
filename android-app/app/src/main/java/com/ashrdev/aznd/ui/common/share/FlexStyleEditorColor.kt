@@ -42,7 +42,7 @@ import com.ashrdev.aznd.ui.theme.Space
 import kotlin.math.roundToInt
 
 /*
- * The colour rule editor of the format editor (see FlexFormatEditor.kt): one row that shows what a rule picks on a dark
+ * The colour rule editor of the style editor (see FlexStyleEditor.kt): one row that shows what a rule picks on a dark
  * and on a light poster, and opens into the controls of the rule's kind (Theme, Fixed, Pick between two, Pick in a range).
  */
 
@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
  * What a colour rule row needs to show the colour a rule picks: the two looks the preview can take ([dark] and [light]),
  * the poster's size (for gradients) and which of the two the preview shows now ([showDark]).
  */
-internal class FmtEdRulePreview(
+internal class StyleEdRulePreview(
     val dark: FlexStyle,
     val light: FlexStyle,
     val cardW: Float,
@@ -87,7 +87,7 @@ private fun modeOf(rule: FlexColorRule?): RuleMode = when (rule) {
     is FlexColorRule.Range -> RuleMode.RANGE
 }
 
-private fun ruleFor(mode: RuleMode, from: FlexColorRule?, preview: FmtEdRulePreview): FlexColorRule? = when (mode) {
+private fun ruleFor(mode: RuleMode, from: FlexColorRule?, preview: StyleEdRulePreview): FlexColorRule? = when (mode) {
     RuleMode.NONE -> null
     RuleMode.THEME -> FlexColorRule.Theme(FlexThemeColor.TEXT)
     RuleMode.FIXED -> FlexColorRule.Fixed(if (from != null) preview.picked(from, preview.showDark) else 0xFFFFFFFF.toInt())
@@ -107,10 +107,10 @@ private fun percent(v: Float): String = "${(v * 100f).roundToInt()}%"
  * [noneLabel] non-null lets the rule be cleared (null rule); it is what the row says then.
  */
 @Composable
-internal fun FmtEdColorRuleField(
+internal fun StyleEdColorRuleField(
     label: String,
     rule: FlexColorRule?,
-    preview: FmtEdRulePreview,
+    preview: StyleEdRulePreview,
     noneLabel: String? = null,
     onChange: (FlexColorRule?) -> Unit
 ) {
@@ -149,7 +149,7 @@ internal fun FmtEdColorRuleField(
 
 /** What a rule picks on one look: the look's background with a dot of the picked colour on it, and "dark" / "light" under it. */
 @Composable
-private fun RuleSwatch(rule: FlexColorRule, preview: FmtEdRulePreview, onDark: Boolean) {
+private fun RuleSwatch(rule: FlexColorRule, preview: StyleEdRulePreview, onDark: Boolean) {
     val shape = RoundedCornerShape(8.dp)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -178,7 +178,7 @@ private fun RuleSwatch(rule: FlexColorRule, preview: FmtEdRulePreview, onDark: B
 @Composable
 private fun RuleEditor(
     rule: FlexColorRule?,
-    preview: FmtEdRulePreview,
+    preview: StyleEdRulePreview,
     noneLabel: String?,
     onChange: (FlexColorRule?) -> Unit
 ) {

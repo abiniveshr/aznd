@@ -18,15 +18,15 @@ import com.ashrdev.aznd.ui.common.tiling.TileNode
  * preset needs travel in the route: [a] / [b] are ids, [s] is a text key.
  *
  *  HOME        none                         the general "flex" card: streaks, top lifts
- *  WORKOUT     a = session id               one finished workout
- *  ROUTINE     a = workout id               a saved routine (template)
+ *  SESSION     a = session id               one finished session
+ *  WORKOUT     a = workout id               a saved workout (template)
  *  EXERCISE    a = workout id, b = exercise id   one exercise's 1RM progress
  *  STREAK_DAY  a = streak id, s = date      one saved streak day
  */
 enum class FlexPreset(val id: String, val label: String) {
     HOME("home", "Flex"),
+    SESSION("session", "Session"),
     WORKOUT("workout", "Workout"),
-    ROUTINE("routine", "Routine"),
     EXERCISE("exercise", "Exercise"),
     STREAK_DAY("streak_day", "Streak day");
 
@@ -43,7 +43,7 @@ data class FlexComparisonPreset(val key: String, val name: String, val spec: Fle
 
 /** The screens with a Share button that a preset can be flagged for (never Home: its Share opens the Presets list), in list order. */
 val FLEX_MENU_SCREENS: List<FlexPreset> =
-    listOf(FlexPreset.WORKOUT, FlexPreset.ROUTINE, FlexPreset.EXERCISE, FlexPreset.STREAK_DAY)
+    listOf(FlexPreset.SESSION, FlexPreset.WORKOUT, FlexPreset.EXERCISE, FlexPreset.STREAK_DAY)
 
 /** The shipped key of the "<Screen> share" preset of [source]. */
 fun flexMenuShippedKey(source: FlexPreset): String = "menu_${source.id}"
@@ -93,7 +93,7 @@ private fun builtIn(
  * a small overview only so the function is total.
  */
 fun flexBuiltInBlueprint(source: FlexPreset): FlexSpec = when (source) {
-    FlexPreset.WORKOUT -> FlexSpec(
+    FlexPreset.SESSION -> FlexSpec(
         flexStyleOf(FlexPalettes.Ember, FlexAspect.PORTRAIT),
         listOf(
             builtIn(1, FlexBlockType.HEADER, variant = 0),
@@ -105,11 +105,11 @@ fun flexBuiltInBlueprint(source: FlexPreset): FlexSpec = when (source) {
         )
     )
 
-    FlexPreset.ROUTINE -> FlexSpec(
+    FlexPreset.WORKOUT -> FlexSpec(
         flexStyleOf(FlexPalettes.Forest, FlexAspect.PORTRAIT),
         listOf(
             builtIn(1, FlexBlockType.HEADER, variant = 0),
-            builtIn(2, FlexBlockType.ROUTINE, variant = 0, limit = 10, flag = true),
+            builtIn(2, FlexBlockType.WORKOUT_PLAN, variant = 0, limit = 10, flag = true),
             builtIn(3, FlexBlockType.TEXT, enabled = false, text = "Try it with me.")
         )
     )
@@ -165,7 +165,7 @@ fun flexComparisonPresets(): List<FlexComparisonPreset> {
                 flexStyleOf(FlexPalettes.Midnight, FlexAspect.PORTRAIT),
                 listOf(
                     builtIn(1, FlexBlockType.HEADER, text = "Then vs now"),
-                    // Two parallel columns, "then" on the left: the Session stats say which workout and day they are ("Show workout & date").
+                    // Two parallel columns, "then" on the left: the Session stats say which session and day they are ("Show session & date").
                     builtIn(2, FlexBlockType.WORKOUT_STATS, variant = 0, flag = true, stat = FlexWorkoutStat.SESSION),
                     builtIn(3, FlexBlockType.EXERCISES, variant = 2, limit = 4, flag = false),
                     builtIn(4, FlexBlockType.WORKOUT_STATS, variant = 0, flag = true, stat = FlexWorkoutStat.SESSION),

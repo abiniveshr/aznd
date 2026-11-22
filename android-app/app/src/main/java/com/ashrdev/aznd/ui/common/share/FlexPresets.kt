@@ -55,7 +55,7 @@ private fun block(
 fun FlexPreset.defaultSpec(content: FlexContent): FlexSpec {
     val base = baseSpec(content)
     return when (this) {
-        FlexPreset.WORKOUT, FlexPreset.STREAK_DAY -> base.withPhotosThatFit(content)
+        FlexPreset.SESSION, FlexPreset.STREAK_DAY -> base.withPhotosThatFit(content)
         else -> base
     }
 }
@@ -114,7 +114,7 @@ private fun FlexPreset.baseSpec(content: FlexContent): FlexSpec = when (this) {
         )
     )
 
-    FlexPreset.WORKOUT -> {
+    FlexPreset.SESSION -> {
         val hasPhoto = content.photoUri != null
         val base = flexStyleOf(FlexPalettes.Ember, FlexAspect.PORTRAIT)
         FlexSpec(
@@ -132,11 +132,11 @@ private fun FlexPreset.baseSpec(content: FlexContent): FlexSpec = when (this) {
         )
     }
 
-    FlexPreset.ROUTINE -> FlexSpec(
+    FlexPreset.WORKOUT -> FlexSpec(
         flexStyleOf(FlexPalettes.Forest, FlexAspect.PORTRAIT),
         listOf(
             block(1, FlexBlockType.HEADER),
-            block(2, FlexBlockType.ROUTINE, variant = 0, limit = 10),
+            block(2, FlexBlockType.WORKOUT_PLAN, variant = 0, limit = 10),
             block(3, FlexBlockType.TEXT, enabled = false, text = "Try it with me.")
         )
     )
@@ -196,8 +196,8 @@ object FlexContentLoader {
     ): FlexContent {
         val content = when (preset) {
             FlexPreset.HOME -> home(workout, streaks)
-            FlexPreset.WORKOUT -> workoutSession(workout, a)
-            FlexPreset.ROUTINE -> routine(workout, a)
+            FlexPreset.SESSION -> workoutSession(workout, a)
+            FlexPreset.WORKOUT -> workoutPlan(workout, a)
             FlexPreset.EXERCISE -> exercise(workout, a, b)
             FlexPreset.STREAK_DAY -> streakDay(streaks, a, s)
         }
@@ -272,11 +272,11 @@ object FlexContentLoader {
     }
 
     private suspend fun workoutSession(workout: WorkoutViewModel, sessionId: Long): FlexContent {
-        val data = workout.getSession(sessionId) ?: return FlexContent(kicker = "Workout", title = "Workout")
+        val data = workout.getSession(sessionId) ?: return FlexContent(kicker = "Session", title = "Session")
         return sessionContent(data)
     }
 
-    /** One finished workout as content: its exercises with their sets, its best set per exercise, its totals and its photo. */
+    /** One finished session as content: its exercises with their sets, its best set per exercise, its totals and its photo. */
     internal fun sessionContent(data: SessionWithSets): FlexContent {
         val session = data.session
         val grouped = data.sets.sortedBy { it.orderIndex }.groupBy { it.exerciseName }
@@ -310,7 +310,7 @@ object FlexContentLoader {
         }
 
         return FlexContent(
-            kicker = "Workout",
+            kicker = "Session",
             title = session.workoutName,
             dateText = date(session.startedAt),
             exercises = exercises,
@@ -320,8 +320,8 @@ object FlexContentLoader {
         )
     }
 
-    internal suspend fun routine(workout: WorkoutViewModel, workoutId: Long): FlexContent {
-        val w = workout.getWorkout(workoutId) ?: return FlexContent(kicker = "Routine", title = "Routine")
+    internal suspend fun workoutPlan(workout: WorkoutViewModel, workoutId: Long): FlexContent {
+        val w = workout.getWorkout(workoutId) ?: return FlexContent(kicker = "Workout", title = "Workout")
         val view = workout.templateView(workoutId)
         val items = view.cards.map { card ->
             val ex = card.exerciseId?.let { view.exercises[it] }
@@ -338,14 +338,14 @@ object FlexContentLoader {
                 if (card.rows.any { it.kind == SetKind.SUPERSET }) "Superset" else null,
                 if (card.rows.any { it.kind == SetKind.DROP }) "Drop set" else null
             ).joinToString(" · ").ifBlank { null }
-            FlexRoutineItem(name, setCount, target, tag)
+            FlexWorkoutPlanItem(name, setCount, target, tag)
         }
         val totalSets = items.sumOf { it.sets }
         return FlexContent(
-            kicker = "Routine",
+            kicker = "Workout",
             title = w.workout.name,
             subtitle = "${items.size} exercise${if (items.size == 1) "" else "s"} · $totalSets sets",
-            routine = items
+            workoutPlan = items
         )
     }
 

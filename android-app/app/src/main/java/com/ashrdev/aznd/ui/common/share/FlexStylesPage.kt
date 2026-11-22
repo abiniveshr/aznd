@@ -64,36 +64,77 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * The pictures of a format: a sample poster (a title, workout stats, exercises, a note and the watermark, on the Midnight look, or on the look given)
- * drawn in the format, or without one ([formatId] null = Plain). Shared by the Formats page and the Style row of the Look page.
- * Drawn one at a time on Dispatchers.Default; a small cache by (format, when it was saved, what the format's runtime says, size)
+ * The sample content of every style picture and of the style editor: each text is the name of what it is (title "Title", kicker
+ * "Kicker", list items "List item", stat labels "Label", values "Value", the note "Body text"), made from [base] (the
+ * ordinary sample, so graphs, calendars and photos keep their pictures). Lists have 2 or 3 items, stats 3. Hero numbers are
+ * the placeholder 123. Text the painter builds itself (a set line "20 kg x 10", "Longest run: ...", the date of a lift) stays
+ * as it is; the workout plan card's detail texts are literally "Detail".
+ */
+internal fun flexTitleSampleContent(base: FlexContent): FlexContent = base.copy(
+    kicker = "Kicker",
+    title = "Title",
+    subtitle = "Subtitle",
+    dateText = "Date",
+    streaks = listOf(
+        FlexStreakItem(1L, "List item", 123, 0),
+        FlexStreakItem(2L, "List item", 123, 0),
+        FlexStreakItem(3L, "List item", 123, 0)
+    ),
+    lifts = listOf(
+        FlexLiftItem("List item", 123.0, 1, null, 123.0, System.currentTimeMillis()),
+        FlexLiftItem("List item", 123.0, 1, null, 123.0, System.currentTimeMillis()),
+        FlexLiftItem("List item", 123.0, 1, null, 123.0, System.currentTimeMillis())
+    ),
+    exercises = listOf(
+        FlexExerciseItem("List item", listOf(FlexSetLine(20.0, 10), FlexSetLine(20.0, 8)), bestIndex = 0),
+        FlexExerciseItem("List item", listOf(FlexSetLine(20.0, 10), FlexSetLine(20.0, 8)), bestIndex = 0)
+    ),
+    workoutPlan = listOf(
+        FlexWorkoutPlanItem("List item", 3, "Detail", "Detail"),
+        FlexWorkoutPlanItem("List item", 3, "Detail", "Detail"),
+        FlexWorkoutPlanItem("List item", 3, "Detail", "Detail")
+    ),
+    stats = listOf(
+        FlexStat("Label", "Value"),
+        FlexStat("Label", "Value"),
+        FlexStat("Label", "Value")
+    ),
+    dayNote = "Body text",
+    parts = emptyMap()
+)
+
+/**
+ * The pictures of a style: a sample poster (a title, stats, list items and a note with the watermark, all in the title-only sample of
+ * [flexTitleSampleContent], on the Midnight look, or on the look given) drawn in the style, or without one ([posterStyleId] null = Plain).
+ * Shared by the Styles page and the Style row of the Look page.
+ * Drawn one at a time on Dispatchers.Default; a small cache by (poster style, when it was saved, what the poster style's runtime says, size)
  * keeps the last few, so a screenful scrolls without drawing again.
  */
-internal object FlexFormatThumbs {
-    /** The size of a Formats page picture (its shorter side, pixels). */
+internal object FlexStyleThumbs {
+    /** The size of a Styles page picture (its shorter side, pixels). */
     const val LIST_SHORT = 320
 
     /** The size of a Style chip picture. */
     const val CHIP_SHORT = 160
 
-    private data class Key(val formatId: String?, val updatedAt: Long, val stamp: Long, val short: Int, val look: FlexStyle?)
+    private data class Key(val posterStyleId: String?, val updatedAt: Long, val stamp: Long, val short: Int, val look: FlexStyle?)
 
     private val cache = LruCache<Key, Bitmap>(24)
     private val gate = Mutex()
 
     /**
-     * The picture, or null when it could not be drawn. [updatedAt] is the format's own, so a saved change draws again. A chip
-     * reuses a bigger picture of the same format when there is one. Cancels while it waits for its turn.
+     * The picture, or null when it could not be drawn. [updatedAt] is the poster style's own, so a saved change draws again. A chip
+     * reuses a bigger picture of the same poster style when there is one. Cancels while it waits for its turn.
      */
-    suspend fun get(context: Context, formatId: String?, updatedAt: Long, short: Int, look: FlexStyle? = null): Bitmap? =
+    suspend fun get(context: Context, posterStyleId: String?, updatedAt: Long, short: Int, look: FlexStyle? = null): Bitmap? =
         withContext(Dispatchers.Default) {
             gate.withLock {
-                val stamp = FlexFormats.stamp(formatId)
+                val stamp = FlexPosterStyles.stamp(posterStyleId)
                 val shown = look?.let { lookOf(it) }
-                val key = Key(formatId, updatedAt, stamp, short, shown)
+                val key = Key(posterStyleId, updatedAt, stamp, short, shown)
                 cache.get(key)?.let { return@withLock it }
-                if (short < LIST_SHORT) cache.get(Key(formatId, updatedAt, stamp, LIST_SHORT, shown))?.let { return@withLock it }
-                val bitmap = runCatching { render(context.applicationContext, formatId, short, shown) }.getOrNull()
+                if (short < LIST_SHORT) cache.get(Key(posterStyleId, updatedAt, stamp, LIST_SHORT, shown))?.let { return@withLock it }
+                val bitmap = runCatching { render(context.applicationContext, posterStyleId, short, shown) }.getOrNull()
                 if (bitmap != null) cache.put(key, bitmap)
                 bitmap
             }
@@ -113,41 +154,46 @@ internal object FlexFormatThumbs {
         font = FlexFont.SANS,
         watermark = true,
         watermarkText = "aznd",
-        formatId = null
+        posterStyleId = null
     )
 
-    private suspend fun render(context: Context, formatId: String?, short: Int, look: FlexStyle?): Bitmap {
-        val content = FlexSampleContent.forSubject(FlexSampleContent.load(context), FlexPreset.WORKOUT)
-        val spec = sampleSpec(content, formatId, look)
+    private suspend fun render(context: Context, posterStyleId: String?, short: Int, look: FlexStyle?): Bitmap {
+        val content = flexTitleSampleContent(FlexSampleContent.forSubject(FlexSampleContent.load(context), FlexPreset.SESSION))
+        val spec = sampleSpec(content, posterStyleId, look)
         val assets = loadFlexAssets(context, spec, content, backgroundMax = 240, imageMax = 200)
         return FlexExport.render(fittedTo(spec, content, assets), content, assets, short = short)
     }
 
-    /** A poster that shows the text roles a format styles: title, stats, list items, body and the watermark. */
-    private fun sampleSpec(content: FlexContent, formatId: String?, look: FlexStyle?): FlexSpec {
+    /** A poster that shows the text roles a style changes: title, stats, list items and details, body and the watermark. */
+    private fun sampleSpec(content: FlexContent, posterStyleId: String?, look: FlexStyle?): FlexSpec {
         val wanted = listOf(
             FlexBlock(id = 0, type = FlexBlockType.HEADER),
-            FlexBlock(id = 0, type = FlexBlockType.WORKOUT_STATS, limit = 2),
-            FlexBlock(id = 0, type = FlexBlockType.EXERCISES, limit = 2),
-            FlexBlock(id = 0, type = FlexBlockType.TEXT, text = "Sample note")
+            FlexBlock(id = 0, type = FlexBlockType.WORKOUT_STATS, stat = FlexWorkoutStat.SESSION, flag = false),
+            FlexBlock(id = 0, type = FlexBlockType.WORKOUT_PLAN, limit = 2),
+            FlexBlock(id = 0, type = FlexBlockType.TEXT, text = "Body text")
         ).filter { content.has(it.type) }
         val blocks = wanted.mapIndexed { i, b -> b.copy(id = i + 1) }
         val style = (look ?: flexStyleOf(FlexPalettes.Midnight, FlexAspect.PORTRAIT))
-            .copy(formatId = formatId, watermark = true, watermarkText = "aznd")
+            .copy(posterStyleId = posterStyleId, watermark = true, watermarkText = "aznd")
         return FlexSpec(style, blocks)
     }
 }
 
-/** A format's sample poster ([format] null = Plain) on a flat box until it is drawn. */
+/**
+ * A style's sample poster ([posterStyle] null = Plain) on a flat box until it is drawn. A style with its own theme shows it (on the
+ * look given, else on the Midnight sample); one without shows [look], the poster's colours.
+ */
 @Composable
-internal fun FlexFormatThumb(format: FlexFormat?, short: Int, modifier: Modifier, look: FlexStyle? = null) {
+internal fun FlexStyleThumb(posterStyle: FlexPosterStyle?, short: Int, modifier: Modifier, look: FlexStyle? = null) {
     val context = LocalContext.current
-    val id = format?.id
-    val stamp = format?.updatedAt ?: 0L
+    val id = posterStyle?.id
+    val stamp = posterStyle?.updatedAt ?: 0L
     // Keyed by the look the sample shows, not the whole style, so a slider that does not change it draws nothing.
-    val shown = look?.let { FlexFormatThumbs.lookOf(it) }
+    val theme = posterStyle?.theme
+    val shown = (if (theme != null) (look ?: flexStyleOf(FlexPalettes.Midnight, FlexAspect.PORTRAIT)).withThemeOf(theme) else look)
+        ?.let { FlexStyleThumbs.lookOf(it) }
     val bitmap by produceState<Bitmap?>(null, id, stamp, short, shown) {
-        value = FlexFormatThumbs.get(context, id, stamp, short, shown)
+        value = FlexStyleThumbs.get(context, id, stamp, short, shown)
     }
     Box(
         modifier = modifier
@@ -167,9 +213,9 @@ internal fun FlexFormatThumb(format: FlexFormat?, short: Int, modifier: Modifier
     }
 }
 
-/** One choice of the Look page's Style row: the format's picture with its name, ringed when [selected]. [format] null = Plain. */
+/** One choice of the Look page's Style row: the style's picture with its name, ringed when [selected]. [posterStyle] null = Plain. */
 @Composable
-internal fun FlexStyleChip(label: String, format: FlexFormat?, selected: Boolean, look: FlexStyle?, onClick: () -> Unit) {
+internal fun FlexStyleChip(label: String, posterStyle: FlexPosterStyle?, selected: Boolean, look: FlexStyle?, onClick: () -> Unit) {
     val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = Modifier
@@ -178,9 +224,9 @@ internal fun FlexStyleChip(label: String, format: FlexFormat?, selected: Boolean
             .padding(Space.xs),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        FlexFormatThumb(
-            format,
-            FlexFormatThumbs.CHIP_SHORT,
+        FlexStyleThumb(
+            posterStyle,
+            FlexStyleThumbs.CHIP_SHORT,
             Modifier
                 .size(width = 52.dp, height = 64.dp)
                 .border(if (selected) 2.dp else 1.dp, ring, MaterialTheme.shapes.small),
@@ -197,29 +243,29 @@ internal fun FlexStyleChip(label: String, format: FlexFormat?, selected: Boolean
     }
 }
 
-private const val UI_PREFS = "flex_formats_ui"
+private const val UI_PREFS = "flex_styles_ui"
 private const val KEY_NOTE_DISMISSED = "note_dismissed"
 
 /**
- * The Formats page: the built-in formats and the person's own, each with a picture of a sample poster in it, its name, a
- * "Built in" tag and a one-line summary. Plain (no format) is not listed. Tapping a row opens the editor ([onEdit]); the row's
- * menu has Edit, Duplicate, Rename, Reset (built-in only) and Delete (own only). A note at the top says formats are for
- * advanced users; it can be dismissed for good. [refreshKey] changes when a format was saved, [onChanged] says the stored
- * formats changed here (duplicate, rename, reset, delete).
+ * The Styles page (poster styles, FlexPosterStyle): the built-in styles and the person's own, each with a picture of a sample poster in it, its name, a
+ * "Built in" tag and a one-line summary. Plain (no style) is not listed. Tapping a row opens the editor ([onEdit]); the row's
+ * menu has Edit, Duplicate, Rename, Reset (built-in only) and Delete (own only). A note at the top says styles are for
+ * advanced users; it can be dismissed for good. [refreshKey] changes when a style was saved, [onChanged] says the stored
+ * styles changed here (duplicate, rename, reset, delete).
  */
 @Composable
-internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -> Unit, onChanged: () -> Unit) {
+internal fun FlexStylesPage(bottom: Dp, refreshKey: Int, onEdit: (FlexPosterStyle) -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val store = remember { FlexFormatStore(context) }
+    val store = remember { FlexPosterStyleStore(context) }
     val prefs = remember { context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
-    var formats by remember { mutableStateOf<List<FlexFormat>?>(null) }
+    var posterStyles by remember { mutableStateOf<List<FlexPosterStyle>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var noteShown by remember { mutableStateOf(!prefs.getBoolean(KEY_NOTE_DISMISSED, false)) }
-    var renaming by remember { mutableStateOf<FlexFormat?>(null) }
-    var deleting by remember { mutableStateOf<FlexFormat?>(null) }
-    var resetting by remember { mutableStateOf<FlexFormat?>(null) }
+    var renaming by remember { mutableStateOf<FlexPosterStyle?>(null) }
+    var deleting by remember { mutableStateOf<FlexPosterStyle?>(null) }
+    var resetting by remember { mutableStateOf<FlexPosterStyle?>(null) }
 
     LaunchedEffect(refreshKey, retry) {
         val loaded = withContext(Dispatchers.IO) {
@@ -232,16 +278,16 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
             failed = true
         } else {
             failed = false
-            formats = loaded
+            posterStyles = loaded
         }
     }
 
-    val list = formats
+    val list = posterStyles
     if (list == null || list.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
             if (failed || list != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                    Text("Couldn't load formats", style = MaterialTheme.typography.bodyMedium)
+                    Text("Couldn't load styles", style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton(onClick = { retry++ }) { Text("Try again") }
                 }
             }
@@ -267,8 +313,8 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
                             )
                             Spacer(modifier = Modifier.width(Space.md))
                             Text(
-                                "Formats are for advanced users. A format changes text, font and decorations; it never moves " +
-                                    "tiles. Duplicate a built-in to start your own.",
+                                "Styles are for advanced users. A style changes text, font, decorations and, if you give it a theme, " +
+                                    "colours; it never moves tiles. Duplicate a built-in to start your own.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
@@ -283,24 +329,24 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
                     }
                 }
             }
-            items(list, key = { it.id }) { format ->
-                FormatRow(
-                    format = format,
-                    onOpen = { onEdit(format) },
+            items(list, key = { it.id }) { posterStyle ->
+                StyleRow(
+                    posterStyle = posterStyle,
+                    onOpen = { onEdit(posterStyle) },
                     onDuplicate = {
                         scope.launch {
-                            val copy = withContext(Dispatchers.IO) { runCatching { store.duplicate(format.id) }.getOrNull() }
+                            val copy = withContext(Dispatchers.IO) { runCatching { store.duplicate(posterStyle.id) }.getOrNull() }
                             onChanged()
                             Toast.makeText(
                                 context,
-                                if (copy != null) "Copied as ${copy.name}" else "Couldn't copy the format",
+                                if (copy != null) "Copied as ${copy.name}" else "Couldn't copy the style",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
                     },
-                    onRename = { renaming = format },
-                    onReset = { resetting = format },
-                    onDelete = { deleting = format }
+                    onRename = { renaming = posterStyle },
+                    onReset = { resetting = posterStyle },
+                    onDelete = { deleting = posterStyle }
                 )
             }
         }
@@ -311,7 +357,7 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
         val blank = text.isBlank()
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("Rename format") },
+            title = { Text("Rename style") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     OutlinedTextField(
@@ -322,7 +368,7 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (blank) {
-                        Text("A format needs a name", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text("A style needs a name", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -346,7 +392,7 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete \"${target.name}\"?") },
-            text = { Text("The format and its pictures are removed. Posters that use it go back to Plain.") },
+            text = { Text("The style and its pictures are removed. Posters that use it go back to Plain.") },
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null
@@ -363,7 +409,7 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
         AlertDialog(
             onDismissRequest = { resetting = null },
             title = { Text("Reset \"${target.name}\"?") },
-            text = { Text("The format goes back to the design it came with. Your changes to it are lost.") },
+            text = { Text("The style goes back to the design it came with. Your changes to it are lost.") },
             confirmButton = {
                 TextButton(onClick = {
                     resetting = null
@@ -372,7 +418,7 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
                         onChanged()
                         Toast.makeText(
                             context,
-                            if (done != null) "Format reset" else "Couldn't reset the format",
+                            if (done != null) "Style reset" else "Couldn't reset the style",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -383,20 +429,21 @@ internal fun FlexFormatsPage(bottom: Dp, refreshKey: Int, onEdit: (FlexFormat) -
     }
 }
 
-/** "Space Mono · 10 text styles · 4 decorations". */
-private fun formatSummary(format: FlexFormat): String {
-    val styles = format.roles.size
-    val decorations = format.elements.size
+/** "Space Mono · Own theme · 10 text styles · 4 decorations". */
+private fun posterStyleSummary(posterStyle: FlexPosterStyle): String {
+    val styles = posterStyle.roles.size
+    val decorations = posterStyle.elements.size
     return listOf(
-        format.font?.label ?: "Plain's font",
+        posterStyle.font?.label ?: "Plain's font",
+        if (posterStyle.theme != null) "Own theme" else "Poster's colours",
         if (styles == 1) "1 text style" else "$styles text styles",
         if (decorations == 1) "1 decoration" else "$decorations decorations"
     ).joinToString(" · ")
 }
 
 @Composable
-private fun FormatRow(
-    format: FlexFormat,
+private fun StyleRow(
+    posterStyle: FlexPosterStyle,
     onOpen: () -> Unit,
     onDuplicate: () -> Unit,
     onRename: () -> Unit,
@@ -409,15 +456,15 @@ private fun FormatRow(
             modifier = Modifier.fillMaxWidth().padding(Space.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FlexFormatThumb(
-                format,
-                FlexFormatThumbs.LIST_SHORT,
+            FlexStyleThumb(
+                posterStyle,
+                FlexStyleThumbs.LIST_SHORT,
                 Modifier.size(width = 84.dp, height = 96.dp)
             )
             Spacer(modifier = Modifier.width(Space.md))
             Column(modifier = Modifier.weight(1f)) {
-                Text(format.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (format.isShipped) {
+                Text(posterStyle.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (posterStyle.isShipped) {
                     Spacer(modifier = Modifier.height(Space.xs))
                     Surface(
                         shape = MaterialTheme.shapes.small,
@@ -434,7 +481,7 @@ private fun FormatRow(
                 }
                 Spacer(modifier = Modifier.height(Space.xs))
                 Text(
-                    formatSummary(format),
+                    posterStyleSummary(posterStyle),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -458,9 +505,9 @@ private fun FormatRow(
                         menu = false
                         onRename()
                     })
-                    if (format.isShipped) {
-                        val original = format.shippedKey?.let { FlexFormats.shippedByKey(it) }
-                        val changed = original == null || !original.sameDesign(format)
+                    if (posterStyle.isShipped) {
+                        val original = posterStyle.shippedKey?.let { FlexPosterStyles.shippedByKey(it) }
+                        val changed = original == null || !original.sameDesign(posterStyle)
                         DropdownMenuItem(
                             text = { Text(if (changed) "Reset to original" else "Reset (already original)") },
                             enabled = changed,

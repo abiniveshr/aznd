@@ -2,6 +2,7 @@ package com.ashrdev.aznd.ui.common.share
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,19 +18,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.ashrdev.aznd.ui.common.saveImageToDevice
+import com.ashrdev.aznd.ui.components.AlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,7 +77,11 @@ internal fun FlexSavedPage(bottom: Dp, refreshKey: Int) {
     }
     val list = files
 
-    if (list != null && list.isEmpty()) {
+    if (list == null) {
+        Box(modifier = Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    } else if (list.isEmpty()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -93,7 +103,7 @@ internal fun FlexSavedPage(bottom: Dp, refreshKey: Int) {
                 textAlign = TextAlign.Center
             )
         }
-    } else if (list != null) {
+    } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier.fillMaxSize(),
@@ -121,8 +131,11 @@ internal fun FlexSavedPage(bottom: Dp, refreshKey: Int) {
 
 @Composable
 private fun SavedThumb(file: File, modifier: Modifier) {
-    val bitmap by produceState<Bitmap?>(null, file) {
-        value = withContext(Dispatchers.IO) { decodeScaled(file, 320) }
+    val key = file.absolutePath
+    val bitmap by produceState<Bitmap?>(thumbCache.get(key), file) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { decodeScaled(file, 320) }?.also { thumbCache.put(key, it) }
+        }
     }
     Box(
         modifier = modifier
@@ -135,7 +148,7 @@ private fun SavedThumb(file: File, modifier: Modifier) {
         if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = null,
+                contentDescription = "Saved card. Tap to open.",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
@@ -143,13 +156,19 @@ private fun SavedThumb(file: File, modifier: Modifier) {
     }
 }
 
+/** Small pictures already decoded, so scrolling back does not decode them again. */
+private val thumbCache = LruCache<String, Bitmap>(36)
+
 /** One saved card, large, with Share, Save to gallery and Delete. */
 @Composable
 private fun SavedViewer(file: File, onDismiss: () -> Unit, onDeleted: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var askDelete by remember { mutableStateOf(false) }
+    var loaded by remember(file) { mutableStateOf(false) }
     val bitmap by produceState<Bitmap?>(null, file) {
         value = withContext(Dispatchers.IO) { decodeScaled(file, 1600) }
+        loaded = true
     }
     Dialog(
         onDismissRequest = onDismiss,
@@ -171,6 +190,21 @@ private fun SavedViewer(file: File, onDismiss: () -> Unit, onDeleted: () -> Unit
                         .fillMaxSize()
                         .padding(start = Space.md, end = Space.md, top = Space.xl, bottom = 96.dp)
                 )
+            } else if (loaded) {
+                Text(
+                    "Couldn't open this picture. The file may have been removed.",
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.Center).padding(Space.xl)
+                )
+            } else {
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center), color = Color.White)
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(Space.xs)
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
             }
             Row(
                 modifier = Modifier
@@ -188,14 +222,26 @@ private fun SavedViewer(file: File, onDismiss: () -> Unit, onDeleted: () -> Unit
                 }) {
                     Icon(Icons.Default.Download, contentDescription = "Save to gallery", tint = Color.White)
                 }
-                IconButton(onClick = {
-                    FlexSavedImages.delete(file)
-                    onDeleted()
-                }) {
+                IconButton(onClick = { askDelete = true }) {
                     Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.White)
                 }
             }
         }
+    }
+    if (askDelete) {
+        AlertDialog(
+            onDismissRequest = { askDelete = false },
+            title = { Text("Delete this picture?") },
+            text = { Text("It is removed from the Saved page. Copies you shared or saved to your gallery stay where they are.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askDelete = false
+                    FlexSavedImages.delete(file)
+                    onDeleted()
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Keep") } }
+        )
     }
 }
 

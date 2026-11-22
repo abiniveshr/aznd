@@ -285,18 +285,18 @@ object FlexPainter {
     }
 
     /**
-     * The height at the foot of the card that no tile may use: the watermark's line, and the room the poster's format
-     * reserves at the top and bottom ([FlexFormat.insetTop], [FlexFormat.insetBottom]; 0 for Plain). The top part is
+     * The height at the foot of the card that no tile may use: the watermark's line, and the room the poster's style
+     * reserves at the top and bottom ([FlexPosterStyle.insetTop], [FlexPosterStyle.insetBottom]; 0 for Plain). The top part is
      * counted here too (it takes height from the tiles like the footer does), but the tiles start below it: see [insetTopOf].
      */
     private fun footerOf(st: FlexStyle): Float =
-        (if (st.watermark && st.watermarkText.isNotBlank()) FLEX_FOOTER else 0f) + flexFormatInsets(st.formatId)
+        (if (st.watermark && st.watermarkText.isNotBlank()) FLEX_FOOTER else 0f) + flexPosterStyleInsets(st.posterStyleId)
 
-    /** The extra margin the poster's format reserves above the tiles, card pixels (0 for Plain). */
-    private fun insetTopOf(st: FlexStyle): Float = FlexFormatRuntime.of(st.formatId)?.insetTop ?: 0f
+    /** The extra margin the poster's style reserves above the tiles, card pixels (0 for Plain). */
+    private fun insetTopOf(st: FlexStyle): Float = FlexPosterStyleRuntime.of(st.posterStyleId)?.insetTop ?: 0f
 
-    /** The extra margin the poster's format reserves under the tiles, card pixels (0 for Plain). */
-    private fun insetBottomOf(st: FlexStyle): Float = FlexFormatRuntime.of(st.formatId)?.insetBottom ?: 0f
+    /** The extra margin the poster's style reserves under the tiles, card pixels (0 for Plain). */
+    private fun insetBottomOf(st: FlexStyle): Float = FlexPosterStyleRuntime.of(st.posterStyleId)?.insetBottom ?: 0f
 
     fun plan(spec: FlexSpec, content: FlexContent, assets: FlexAssets): FlexPlan {
         if (spec.style.layoutMode == FlexLayoutMode.FREE) return planFree(spec, content, assets)
@@ -710,8 +710,8 @@ object FlexPainter {
         val panel: Boolean,
         val content: Int,
         val width: Long,
-        /** The format the text is drawn in (identity of its prepared form; 0 for Plain). */
-        val format: Int
+        /** The poster style the text is drawn in (identity of its prepared form; 0 for Plain). */
+        val posterStyle: Int
     )
 
     private val measures = java.util.concurrent.ConcurrentHashMap<MeasureKey, Measured>()
@@ -726,7 +726,7 @@ object FlexPainter {
             val key = MeasureKey(
                 b.type, b.variant, b.keys, b.limit, b.text, b.flag, b.size, st.font, st.textScale, st.moduleScale,
                 st.panel != FlexPanel.NONE, System.identityHashCode(ct.forBlock(b.id)), (w * 100).roundToLong(),
-                System.identityHashCode(c.fmt)
+                System.identityHashCode(c.runtime)
             )
             measures[key]?.let { return it }
             if (measures.size > MEASURE_CACHE) measures.clear()
@@ -1541,16 +1541,16 @@ object FlexPainter {
         val layer = if (rounded) canvas.saveLayer(0f, 0f, w, h, null) else -1
 
         val ctx = Ctx(canvas, st, assets).also { it.fieldW = w; it.fieldH = h; it.cardW = w; it.cardH = h }
-        val fmt = ctx.fmt
-        if (fmt != null) {
+        val runtime = ctx.runtime
+        if (runtime != null) {
             ctx.kit.backdrop.reset(st, assets.background, w, h)
             ctx.backdrop = ctx.kit.backdrop
         }
         drawBackground(ctx, w, h)
-        if (fmt != null && fmt.below.isNotEmpty()) drawElements(ctx, fmt, fmt.below, spec, content, plan, poses)
+        if (runtime != null && runtime.below.isNotEmpty()) drawElements(ctx, runtime, runtime.below, spec, content, plan, poses)
         drawContent(ctx, spec, content, plan, poses, w, h)
         drawBorder(ctx, w, h, plan)
-        if (fmt != null && fmt.above.isNotEmpty()) drawElements(ctx, fmt, fmt.above, spec, content, plan, poses)
+        if (runtime != null && runtime.above.isNotEmpty()) drawElements(ctx, runtime, runtime.above, spec, content, plan, poses)
 
         if (rounded) {
             val r = st.cardRadius.toFloat()
@@ -1567,26 +1567,26 @@ object FlexPainter {
     }
 
     // -----------------------------------------------------------------------------------------
-    // Format elements (PNGs, texts, shapes)
+    // Poster style elements (PNGs, texts, shapes)
     // -----------------------------------------------------------------------------------------
 
     /**
-     * The boxes of the poster's format's elements on the card, in card pixels, in drawing order (so the last one
+     * The boxes of the poster's style's elements on the card, in card pixels, in drawing order (so the last one
      * that contains a point is the one on top): for the editor to select and move them. An element attached to a card
-     * type has one box per shown card of that type (a card the person is dragging is left out). [format] shows an unsaved
-     * format (see [FlexFormats.preview]); then [planned] must be the plan of `FlexFormats.preview(spec, format)`, not of
-     * [spec] (the format's insets change the plan); without it the plan is made here. Empty for Plain.
+     * type has one box per shown card of that type (a card the person is dragging is left out). [posterStyle] shows an unsaved
+     * poster style (see [FlexPosterStyles.preview]); then [planned] must be the plan of `FlexPosterStyles.preview(spec, posterStyle)`, not of
+     * [spec] (the poster style's insets change the plan); without it the plan is made here. Empty for Plain.
      */
     fun elementBoxes(
         spec: FlexSpec,
         content: FlexContent,
         assets: FlexAssets,
-        format: FlexFormat? = null,
+        posterStyle: FlexPosterStyle? = null,
         planned: FlexPlan? = null
     ): List<FlexElementBox> {
-        val shown = FlexFormats.preview(spec, format)
-        val fmt = FlexFormatRuntime.of(shown.style.formatId) ?: return emptyList()
-        if (!fmt.hasElements) return emptyList()
+        val shown = FlexPosterStyles.preview(spec, posterStyle)
+        val runtime = FlexPosterStyleRuntime.of(shown.style.posterStyleId) ?: return emptyList()
+        if (!runtime.hasElements) return emptyList()
         val p = planned ?: plan(shown, content, assets)
         val out = ArrayList<FlexElementBox>()
         fun add(list: Array<FlexElement>) {
@@ -1607,21 +1607,21 @@ object FlexPainter {
                 }
             }
         }
-        add(fmt.below)
-        add(fmt.above)
+        add(runtime.below)
+        add(runtime.above)
         return out
     }
 
-    private fun drawElements(c: Ctx, fmt: FormatRuntime, list: Array<FlexElement>, spec: FlexSpec, content: FlexContent, plan: FlexPlan, poses: FlexPoses?) {
+    private fun drawElements(c: Ctx, runtime: PosterStyleRuntime, list: Array<FlexElement>, spec: FlexSpec, content: FlexContent, plan: FlexPlan, poses: FlexPoses?) {
         c.tile = null
         for (e in list) {
             when (val a = e.anchor) {
-                FlexAnchor.Poster -> drawElement(c, fmt, e, content, 0f, 0f, plan.width, plan.height)
+                FlexAnchor.Poster -> drawElement(c, runtime, e, content, 0f, 0f, plan.width, plan.height)
                 is FlexAnchor.Tile -> for (box in plan.boxes) {
                     val b = spec.blocks.firstOrNull { it.id == box.id } ?: continue
                     if (b.type != a.type || box.id == poses?.heldId) continue
                     val o = poses?.offsets?.get(box.id)
-                    drawElement(c, fmt, e, content.forBlock(box.id), box.left + (o?.dx ?: 0f), box.top + (o?.dy ?: 0f), box.width, box.height)
+                    drawElement(c, runtime, e, content.forBlock(box.id), box.left + (o?.dx ?: 0f), box.top + (o?.dy ?: 0f), box.width, box.height)
                 }
             }
         }
@@ -1637,7 +1637,7 @@ object FlexPainter {
     }
 
     /** One element in its anchor box ([ax], [ay], [aw], [ah]); drawn at the top level of the card, so its numbers are card pixels. */
-    private fun drawElement(c: Ctx, fmt: FormatRuntime, e: FlexElement, ct: FlexContent, ax: Float, ay: Float, aw: Float, ah: Float) {
+    private fun drawElement(c: Ctx, runtime: PosterStyleRuntime, e: FlexElement, ct: FlexContent, ax: Float, ay: Float, aw: Float, ah: Float) {
         val r = c.kit.elRect
         flexElementRect(e, ax, ay, aw, ah, r)
         val isLine = e is FlexElement.Shape && e.kind == FlexShapeKind.LINE
@@ -1652,7 +1652,7 @@ object FlexPainter {
         if (e.flipH) canvas.scale(-1f, 1f, r.centerX(), r.centerY())
         when (e) {
             is FlexElement.Image -> {
-                val bmp = FlexFormatFiles.bitmap(fmt.format.id, e.path)
+                val bmp = FlexPosterStyleFiles.bitmap(runtime.posterStyle.id, e.path)
                 if (bmp != null && bmp.width > 0 && bmp.height > 0) {
                     val k = min(r.width() / bmp.width, r.height() / bmp.height)
                     val dw = bmp.width * k
@@ -1666,7 +1666,7 @@ object FlexPainter {
             }
             is FlexElement.Text -> {
                 val color = e.color.resolve(theme, bg)
-                val p = c.inkRaw(e.font ?: fmt.font ?: c.st.font, e.sizePx, e.bold, color, opacity, e.letterSpacing)
+                val p = c.inkRaw(e.font ?: runtime.font ?: c.st.font, e.sizePx, e.bold, color, opacity, e.letterSpacing)
                 val x = when (e.align) {
                     FlexAlign.START -> r.left
                     FlexAlign.CENTER -> r.centerX()
@@ -1755,8 +1755,8 @@ object FlexPainter {
         val rule = Paint(Paint.ANTI_ALIAS_FLAG)
         val rulePath = Path()
 
-        /** Formatted texts made by the poster's format (see [FormatRuntime.styled]), so a text is the same object on every draw. */
-        val fmts = HashMap<Any, CharSequence>()
+        /** Formatted texts made by the poster's style (see [PosterStyleRuntime.styled]), so a text is the same object on every draw. */
+        val styledTexts = HashMap<Any, CharSequence>()
         val backdrop = FlexBackdrop()
         val elRect = RectF()
         val elDst = RectF()
@@ -1773,13 +1773,13 @@ object FlexPainter {
     private class Ctx(val canvas: Canvas, val st: FlexStyle, val assets: FlexAssets) {
         val kit: Kit = kits.get()!!
 
-        /** The poster's format, prepared for drawing; null is Plain (nothing below changes how text is measured or drawn). */
-        val fmt: FormatRuntime? = FlexFormatRuntime.of(st.formatId)
+        /** The poster's style, prepared for drawing; null is Plain (nothing below changes how text is measured or drawn). */
+        val runtime: PosterStyleRuntime? = FlexPosterStyleRuntime.of(st.posterStyleId)
 
         /** The type of the card whose content is being measured or drawn (null: the poster's own, the watermark); set where a card's content starts. */
         var tile: FlexBlockType? = null
 
-        /** Drawing only, and only with a format: what colour rules read to know the background behind a text. */
+        /** Drawing only, and only with a poster style: what colour rules read to know the background behind a text. */
         var backdrop: FlexBackdrop? = null
 
         /** The card's size in card pixels, for turning a point of the canvas in use into a card point (drawing only). */
@@ -1799,22 +1799,22 @@ object FlexPainter {
             f.bind(theme(), bg)
         }
 
-        /** [s] as the poster's format shows text of [role] on the card being drawn: its template, case and colours. Plain: [s]. */
+        /** [s] as the poster's style shows text of [role] on the card being drawn: its template, case and colours. Plain: [s]. */
         fun text(role: FlexTextRole, s: String): CharSequence {
-            val f = fmt ?: return s
-            if (kit.fmts.size > KIT_LAYOUTS) kit.fmts.clear()
-            return f.styled(kit.fmts, role, tile, s, true)
+            val f = runtime ?: return s
+            if (kit.styledTexts.size > KIT_LAYOUTS) kit.styledTexts.clear()
+            return f.styled(kit.styledTexts, role, tile, s, true)
         }
 
-        /** As [text] but without the template: only the format's case and text colour apply (labels that must stay as short as they are). */
+        /** As [text] but without the template: only the poster style's case and text colour apply (labels that must stay as short as they are). */
         fun tone(role: FlexTextRole, s: String): CharSequence {
-            val f = fmt ?: return s
-            if (kit.fmts.size > KIT_LAYOUTS) kit.fmts.clear()
-            return f.styled(kit.fmts, role, tile, s, false)
+            val f = runtime ?: return s
+            if (kit.styledTexts.size > KIT_LAYOUTS) kit.styledTexts.clear()
+            return f.styled(kit.styledTexts, role, tile, s, false)
         }
 
         /** [a] and [b] (either may be null) with [sep] between, keeping any formatted colours. */
-        fun join(sep: String, a: CharSequence?, b: CharSequence?): CharSequence = joinFormatted(kit.fmts, sep, a, b)
+        fun join(sep: String, a: CharSequence?, b: CharSequence?): CharSequence = joinFormatted(kit.styledTexts, sep, a, b)
 
         /** A card point of the canvas as it is now recorded as covered by a panel of [argb]. */
         private fun notePanel(x: Float, y: Float, w: Float, h: Float, argb: Int) {
@@ -1896,7 +1896,7 @@ object FlexPainter {
          */
         fun ink(size: Float, bold: Boolean, color: Int, alpha: Float = 1f, letter: Float = 0f, role: FlexTextRole? = null): TextPaint {
             // The face is in the key, so a font that failed to load once is picked up when it can.
-            val face = FlexFonts.face(fmt?.fontFor(role, tile) ?: st.font, bold)
+            val face = FlexFonts.face(runtime?.fontFor(role, tile) ?: st.font, bold)
             val key = InkKey(size, bold, color, alpha, letter, face, st.textScale)
             kit.inks[key]?.let { return it }
             if (kit.inks.size >= KIT_PAINTS) kit.inks.clear()
@@ -1912,7 +1912,7 @@ object FlexPainter {
         }
 
         /**
-         * A cached paint for a format's text element: [size] is in card pixels as it is (the poster's text size does
+         * A cached paint for a poster style's text element: [size] is in card pixels as it is (the poster's text size does
          * not apply), [color] carries its own alpha, which [alpha] (the element's opacity) multiplies.
          */
         fun inkRaw(font: FlexFont, size: Float, bold: Boolean, color: Int, alpha: Float, letter: Float): TextPaint {
@@ -2561,7 +2561,7 @@ object FlexPainter {
 
     /** Text blocks drawn on a panel (whose panel can stretch to its tile): the others are bare text. */
     private fun panelled(b: FlexBlock): Boolean = when (b.type) {
-        FlexBlockType.EXERCISES, FlexBlockType.ROUTINE -> true
+        FlexBlockType.EXERCISES, FlexBlockType.WORKOUT_PLAN -> true
         FlexBlockType.DAY_NOTE -> b.variant != 1
         else -> false
     }
@@ -2602,7 +2602,7 @@ object FlexPainter {
         FlexBlockClass.TITLE, FlexBlockClass.TEXT -> when (b.type) {
             FlexBlockType.HEADER -> header(c, b, ct, x, y, w)
             FlexBlockType.EXERCISES -> exercises(c, b, ct, x, y, w)
-            FlexBlockType.ROUTINE -> routine(c, b, ct, x, y, w)
+            FlexBlockType.WORKOUT_PLAN -> workoutPlan(c, b, ct, x, y, w)
             FlexBlockType.DAY_NOTE -> dayNote(c, b, ct, x, y, w)
             FlexBlockType.TEXT -> textBlock(c, b, x, y, w)
             else -> 0f
@@ -3019,7 +3019,7 @@ object FlexPainter {
         val stats = ct.stats
         if (stats.isEmpty()) return null
         val st = c.st
-        // "Show workout & date": a small line over the stats that names the workout and its day (two posters of two workouts).
+        // "Show session & date": a small line over the stats that names the session and its day (two posters of two sessions).
         val which = if (b.flag) listOf(ct.title, ct.dateText).filter { it.isNotBlank() }.joinToString("  ·  ") else ""
         val head = if (which.isNotBlank()) headingCell(c, which.uppercase()) else null
         if (b.variant == 1) {
@@ -3138,10 +3138,10 @@ object FlexPainter {
         }
     }
 
-    // ---- Routine (a workout template) ----
+    // ---- Workout plan (a saved workout's exercise list) ----
 
-    private fun routine(c: Ctx, b: FlexBlock, ct: FlexContent, x: Float, y: Float, w: Float): Float {
-        val items = ct.routine.take(b.limit.coerceAtLeast(1))
+    private fun workoutPlan(c: Ctx, b: FlexBlock, ct: FlexContent, x: Float, y: Float, w: Float): Float {
+        val items = ct.workoutPlan.take(b.limit.coerceAtLeast(1))
         if (items.isEmpty()) return 0f
         val st = c.st
         val compact = b.variant == 1

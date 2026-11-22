@@ -3,17 +3,17 @@ package com.ashrdev.aznd.ui.common.share
 import java.util.UUID
 
 /*
- * Flex formats: what a poster says and how its text and decorations look, on top of its colours.
+ * Flex poster styles: what a poster says and how its text and decorations look, on top of its colours.
  *
- *  - FlexFormat.kt        the model (this file): [FlexFormat], the text roles, colour rules, elements, the built-ins
- *  - FlexFormatStore.kt   [FlexFormatStore] (the saved formats), the JSON encoding, the PNG files of a format
- *  - FlexFormatPaint.kt   what the painter needs: the resolved format ([FlexFormatRuntime]), formatted text, the
+ *  - FlexPosterStyle.kt        the model (this file): [FlexPosterStyle], the text roles, colour rules, elements, the built-ins
+ *  - FlexPosterStyleStore.kt   [FlexPosterStyleStore] (the saved poster styles), the JSON encoding, the PNG files of a poster style
+ *  - FlexPosterStylePaint.kt   what the painter needs: the resolved poster style ([FlexPosterStyleRuntime]), formatted text, the
  *                         background estimate that colour rules read ([FlexBackdrop]), element geometry
  *
- * A format changes text (a wrapper such as `<title>{text}</title>` per kind of text), the font, and adds decorations
- * (PNGs, texts, shapes). It never moves or resizes tiles; the one exception is [FlexFormat.insetTop] and
- * [FlexFormat.insetBottom], which reserve a little extra room for chrome such as a window bar. A poster refers to its
- * format by [FlexStyle.formatId]; null is Plain (no format), and an id nobody knows is Plain too.
+ * A poster style changes text (a wrapper such as `<title>{text}</title>` per kind of text), the font, and adds decorations
+ * (PNGs, texts, shapes). It never moves or resizes tiles; the one exception is [FlexPosterStyle.insetTop] and
+ * [FlexPosterStyle.insetBottom], which reserve a little extra room for chrome such as a window bar. A poster refers to its
+ * poster style by [FlexStyle.posterStyleId]; null is Plain (no poster style), and an id nobody knows is Plain too.
  */
 
 /** How the original text is cased inside its wrapper ([FlexRoleStyle.case]). Tags are never recased. */
@@ -95,22 +95,22 @@ fun FlexColorRule.summary(): String = when (this) {
 }
 
 /**
- * Every piece of text the painter draws, by what it is. A format styles each role ([FlexRoleStyle]); [example] is what
+ * Every piece of text the painter draws, by what it is. A poster style styles each role ([FlexRoleStyle]); [example] is what
  * the editor shows for it. [blocks] says which card types draw it (empty: not on a card
  * of its own, the watermark).
  */
 enum class FlexTextRole(val label: String, val example: String) {
-    KICKER("Kicker", "WORKOUT"),
-    TITLE("Title", "Push day"),
-    SUBTITLE("Subtitle", "Chest and triceps"),
-    DATE("Date", "12 Nov 2026"),
-    STAT_LABEL("Stat label", "SETS"),
-    STAT_VALUE("Stat value", "24 sets"),
-    LIST_TITLE("List item", "Bench press"),
-    LIST_DETAIL("List detail", "100 kg × 5"),
-    BODY("Body text", "Felt strong today"),
-    CHART_LABEL("Chart label", "BODYWEIGHT (KG)"),
-    CALENDAR_LABEL("Calendar label", "November 2026"),
+    KICKER("Kicker", "Kicker"),
+    TITLE("Title", "Title"),
+    SUBTITLE("Subtitle", "Subtitle"),
+    DATE("Date", "Date"),
+    STAT_LABEL("Stat label", "Label"),
+    STAT_VALUE("Stat value", "Value"),
+    LIST_TITLE("List item", "List item"),
+    LIST_DETAIL("List detail", "Detail"),
+    BODY("Body text", "Body text"),
+    CHART_LABEL("Chart label", "Label"),
+    CALENDAR_LABEL("Calendar label", "Label"),
     WATERMARK("Watermark", "aznd");
 
     /** The card types that draw this role: where a per-tile override of it makes sense. */
@@ -126,7 +126,7 @@ fun FlexBlockType.textRoles(): List<FlexTextRole> = when (this) {
         FlexTextRole.KICKER, FlexTextRole.LIST_TITLE, FlexTextRole.LIST_DETAIL, FlexTextRole.STAT_VALUE, FlexTextRole.STAT_LABEL
     )
     FlexBlockType.EXERCISES -> listOf(FlexTextRole.LIST_TITLE, FlexTextRole.LIST_DETAIL)
-    FlexBlockType.ROUTINE -> listOf(FlexTextRole.LIST_TITLE, FlexTextRole.LIST_DETAIL)
+    FlexBlockType.WORKOUT_PLAN -> listOf(FlexTextRole.LIST_TITLE, FlexTextRole.LIST_DETAIL)
     FlexBlockType.GRAPH -> listOf(FlexTextRole.CHART_LABEL)
     FlexBlockType.DAY_NOTE -> listOf(FlexTextRole.BODY, FlexTextRole.DATE)
     FlexBlockType.TEXT -> listOf(FlexTextRole.BODY)
@@ -140,7 +140,7 @@ const val FLEX_TEXT_TOKEN = "{text}"
 /**
  * How one role's text is drawn. [template] holds [FLEX_TEXT_TOKEN] where the original text goes; everything else in
  * it is "tag" text, drawn with [tagColor] (null: the text's colour, dimmed). A template without the token shows no
- * original text (the editor warns). [case] recases the original text only. [font] replaces the format's font for this
+ * original text (the editor warns). [case] recases the original text only. [font] replaces the poster style's font for this
  * role; [textColor] colours the original text (null: the card's own colour for it).
  */
 data class FlexRoleStyle(
@@ -169,7 +169,7 @@ enum class FlexUnit(val label: String) { FRACTION("% of box"), PIXELS("Pixels") 
 enum class FlexShapeKind(val label: String) { RECT("Rectangle"), ROUND_RECT("Rounded"), CIRCLE("Circle"), LINE("Line") }
 
 /**
- * A decoration of a format. The box is [x], [y], [w], [h] inside the anchor's box: top left corner and size, in
+ * A decoration of a poster style. The box is [x], [y], [w], [h] inside the anchor's box: top left corner and size, in
  * fractions of that box (default) or, with [xUnit] / [yUnit] [FlexUnit.PIXELS], card pixels ([xUnit] governs x and w,
  * [yUnit] governs y and h; a pixel size keeps its shape on every card size, a fraction follows the box). With
  * [pinBottom] y is the distance from the box's bottom edge up to the element's bottom edge (so footer chrome stays at
@@ -190,7 +190,7 @@ sealed interface FlexElement {
     val yUnit: FlexUnit
     val pinBottom: Boolean
 
-    /** A PNG kept with the format: [path] is the file name inside the format's folder (see [FlexFormatFiles]). Drawn whole, centred in its box. */
+    /** A PNG kept with the poster style: [path] is the file name inside the poster style's folder (see [FlexPosterStyleFiles]). Drawn whole, centred in its box. */
     data class Image(
         override val id: String,
         val path: String,
@@ -282,27 +282,29 @@ fun FlexElement.withBase(
     is FlexElement.Shape -> copy(anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom)
 }
 
-/** A new random element id, unique within any format. */
+/** A new random element id, unique within any poster style. */
 fun newFlexElementId(): String = "e" + UUID.randomUUID().toString().replace("-", "").take(10)
 
-/** The most elements one format may have (the editor refuses more). */
-const val FLEX_FORMAT_MAX_ELEMENTS = 40
+/** The most elements one poster style may have (the editor refuses more). */
+const val FLEX_POSTER_STYLE_MAX_ELEMENTS = 40
 
 /** The most pixels a reserved inset can be. */
-const val FLEX_FORMAT_MAX_INSET = 160
+const val FLEX_POSTER_STYLE_MAX_INSET = 160
 
-/** How many earlier versions of a format are kept for undo. */
-const val FLEX_FORMAT_HISTORY = 3
+/** How many earlier versions of a poster style are kept for undo. */
+const val FLEX_POSTER_STYLE_HISTORY = 3
 
 /**
- * A saved, named format. [id] is a stable string (a built-in's is "builtin_<shippedKey>"); [shippedKey] is the key of
+ * A saved, named poster style. [id] is a stable string (a built-in's is "builtin_<shippedKey>"); [shippedKey] is the key of
  * the built-in this one is, null for the person's own (built-ins cannot be deleted and can be reset). [font] replaces
  * the poster's font for all text (null: keep it); [roles] styles each text role and [tileRoles] overrides a role for
  * one card type only. [elements] are drawn in list order within their layer. [insetTop] and [insetBottom] add to the
- * poster's top and bottom margins (card pixels, 0..[FLEX_FORMAT_MAX_INSET]). [history] holds the earlier versions
- * (newest first, at most [FLEX_FORMAT_HISTORY]; their own histories are empty).
+ * poster's top and bottom margins (card pixels, 0..[FLEX_POSTER_STYLE_MAX_INSET]). [history] holds the earlier versions
+ * (newest first, at most [FLEX_POSTER_STYLE_HISTORY]; their own histories are empty). [theme] is the style's own look: when it
+ * is set, choosing this style on a poster also takes these colours ([withThemeOf]); null keeps the poster's colours. Only the
+ * look fields of [theme] mean anything (background, text colour, accent, panels, card corners and border, line shape).
  */
-data class FlexFormat(
+data class FlexPosterStyle(
     val id: String,
     val name: String,
     val shippedKey: String?,
@@ -313,40 +315,65 @@ data class FlexFormat(
     val insetBottom: Int = 0,
     val updatedAt: Long = 0L,
     val tileRoles: Map<FlexBlockType, Map<FlexTextRole, FlexRoleStyle>> = emptyMap(),
-    val history: List<FlexFormat> = emptyList()
+    val history: List<FlexPosterStyle> = emptyList(),
+    val theme: FlexStyle? = null
 ) {
-    /** True for a built-in format (not deletable, resettable). */
+    /** True for a built-in poster style (not deletable, resettable). */
     val isShipped: Boolean get() = shippedKey != null
 
-    /** The style of [role] on a card of type [tile] (null: the format-wide one): the tile's override, else the role's, else null (Plain text). */
+    /** The style of [role] on a card of type [tile] (null: the poster style-wide one): the tile's override, else the role's, else null (Plain text). */
     fun roleStyle(role: FlexTextRole, tile: FlexBlockType? = null): FlexRoleStyle? =
         (if (tile != null) tileRoles[tile]?.get(role) else null) ?: roles[role]
 
-    /** True when [other] is this format apart from its [updatedAt] and [history]. */
-    fun sameDesign(other: FlexFormat): Boolean =
+    /** True when [other] is this poster style apart from its [updatedAt] and [history]. */
+    fun sameDesign(other: FlexPosterStyle): Boolean =
         copy(updatedAt = 0L, history = emptyList()) == other.copy(updatedAt = 0L, history = emptyList())
 }
 
-/** The built-in formats and the blank one. */
-object FlexFormats {
+/** The built-in poster styles and the blank one. */
+object FlexPosterStyles {
     private val tagBlue = FlexColorRule.PickTwo(0xFF8DB4FF.toInt(), 0xFF1D4ED8.toInt())
     private val promptGreen = FlexColorRule.Range(hue = 135f, sat = 0.62f, lightMin = 0.30f, lightMax = 0.62f)
 
-    /** The id of the built-in format with this key. */
+    /**
+     * The Terminal theme: a near-black solid screen, light grey text (13:1 on it), a green accent (10:1), no panels. The panel
+     * colour is white so the window bar (a 16% panel-colour shape) reads as a lighter strip.
+     */
+    private val terminalTheme = FlexStyle(
+        bgMode = FlexBgMode.SOLID, bgA = 0xFF0C100C.toInt(), bgB = 0xFF0C100C.toInt(), bgGradient = null, bgPatterns = emptyList(),
+        textColor = 0xFFD4D9D4.toInt(), accent = 0xFF4ADE80.toInt(),
+        panel = FlexPanel.NONE, panelColor = 0xFFFFFFFF.toInt(), panelAlpha = 0.08f, panelRadius = 14,
+        panelBorderWidth = 0, panelBorderColor = 0xFF4ADE80.toInt(),
+        cardRadius = 0, borderWidth = 0, borderColor = 0xFF4ADE80.toInt()
+    )
+
+    /**
+     * The HTML theme: a code-editor dark grey screen (#1E1E1E), lighter filled panels (#2D2D30) with a thin grey border, light
+     * grey text (9:1 on the panels) and a blue accent (5.8:1 on the panels); the card border colour is the editor's orange (unused until a border width is set).
+     */
+    private val htmlTheme = FlexStyle(
+        bgMode = FlexBgMode.SOLID, bgA = 0xFF1E1E1E.toInt(), bgB = 0xFF1E1E1E.toInt(), bgGradient = null, bgPatterns = emptyList(),
+        textColor = 0xFFD4D4D4.toInt(), accent = 0xFF61AFEF.toInt(),
+        panel = FlexPanel.FILLED, panelColor = 0xFF2D2D30.toInt(), panelAlpha = 1f, panelRadius = 14,
+        panelBorderWidth = 2, panelBorderColor = 0xFF3E3E42.toInt(),
+        cardRadius = 0, borderWidth = 0, borderColor = 0xFFCE9178.toInt()
+    )
+
+    /** The id of the built-in poster style with this key. */
     fun shippedId(key: String): String = "builtin_$key"
 
-    /** A new, empty format (Plain look: no wrappers, no elements) with a fresh id; it is not stored until [FlexFormatStore.save]. */
-    fun blank(): FlexFormat = FlexFormat(
-        id = newId(), name = "New format", shippedKey = null, font = null,
+    /** A new, empty poster style (Plain look: no wrappers, no elements) with a fresh id; it is not stored until [FlexPosterStyleStore.save]. */
+    fun blank(): FlexPosterStyle = FlexPosterStyle(
+        id = newId(), name = "New style", shippedKey = null, font = null,
         roles = emptyMap(), elements = emptyList(), updatedAt = System.currentTimeMillis()
     )
 
-    /** A fresh format id. */
-    fun newId(): String = "fmt_" + UUID.randomUUID().toString().replace("-", "").take(12)
+    /** A fresh poster style id. */
+    fun newId(): String = "style_" + UUID.randomUUID().toString().replace("-", "").take(12)
 
-    private fun html(): FlexFormat {
+    private fun html(): FlexPosterStyle {
         fun tag(template: String, case: FlexCase = FlexCase.AS_IS) = FlexRoleStyle(template, case, tagColor = tagBlue)
-        return FlexFormat(
+        return FlexPosterStyle(
             id = shippedId("html"), name = "HTML", shippedKey = "html", font = FlexFont.SPACE_MONO,
             roles = mapOf(
                 FlexTextRole.KICKER to tag("<!-- {text} -->", FlexCase.LOWER),
@@ -370,11 +397,12 @@ object FlexFormats {
                     opacity = 0.8f, layer = FlexLayer.ABOVE_TILES
                 )
             ),
-            insetTop = 20
+            insetTop = 20,
+            theme = htmlTheme
         )
     }
 
-    private fun terminal(): FlexFormat {
+    private fun terminal(): FlexPosterStyle {
         fun prompt(template: String, case: FlexCase = FlexCase.AS_IS) = FlexRoleStyle(template, case, tagColor = promptGreen)
         val red = 0xFFFF5F57.toInt()
         val yellow = 0xFFFEBC2E.toInt()
@@ -383,7 +411,7 @@ object FlexFormats {
             id = id, kind = FlexShapeKind.CIRCLE, fill = FlexColorRule.Fixed(color), stroke = null,
             x = x, y = 39f, w = 18f, h = 18f, xUnit = FlexUnit.PIXELS, yUnit = FlexUnit.PIXELS, layer = FlexLayer.ABOVE_TILES
         )
-        return FlexFormat(
+        return FlexPosterStyle(
             id = shippedId("terminal"), name = "Terminal", shippedKey = "terminal", font = FlexFont.SPACE_MONO,
             roles = mapOf(
                 FlexTextRole.KICKER to prompt("# {text}", FlexCase.LOWER),
@@ -415,35 +443,36 @@ object FlexFormats {
                     layer = FlexLayer.ABOVE_TILES
                 )
             ),
-            insetTop = 36
+            insetTop = 36,
+            theme = terminalTheme
         )
     }
 
-    /** The built-in formats, in the order they are listed. */
-    val shipped: List<FlexFormat> by lazy { listOf(terminal(), html()) }
+    /** The built-in poster styles, in the order they are listed. */
+    val shipped: List<FlexPosterStyle> by lazy { listOf(terminal(), html()) }
 
     /** The built-in with this [shippedKey] as it ships. */
-    fun shippedByKey(key: String): FlexFormat? = shipped.firstOrNull { it.shippedKey == key }
+    fun shippedByKey(key: String): FlexPosterStyle? = shipped.firstOrNull { it.shippedKey == key }
 
     /** The built-in with this [id] as it ships. */
-    fun shippedById(id: String): FlexFormat? = shipped.firstOrNull { it.id == id }
+    fun shippedById(id: String): FlexPosterStyle? = shipped.firstOrNull { it.id == id }
 
     /**
-     * [spec] set to draw with [format] even though it is not stored (the format editor's live preview): the spec
-     * returned refers to a short-lived copy of the format, so [FlexPainter.plan], [FlexPainter.draw] and
-     * [FlexPainter.elementBoxes] on it show the unsaved format. A different format (or the same one edited) gives a
-     * different spec, so a plan or bitmap cached by spec never goes stale. Null [format] gives [spec] unchanged.
+     * [spec] set to draw with [posterStyle] even though it is not stored (the style editor's live preview): the spec
+     * returned refers to a short-lived copy of the poster style, so [FlexPainter.plan], [FlexPainter.draw] and
+     * [FlexPainter.elementBoxes] on it show the unsaved poster style. A different poster style (or the same one edited) gives a
+     * different spec, so a plan or bitmap cached by spec never goes stale. Null [posterStyle] gives [spec] unchanged.
      */
-    fun preview(spec: FlexSpec, format: FlexFormat?): FlexSpec =
-        if (format == null) spec else spec.copy(style = spec.style.copy(formatId = FlexFormatRuntime.draft(format)))
+    fun preview(spec: FlexSpec, posterStyle: FlexPosterStyle?): FlexSpec =
+        if (posterStyle == null) spec else spec.copy(style = spec.style.copy(posterStyleId = FlexPosterStyleRuntime.draft(posterStyle)))
 
     /** The same as [preview] for a style alone. */
-    fun preview(style: FlexStyle, format: FlexFormat?): FlexStyle =
-        if (format == null) style else style.copy(formatId = FlexFormatRuntime.draft(format))
+    fun preview(style: FlexStyle, posterStyle: FlexPosterStyle?): FlexStyle =
+        if (posterStyle == null) style else style.copy(posterStyleId = FlexPosterStyleRuntime.draft(posterStyle))
 
     /**
-     * A number that changes whenever the stored format [formatId] (or a draft) changes, 0 for Plain or an unknown id:
+     * A number that changes whenever the stored poster style [posterStyleId] (or a draft) changes, 0 for Plain or an unknown id:
      * put it in the key of anything cached by spec (thumbnails), because the spec only holds the id.
      */
-    fun stamp(formatId: String?): Long = FlexFormatRuntime.of(formatId)?.stamp ?: 0L
+    fun stamp(posterStyleId: String?): Long = FlexPosterStyleRuntime.of(posterStyleId)?.stamp ?: 0L
 }

@@ -26,7 +26,7 @@ object LocalDataLayers {
     val WorkoutRoutines = LocalDataLayer(
         key = "workout_routines",
         app = DataApp.WORKOUTS,
-        label = "routines",
+        label = "workouts",
         moduleIds = setOf("workout_routines", "custom_exercises")
     )
     val WorkoutHistory = LocalDataLayer(

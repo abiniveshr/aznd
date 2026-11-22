@@ -24,14 +24,14 @@ import kotlin.math.min
  * Flex: the card / poster maker used by every "share" button in the app.
  *
  *  - FlexModel.kt      what a card is made of: [FlexStyle] (look), [FlexBlock]s (content), [FlexContent] (data)
- *  - FlexPresets.kt    one preset per share source (home, workout, routine, ...): default blocks + look,
+ *  - FlexPresets.kt    one preset per share source (home, session, workout, ...): default blocks + look,
  *                      and the loaders that turn app data into [FlexContent]
  *  - FlexTileRules.kt  Flex's ruleset for the common tiling engine (ui/common/tiling: the tile layout, a tree of
  *                      splits like a tiling window manager, its editing, solving and auto align)
  *  - FlexPainter.kt    draws a card with android.graphics, so the same code makes the preview and the PNG
  *  - FlexExport.kt     PNG file, share sheet, save to gallery
  *  - FlexStore.kt      remembers each preset's customisation
- *  - FlexFormat.kt     formats: text wrappers, fonts and decorations on top of a card's colours (FlexFormatStore.kt, FlexFormatPaint.kt)
+ *  - FlexPosterStyle.kt     poster styles: text wrappers, fonts and decorations on top of a card's colours (FlexPosterStyleStore.kt, FlexPosterStylePaint.kt)
  *  - FlexScreen.kt     the editor
  */
 
@@ -113,7 +113,7 @@ fun FlexStyle.photoLimit(): FlexPhotoLimit {
     val w = (aspect.width - 2 * pad).coerceAtLeast(100f)
     // Free size has no height of its own: judge it as a 4:5 post.
     val cardH = if (aspect.height > 0) aspect.height else FlexAspect.PORTRAIT.height
-    val h = (cardH - 2 * padV - footer - flexFormatInsets(formatId)).coerceAtLeast(100f)
+    val h = (cardH - 2 * padV - footer - flexPosterStyleInsets(posterStyleId)).coerceAtLeast(100f)
     val top = w / (h / 2f)
     val side = (w / 2f) / h
     val useTop = abs(ln(top)) <= abs(ln(side)) + 0.0001f
@@ -131,7 +131,7 @@ fun FlexStyle.photoFillLimit(): FlexPhotoLimit {
     val footer = if (watermark && watermarkText.isNotBlank()) FLEX_FOOTER else 0f
     val w = (aspect.width - 2 * padding.toFloat()).coerceAtLeast(100f)
     val cardH = if (aspect.height > 0) aspect.height else FlexAspect.PORTRAIT.height
-    val h = (cardH - 2 * paddingV.toFloat() - footer - flexFormatInsets(formatId)).coerceAtLeast(100f)
+    val h = (cardH - 2 * paddingV.toFloat() - footer - flexPosterStyleInsets(posterStyleId)).coerceAtLeast(100f)
     return FlexPhotoLimit(w, h, 0.5f..3.6f)
 }
 
@@ -296,8 +296,8 @@ data class FlexStyle(
      */
     val moduleScaleSet: Boolean = false,
     val layoutMode: FlexLayoutMode = FlexLayoutMode.SPLIT,
-    /** The format (see FlexFormat.kt) that styles the text and adds decorations; null is Plain (none). An id nobody knows is Plain too. */
-    val formatId: String? = null
+    /** The poster style (see FlexPosterStyle.kt) that styles the text and adds decorations; null is Plain (none). An id nobody knows is Plain too. */
+    val posterStyleId: String? = null
 ) {
     /**
      * The air a title keeps above it when it is the first tile at the top edge: about half the card padding,
@@ -323,6 +323,45 @@ data class FlexStyle(
 
 fun flexStyleOf(palette: FlexPalette, aspect: FlexAspect = FlexAspect.PORTRAIT): FlexStyle =
     FlexStyle(aspect = aspect).withPalette(palette)
+
+/**
+ * This style with the look of [theme] (a style's own theme, see [FlexPosterStyle.theme]): background (mode, colours, gradient,
+ * patterns), text colour, accent, panels (kind, colour, opacity, fill, radius, border) and the card's corners, border and
+ * line shape. Everything else (layout, size, font, text size, margins, watermark, photo, poster style) stays as it is.
+ */
+fun FlexStyle.withThemeOf(theme: FlexStyle): FlexStyle = copy(
+    bgMode = theme.bgMode,
+    bgA = theme.bgA,
+    bgB = theme.bgB,
+    gradientAngle = theme.gradientAngle,
+    bgGradient = theme.bgGradient,
+    bgPatterns = theme.bgPatterns,
+    textColor = theme.textColor,
+    accent = theme.accent,
+    panel = theme.panel,
+    panelColor = theme.panelColor,
+    panelAlpha = theme.panelAlpha,
+    panelFill = theme.panelFill,
+    panelRadius = theme.panelRadius,
+    panelBorderWidth = theme.panelBorderWidth,
+    panelBorderColor = theme.panelBorderColor,
+    panelBorderKind = theme.panelBorderKind,
+    cardRadius = theme.cardRadius,
+    borderWidth = theme.borderWidth,
+    borderColor = theme.borderColor,
+    borderKind = theme.borderKind,
+    lineTaper = theme.lineTaper
+)
+
+/**
+ * This style set to use [posterStyle] (null: Plain), taking the poster style's own theme when it has one ([withThemeOf]); a poster style
+ * without a theme, and Plain, keep the poster's colours. One call is one undo step when used inside a style edit.
+ */
+fun FlexStyle.withPosterStyle(posterStyle: FlexPosterStyle?): FlexStyle {
+    val picked = copy(posterStyleId = posterStyle?.id)
+    val theme = posterStyle?.theme
+    return if (theme != null) picked.withThemeOf(theme) else picked
+}
 
 /**
  * How a block takes its tile: the rules it is measured, scaled, fitted and priced by ([kind], under [FlexTileRules]).
@@ -363,7 +402,7 @@ enum class FlexBlockType(
     WORKOUT_STATS("Workout stats", listOf("Hero", "Rows", "Tiles"), "Show details", true, FlexBlockClass.STATISTIC),
     // Lists of names: they wrap like text (on whole words).
     EXERCISES("Exercises", listOf("Detailed", "Compact", "Best set only"), "Show RPE", true, FlexBlockClass.TEXT),
-    ROUTINE("Routine", listOf("Detailed", "Compact"), "Show targets", true, FlexBlockClass.TEXT),
+    WORKOUT_PLAN("Workout plan", listOf("Detailed", "Compact"), "Show targets", true, FlexBlockClass.TEXT),
     GRAPH("Graph", listOf("Standard"), "Show axis labels", false, FlexBlockClass.DRAWABLE),
     DAY_NOTE("Day note", listOf("Quote", "Plain"), "Show date", false, FlexBlockClass.TEXT),
     PHOTO("Photo", listOf("Rounded", "Circle", "Full width"), null, false, FlexBlockClass.DRAWABLE),
@@ -374,15 +413,14 @@ enum class FlexBlockType(
 
 /** The groups the Add screen lists card types under, in this order; a group with no types is hidden. */
 enum class FlexCategory(val label: String) {
-    GENERAL("General"), NUTRITION("Nutrition"), WORKOUT("Workout"), ROUTINE("Routine"),
+    GENERAL("General"), NUTRITION("Nutrition"), WORKOUT("Workout"),
     BODY("Body"), DRAWABLES("Drawables"), STREAKS("Streaks")
 }
 
 val FlexBlockType.category: FlexCategory
     get() = when (this) {
         FlexBlockType.HEADER, FlexBlockType.TEXT, FlexBlockType.DAY_NOTE -> FlexCategory.GENERAL
-        FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES -> FlexCategory.WORKOUT
-        FlexBlockType.ROUTINE -> FlexCategory.ROUTINE
+        FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.WORKOUT_PLAN -> FlexCategory.WORKOUT
         FlexBlockType.GRAPH, FlexBlockType.CALENDAR, FlexBlockType.PHOTO, FlexBlockType.MODEL -> FlexCategory.DRAWABLES
         FlexBlockType.STREAKS -> FlexCategory.STREAKS
     }
@@ -408,7 +446,7 @@ val FlexWorkoutStat.flagLabel: String?
     get() = when (this) {
         FlexWorkoutStat.TOP_SET -> "Show RPE and date"
         FlexWorkoutStat.ONE_RM -> "Show \"calculated from\""
-        FlexWorkoutStat.SESSION -> "Show workout & date"
+        FlexWorkoutStat.SESSION -> "Show session & date"
     }
 
 /** True when the stat lists items to pick between (the lifts), so "max items" and item picking make sense. */
@@ -556,7 +594,7 @@ data class FlexSetLine(
 
 data class FlexExerciseItem(val name: String, val sets: List<FlexSetLine>, val bestIndex: Int = 0)
 
-data class FlexRoutineItem(val name: String, val sets: Int, val target: String?, val tag: String? = null)
+data class FlexWorkoutPlanItem(val name: String, val sets: Int, val target: String?, val tag: String? = null)
 
 data class FlexStat(val label: String, val value: String)
 
@@ -581,7 +619,7 @@ data class FlexGraphSeries(
 data class FlexPhoto(val uri: String, val label: String)
 
 data class FlexContent(
-    /** Small accent line above the title, e.g. "WORKOUT". */
+    /** Small accent line above the title, e.g. "SESSION". */
     val kicker: String = "",
     val title: String = "",
     val subtitle: String = "",
@@ -590,7 +628,7 @@ data class FlexContent(
     /** Best set per exercise, strongest first. Feeds the Top set and 1 rep max blocks. */
     val lifts: List<FlexLiftItem> = emptyList(),
     val exercises: List<FlexExerciseItem> = emptyList(),
-    val routine: List<FlexRoutineItem> = emptyList(),
+    val workoutPlan: List<FlexWorkoutPlanItem> = emptyList(),
     val stats: List<FlexStat> = emptyList(),
     /** Everything a Graph card can plot (see [FlexGraphSeries]); a card picks up to two by id. */
     val graphs: List<FlexGraphSeries> = emptyList(),
@@ -628,7 +666,7 @@ data class FlexContent(
         FlexBlockType.STREAKS -> streaks.isNotEmpty()
         FlexBlockType.WORKOUT_STATS -> lifts.isNotEmpty() || stats.isNotEmpty()
         FlexBlockType.EXERCISES -> exercises.isNotEmpty()
-        FlexBlockType.ROUTINE -> routine.isNotEmpty()
+        FlexBlockType.WORKOUT_PLAN -> workoutPlan.isNotEmpty()
         FlexBlockType.GRAPH -> graphs.isNotEmpty()
         FlexBlockType.DAY_NOTE -> dayNote.isNotBlank()
         FlexBlockType.CALENDAR -> calendars.isNotEmpty()

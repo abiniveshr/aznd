@@ -12,7 +12,7 @@ class ImportOutcome(
 )
 
 /**
- * One kind of user data (workout history, routines, saved streak days, ...). Manage data lists
+ * One kind of user data (workout history, saved workouts, saved streak days, ...). Manage data lists
  * every registered module; the Delete, Export and Import pages and the local layers only ever talk
  * to this interface, never to a table.
  *

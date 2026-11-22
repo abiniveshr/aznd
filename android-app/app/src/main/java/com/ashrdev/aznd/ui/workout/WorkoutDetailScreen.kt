@@ -99,7 +99,7 @@ fun WorkoutDetailScreen(
     onOpenSession: (Long) -> Unit,
     // Opens the exercise viewer for a catalog exercise id.
     onViewExercise: (Long) -> Unit,
-    // Opens Flex on the routine preset for this workout.
+    // Opens Flex on the workout preset for this workout.
     onShare: (Long) -> Unit,
     // Saves the workout's record (its name) and returns its id; the template is saved after it.
     onSaveRecord: suspend (name: String) -> Long,

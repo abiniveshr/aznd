@@ -11,56 +11,67 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Keeps the [FlexFormat]s: the built-in ones (added by [ensureShipped]) and the person's own. Plain SharedPreferences
+ * Keeps the [FlexPosterStyle]s: the built-in ones (added by [ensureShipped]) and the person's own. Plain SharedPreferences
  * with one JSON array string, like [FlexPresetStore]. Every change tells the painter to forget what it loaded
- * for that format, so a poster shows a saved format the next time it is planned or drawn.
+ * for that poster style, so a poster shows a saved poster style the next time it is planned or drawn.
  */
-class FlexFormatStore(context: Context) {
+class FlexPosterStyleStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    /** Every format: the built-in ones first (in the order they ship), then the person's, most recently updated first. */
-    fun all(): List<FlexFormat> = synchronized(LOCK) {
-        val order = FlexFormats.shipped.map { it.shippedKey }
+    /** Every poster style: the built-in ones first (in the order they ship), then the person's, most recently updated first. */
+    fun all(): List<FlexPosterStyle> = synchronized(LOCK) {
+        val order = FlexPosterStyles.shipped.map { it.shippedKey }
         val (builtIn, own) = read().partition { it.shippedKey != null }
         builtIn.sortedBy { order.indexOf(it.shippedKey) } + own.sortedByDescending { it.updatedAt }
     }
 
-    fun get(id: String): FlexFormat? = synchronized(LOCK) { read().firstOrNull { it.id == id } }
+    fun get(id: String): FlexPosterStyle? = synchronized(LOCK) { read().firstOrNull { it.id == id } }
 
-    /** Adds the built-in formats that are not stored yet (nothing happens once they all are). */
+    /** Adds the built-in poster styles that are not stored yet (nothing happens once they all are). */
     fun ensureShipped() {
         synchronized(LOCK) {
             val list = read().toMutableList()
             val have = list.mapNotNull { it.shippedKey }.toSet()
-            val missing = FlexFormats.shipped.filter { it.shippedKey !in have }
-            if (missing.isEmpty()) return
+            val missing = FlexPosterStyles.shipped.filter { it.shippedKey !in have }
             val now = System.currentTimeMillis()
+            // A built-in stored before styles had themes, and never changed since, takes its shipped theme.
+            var upgraded = false
+            for (i in list.indices) {
+                val stored = list[i]
+                val original = stored.shippedKey?.let { FlexPosterStyles.shippedByKey(it) } ?: continue
+                if (stored.theme == null && original.theme != null && original.copy(theme = null).sameDesign(stored)) {
+                    list[i] = stored.copy(theme = original.theme, updatedAt = now)
+                    FlexPosterStyleRuntime.invalidate(stored.id)
+                    upgraded = true
+                }
+            }
+            if (missing.isEmpty() && !upgraded) return
             missing.forEach { list += it.copy(updatedAt = now) }
             write(list)
         }
     }
 
     /**
-     * Stores [format] (replacing the one with its id; a blank id gets a new one) and returns what was stored:
-     * [FlexFormat.updatedAt] is set to now. When the design changes, the one it replaces goes on the history (newest
-     * first, at most [FLEX_FORMAT_HISTORY]); the history and [FlexFormat.shippedKey] of the stored format are kept,
-     * whatever [format] carries. Pictures no version of the format uses any more are deleted.
+     * Stores [posterStyle] (replacing the one with its id; a blank id gets a new one) and returns what was stored:
+     * [FlexPosterStyle.updatedAt] is set to now. When the design changes, the one it replaces goes on the history (newest
+     * first, at most [FLEX_POSTER_STYLE_HISTORY]); the history and [FlexPosterStyle.shippedKey] of the stored poster style are kept,
+     * whatever [posterStyle] carries. Pictures no version of the poster style uses any more are deleted.
      */
-    fun save(format: FlexFormat): FlexFormat = synchronized(LOCK) {
+    fun save(posterStyle: FlexPosterStyle): FlexPosterStyle = synchronized(LOCK) {
         val list = read().toMutableList()
-        val id = format.id.ifBlank { FlexFormats.newId() }
+        val id = posterStyle.id.ifBlank { FlexPosterStyles.newId() }
         val at = list.indexOfFirst { it.id == id }
         val old = list.getOrNull(at)
-        val clean = format.copy(
+        val clean = posterStyle.copy(
             id = id,
-            insetTop = format.insetTop.coerceIn(0, FLEX_FORMAT_MAX_INSET),
-            insetBottom = format.insetBottom.coerceIn(0, FLEX_FORMAT_MAX_INSET),
-            elements = format.elements.take(FLEX_FORMAT_MAX_ELEMENTS)
+            insetTop = posterStyle.insetTop.coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET),
+            insetBottom = posterStyle.insetBottom.coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET),
+            elements = posterStyle.elements.take(FLEX_POSTER_STYLE_MAX_ELEMENTS)
         )
         val history = when {
-            old == null -> clean.history.take(FLEX_FORMAT_HISTORY).map { it.copy(history = emptyList()) }
-            !old.sameDesign(clean) -> (listOf(old.copy(history = emptyList())) + old.history).take(FLEX_FORMAT_HISTORY)
+            old == null -> clean.history.take(FLEX_POSTER_STYLE_HISTORY).map { it.copy(history = emptyList()) }
+            !old.sameDesign(clean) -> (listOf(old.copy(history = emptyList())) + old.history).take(FLEX_POSTER_STYLE_HISTORY)
             else -> old.history
         }
         val stored = clean.copy(
@@ -69,32 +80,32 @@ class FlexFormatStore(context: Context) {
         )
         if (at >= 0) list[at] = stored else list += stored
         write(list)
-        FlexFormatFiles.prune(appContext, stored)
-        FlexFormatRuntime.invalidate(id)
+        FlexPosterStyleFiles.prune(appContext, stored)
+        FlexPosterStyleRuntime.invalidate(id)
         stored
     }
 
     /** A copy of [id] named "<name> copy" with a new id, its pictures copied (never built-in); null when [id] is not stored. */
-    fun duplicate(id: String): FlexFormat? {
+    fun duplicate(id: String): FlexPosterStyle? {
         val source = get(id) ?: return null
-        val copyId = FlexFormats.newId()
-        FlexFormatFiles.copyAll(appContext, id, copyId)
+        val copyId = FlexPosterStyles.newId()
+        FlexPosterStyleFiles.copyAll(appContext, id, copyId)
         return save(source.copy(id = copyId, name = "${source.name} copy", shippedKey = null, history = emptyList()))
     }
 
-    /** Deletes the person's format [id] and its pictures; a built-in (or unknown id) is left alone. True when deleted. */
+    /** Deletes the person's poster style [id] and its pictures; a built-in (or unknown id) is left alone. True when deleted. */
     fun delete(id: String): Boolean = synchronized(LOCK) {
         val list = read()
         val target = list.firstOrNull { it.id == id }
         if (target == null || target.shippedKey != null) return@synchronized false
         write(list.filter { it.id != id })
-        FlexFormatFiles.deleteAll(appContext, id)
-        FlexFormatRuntime.invalidate(id)
+        FlexPosterStyleFiles.deleteAll(appContext, id)
+        FlexPosterStyleRuntime.invalidate(id)
         true
     }
 
-    /** Puts the format back to the design before its last save (taken off its history). Null when there is none. */
-    fun undo(id: String): FlexFormat? = synchronized(LOCK) {
+    /** Puts the poster style back to the design before its last save (taken off its history). Null when there is none. */
+    fun undo(id: String): FlexPosterStyle? = synchronized(LOCK) {
         val list = read().toMutableList()
         val at = list.indexOfFirst { it.id == id }
         val old = list.getOrNull(at) ?: return@synchronized null
@@ -104,95 +115,95 @@ class FlexFormatStore(context: Context) {
         )
         list[at] = stored
         write(list)
-        FlexFormatFiles.prune(appContext, stored)
-        FlexFormatRuntime.invalidate(id)
+        FlexPosterStyleFiles.prune(appContext, stored)
+        FlexPosterStyleRuntime.invalidate(id)
         stored
     }
 
-    /** Puts a built-in format back to the design it ships with (its history is cleared). Null when [id] is not a built-in one. */
-    fun reset(id: String): FlexFormat? = synchronized(LOCK) {
+    /** Puts a built-in poster style back to the design it ships with (its history is cleared). Null when [id] is not a built-in one. */
+    fun reset(id: String): FlexPosterStyle? = synchronized(LOCK) {
         val list = read().toMutableList()
         val at = list.indexOfFirst { it.id == id }
         val old = list.getOrNull(at) ?: return@synchronized null
-        val original = old.shippedKey?.let { FlexFormats.shippedByKey(it) } ?: return@synchronized null
+        val original = old.shippedKey?.let { FlexPosterStyles.shippedByKey(it) } ?: return@synchronized null
         val stored = original.copy(id = old.id, updatedAt = System.currentTimeMillis(), history = emptyList())
         list[at] = stored
         write(list)
-        FlexFormatFiles.prune(appContext, stored)
-        FlexFormatRuntime.invalidate(id)
+        FlexPosterStyleFiles.prune(appContext, stored)
+        FlexPosterStyleRuntime.invalidate(id)
         stored
     }
 
-    /** "Format N": the first number not used by a name already saved. */
+    /** "Style N": the first number not used by a name already saved. */
     fun nextDefaultName(): String {
         val names = all().map { it.name }.toSet()
         var n = names.size + 1
-        while ("Format $n" in names) n++
-        return "Format $n"
+        while ("Style $n" in names) n++
+        return "Style $n"
     }
 
     /**
-     * Cleans up after an editor that is closed without saving: for a format that is stored its pictures that no saved
+     * Cleans up after an editor that is closed without saving: for a poster style that is stored its pictures that no saved
      * version uses are deleted, for one that was never stored its whole folder is.
      */
     fun discardUnsaved(id: String) {
         val stored = get(id)
-        if (stored == null) FlexFormatFiles.deleteAll(appContext, id) else FlexFormatFiles.prune(appContext, stored)
+        if (stored == null) FlexPosterStyleFiles.deleteAll(appContext, id) else FlexPosterStyleFiles.prune(appContext, stored)
     }
 
-    private fun read(): List<FlexFormat> {
-        val text = prefs.getString(KEY_FORMATS, null) ?: return emptyList()
+    private fun read(): List<FlexPosterStyle> {
+        val text = prefs.getString(KEY_STYLES, null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(text)
             buildList {
                 for (i in 0 until arr.length()) {
                     // One broken entry is skipped, not the whole list.
-                    runCatching { formatFromJson(arr.getJSONObject(i), withHistory = true) }.getOrNull()?.let { add(it) }
+                    runCatching { posterStyleFromJson(arr.getJSONObject(i), withHistory = true) }.getOrNull()?.let { add(it) }
                 }
             }
         }.getOrDefault(emptyList())
     }
 
-    private fun write(list: List<FlexFormat>) {
+    private fun write(list: List<FlexPosterStyle>) {
         val arr = JSONArray()
-        list.forEach { arr.put(formatToJson(it, withHistory = true)) }
-        prefs.edit().putString(KEY_FORMATS, arr.toString()).apply()
+        list.forEach { arr.put(posterStyleToJson(it, withHistory = true)) }
+        prefs.edit().putString(KEY_STYLES, arr.toString()).apply()
     }
 
     private companion object {
-        const val FILE = "flex_formats"
-        const val KEY_FORMATS = "formats"
+        const val FILE = "flex_styles"
+        const val KEY_STYLES = "styles"
         val LOCK = Any()
     }
 }
 
 /**
- * The pictures (PNGs) of formats, kept in app storage under `filesDir/flex_formats/<formatId>/`. A
+ * The pictures (PNGs) of poster styles, kept in app storage under `filesDir/flex_styles/<posterStyleId>/`. A
  * [FlexElement.Image] holds just the file name. All of these read or write files: call them off the main thread.
  */
-object FlexFormatFiles {
+object FlexPosterStyleFiles {
     /** The longer side a stored picture is brought down to, in pixels. */
     const val MAX_SIDE = 1080
 
-    private fun root(context: Context) = File(context.applicationContext.filesDir, "flex_formats")
+    private fun root(context: Context) = File(context.applicationContext.filesDir, "flex_styles")
 
-    /** The folder of format [formatId] (it may not exist yet). */
-    fun dir(context: Context, formatId: String): File = File(root(context), safe(formatId))
+    /** The folder of poster style [posterStyleId] (it may not exist yet). */
+    fun dir(context: Context, posterStyleId: String): File = File(root(context), safe(posterStyleId))
 
-    /** The file [name] of format [formatId], null when [name] is not a plain file name. */
-    fun file(context: Context, formatId: String, name: String): File? {
+    /** The file [name] of poster style [posterStyleId], null when [name] is not a plain file name. */
+    fun file(context: Context, posterStyleId: String, name: String): File? {
         if (name.isBlank() || name.contains('/') || name.contains('\\') || name.startsWith(".")) return null
-        return File(dir(context, formatId), name)
+        return File(dir(context, posterStyleId), name)
     }
 
     private fun safe(id: String): String = id.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "_" }
 
     /**
      * Reads the picture at [uri], keeps its transparency, brings its longer side down to [MAX_SIDE] and writes it
-     * as a PNG into the folder of format [formatId] (which may be a format that is not stored yet). Returns the file
+     * as a PNG into the folder of poster style [posterStyleId] (which may be a poster style that is not stored yet). Returns the file
      * name to put in [FlexElement.Image.path], or null when the picture cannot be read.
      */
-    fun importPng(context: Context, formatId: String, uri: Uri): String? = runCatching {
+    fun importPng(context: Context, posterStyleId: String, uri: Uri): String? = runCatching {
         val resolver = context.applicationContext.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -209,7 +220,7 @@ object FlexFormatFiles {
             val k = MAX_SIDE.toFloat() / longer
             Bitmap.createScaledBitmap(decoded, (decoded.width * k).toInt().coerceAtLeast(1), (decoded.height * k).toInt().coerceAtLeast(1), true)
         } else decoded
-        val folder = dir(context, formatId)
+        val folder = dir(context, posterStyleId)
         if (!folder.exists() && !folder.mkdirs()) return@runCatching null
         val name = "img_${System.currentTimeMillis().toString(36)}_${(Math.random() * 1296).toInt().toString(36)}.png"
         FileOutputStream(File(folder, name)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -222,13 +233,13 @@ object FlexFormatFiles {
     private val bitmaps = object : LruCache<String, Cached>(24) {}
 
     /**
-     * The picture [name] of format [formatId], decoded once and kept (null when it is missing or unreadable). Cheap
+     * The picture [name] of poster style [posterStyleId], decoded once and kept (null when it is missing or unreadable). Cheap
      * after the first call; the first call decodes the file, so draw once off the main thread first if that matters.
      */
-    fun bitmap(formatId: String, name: String): Bitmap? {
+    fun bitmap(posterStyleId: String, name: String): Bitmap? {
         val context = FlexFonts.appContext ?: return null
-        val f = file(context, formatId, name) ?: return null
-        val key = "$formatId/$name"
+        val f = file(context, posterStyleId, name) ?: return null
+        val key = "$posterStyleId/$name"
         val stamp = f.lastModified() * 31L + f.length()
         synchronized(bitmaps) {
             val hit = bitmaps.get(key)
@@ -239,7 +250,7 @@ object FlexFormatFiles {
         return bmp
     }
 
-    /** Copies every picture of format [fromId] into the folder of [toId]. */
+    /** Copies every picture of poster style [fromId] into the folder of [toId]. */
     fun copyAll(context: Context, fromId: String, toId: String) {
         runCatching {
             val src = dir(context, fromId)
@@ -250,22 +261,22 @@ object FlexFormatFiles {
         }
     }
 
-    /** Deletes the folder of format [formatId] with its pictures. */
-    fun deleteAll(context: Context, formatId: String) {
-        runCatching { dir(context, formatId).deleteRecursively() }
+    /** Deletes the folder of poster style [posterStyleId] with its pictures. */
+    fun deleteAll(context: Context, posterStyleId: String) {
+        runCatching { dir(context, posterStyleId).deleteRecursively() }
         synchronized(bitmaps) { bitmaps.evictAll() }
     }
 
-    /** Deletes the pictures in the folder of [format] that neither it nor its history uses. */
-    fun prune(context: Context, format: FlexFormat) {
+    /** Deletes the pictures in the folder of [posterStyle] that neither it nor its history uses. */
+    fun prune(context: Context, posterStyle: FlexPosterStyle) {
         runCatching {
             val used = HashSet<String>()
-            fun collect(f: FlexFormat) {
+            fun collect(f: FlexPosterStyle) {
                 f.elements.forEach { if (it is FlexElement.Image) used += it.path }
             }
-            collect(format)
-            format.history.forEach { collect(it) }
-            dir(context, format.id).listFiles()?.forEach { if (it.isFile && it.name !in used) it.delete() }
+            collect(posterStyle)
+            posterStyle.history.forEach { collect(it) }
+            dir(context, posterStyle.id).listFiles()?.forEach { if (it.isFile && it.name !in used) it.delete() }
         }
     }
 }
@@ -420,7 +431,7 @@ private fun elementFromJson(o: JSONObject): FlexElement? {
     }
 }
 
-internal fun formatToJson(f: FlexFormat, withHistory: Boolean): JSONObject {
+internal fun posterStyleToJson(f: FlexPosterStyle, withHistory: Boolean): JSONObject {
     val tiles = JSONObject()
     f.tileRoles.forEach { (tile, roles) -> if (roles.isNotEmpty()) tiles.put(tile.name, rolesToJson(roles)) }
     val elements = JSONArray()
@@ -436,16 +447,17 @@ internal fun formatToJson(f: FlexFormat, withHistory: Boolean): JSONObject {
         .put("insetTop", f.insetTop)
         .put("insetBottom", f.insetBottom)
         .put("updatedAt", f.updatedAt)
+        .put("theme", f.theme?.let { styleToJson(it.copy(posterStyleId = null)) } ?: JSONObject.NULL)
     if (withHistory) {
         val history = JSONArray()
-        f.history.forEach { history.put(formatToJson(it, withHistory = false)) }
+        f.history.forEach { history.put(posterStyleToJson(it, withHistory = false)) }
         out.put("history", history)
     }
     return out
 }
 
-/** Decodes a format; unknown roles, elements and enum names are dropped or defaulted, so old or foreign JSON never crashes. */
-internal fun formatFromJson(o: JSONObject, withHistory: Boolean): FlexFormat {
+/** Decodes a poster style; unknown roles, elements and enum names are dropped or defaulted, so old or foreign JSON never crashes. */
+internal fun posterStyleFromJson(o: JSONObject, withHistory: Boolean): FlexPosterStyle {
     val tiles = LinkedHashMap<FlexBlockType, Map<FlexTextRole, FlexRoleStyle>>()
     val tr = o.optJSONObject("tileRoles")
     if (tr != null) for (tile in FlexBlockType.entries) {
@@ -458,25 +470,26 @@ internal fun formatFromJson(o: JSONObject, withHistory: Boolean): FlexFormat {
         val e = arr.optJSONObject(i) ?: continue
         runCatching { elementFromJson(e) }.getOrNull()?.let { elements += it }
     }
-    val history = ArrayList<FlexFormat>()
+    val history = ArrayList<FlexPosterStyle>()
     if (withHistory) {
         val h = o.optJSONArray("history")
         if (h != null) for (i in 0 until h.length()) {
             val e = h.optJSONObject(i) ?: continue
-            runCatching { formatFromJson(e, withHistory = false) }.getOrNull()?.let { history += it }
+            runCatching { posterStyleFromJson(e, withHistory = false) }.getOrNull()?.let { history += it }
         }
     }
-    return FlexFormat(
+    return FlexPosterStyle(
         id = o.getString("id"),
         name = o.optString("name", ""),
         shippedKey = o.optStr("shippedKey")?.takeIf { it.isNotEmpty() },
         font = o.optStr("font")?.let { n -> FlexFont.entries.firstOrNull { it.name == n } },
         roles = rolesFromJson(o.optJSONObject("roles")),
-        elements = elements.take(FLEX_FORMAT_MAX_ELEMENTS),
-        insetTop = o.optInt("insetTop", 0).coerceIn(0, FLEX_FORMAT_MAX_INSET),
-        insetBottom = o.optInt("insetBottom", 0).coerceIn(0, FLEX_FORMAT_MAX_INSET),
+        elements = elements.take(FLEX_POSTER_STYLE_MAX_ELEMENTS),
+        insetTop = o.optInt("insetTop", 0).coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET),
+        insetBottom = o.optInt("insetBottom", 0).coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET),
         updatedAt = o.optLong("updatedAt", 0L),
         tileRoles = tiles,
-        history = history.take(FLEX_FORMAT_HISTORY)
+        history = history.take(FLEX_POSTER_STYLE_HISTORY),
+        theme = o.optJSONObject("theme")?.let { t -> runCatching { styleFromJson(t) }.getOrNull() }
     )
 }

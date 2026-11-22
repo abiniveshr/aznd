@@ -56,7 +56,7 @@ enum class DashModel(val id: String, val label: String) {
 
 enum class DashShortcut(val id: String, val label: String) {
     WORKOUTS("workouts", "Workouts"),
-    ROUTINE("routine", "Workout routine"),
+    WORKOUT("workout", "Workout"),
     WORKOUT_HISTORY("workout_history", "Workout history"),
     STREAKS("streaks", "Routines"),
     NEW_STREAK("new_streak", "New streak"),

@@ -18,8 +18,8 @@ import kotlinx.coroutines.withContext
 /** The screen's name where the person picks screens (filter chips, Menu screens dialog, preset names). */
 fun FlexPreset.defaultsName(): String = when (this) {
     FlexPreset.HOME -> "Home"
+    FlexPreset.SESSION -> "Session"
     FlexPreset.WORKOUT -> "Workout"
-    FlexPreset.ROUTINE -> "Routine"
     FlexPreset.EXERCISE -> "Exercise"
     FlexPreset.STREAK_DAY -> "Streak day"
 }
@@ -27,15 +27,15 @@ fun FlexPreset.defaultsName(): String = when (this) {
 /** The card types a preset flagged for this screen may hold: the screen's own list plus Title and Text. */
 fun FlexPreset.allowedTypes(): Set<FlexBlockType> = when (this) {
     FlexPreset.HOME -> setOf(FlexBlockType.HEADER, FlexBlockType.STREAKS, FlexBlockType.WORKOUT_STATS, FlexBlockType.PHOTO, FlexBlockType.TEXT)
-    FlexPreset.WORKOUT -> setOf(FlexBlockType.HEADER, FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.PHOTO, FlexBlockType.TEXT)
-    FlexPreset.ROUTINE -> setOf(FlexBlockType.HEADER, FlexBlockType.ROUTINE, FlexBlockType.TEXT)
+    FlexPreset.SESSION -> setOf(FlexBlockType.HEADER, FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.PHOTO, FlexBlockType.TEXT)
+    FlexPreset.WORKOUT -> setOf(FlexBlockType.HEADER, FlexBlockType.WORKOUT_PLAN, FlexBlockType.TEXT)
     FlexPreset.EXERCISE -> setOf(FlexBlockType.HEADER, FlexBlockType.WORKOUT_STATS, FlexBlockType.GRAPH, FlexBlockType.TEXT)
     FlexPreset.STREAK_DAY -> setOf(FlexBlockType.HEADER, FlexBlockType.PHOTO, FlexBlockType.DAY_NOTE, FlexBlockType.STREAKS, FlexBlockType.TEXT)
 }
 
 /** The stats a Workout stats card of this screen's blueprint may show (empty when the screen has no such card). */
 fun FlexPreset.allowedStats(): List<FlexWorkoutStat> = when (this) {
-    FlexPreset.WORKOUT -> listOf(FlexWorkoutStat.SESSION, FlexWorkoutStat.TOP_SET)
+    FlexPreset.SESSION -> listOf(FlexWorkoutStat.SESSION, FlexWorkoutStat.TOP_SET)
     FlexPreset.EXERCISE -> listOf(FlexWorkoutStat.ONE_RM, FlexWorkoutStat.TOP_SET)
     else -> emptyList()
 }
@@ -52,7 +52,7 @@ fun menuAllowedStats(screens: Set<FlexPreset>): List<FlexWorkoutStat>? {
 }
 
 /**
- * Why this poster cannot be flagged for [screen] ("Has a Graph card; Workout can't show it."), null when it can: every card it
+ * Why this poster cannot be flagged for [screen] ("Has a Graph card; Session can't show it."), null when it can: every card it
  * has must be a type of [FlexPreset.allowedTypes], and its Workout stats cards must use only [FlexPreset.allowedStats].
  */
 fun FlexSpec.menuBlocker(screen: FlexPreset): String? {
@@ -157,8 +157,8 @@ suspend fun prepareScreenShare(
         }
         // The item is the screen's own, whether or not the library lists it.
         when (source) {
-            FlexPreset.WORKOUT -> v = v.copy(sessionId = share.a)
-            FlexPreset.ROUTINE -> v = v.copy(routineId = share.a)
+            FlexPreset.SESSION -> v = v.copy(sessionId = share.a)
+            FlexPreset.WORKOUT -> v = v.copy(workoutId = share.a)
             FlexPreset.EXERCISE -> if (b.type == FlexBlockType.WORKOUT_STATS) v = v.copy(exerciseNames = exerciseName?.let { listOf(it) })
             FlexPreset.STREAK_DAY -> when (b.type) {
                 FlexBlockType.STREAKS -> v = v.copy(streakIds = listOf(share.a))
@@ -183,7 +183,7 @@ suspend fun prepareScreenShare(
                 if (b.stat == FlexWorkoutStat.SESSION) part.stats.isNotEmpty()
                 else part.lifts.isNotEmpty() && (source != FlexPreset.EXERCISE || exerciseName != null)
             FlexBlockType.EXERCISES -> part.exercises.isNotEmpty()
-            FlexBlockType.ROUTINE -> part.routine.isNotEmpty()
+            FlexBlockType.WORKOUT_PLAN -> part.workoutPlan.isNotEmpty()
             FlexBlockType.STREAKS -> !v.streakIds.isNullOrEmpty() && part.streaks.isNotEmpty()
             FlexBlockType.GRAPH -> hasGraphData(b.graph, content)
             FlexBlockType.DAY_NOTE -> part.dayNote.isNotBlank()
@@ -206,9 +206,9 @@ private fun hasGraphData(g: FlexGraphConfig, content: FlexContent): Boolean {
     }
 }
 
-/** The pictures of the shared item, in order (distinct uris). Empty for a routine and an exercise. */
+/** The pictures of the shared item, in order (distinct uris). Empty for a workout and an exercise. */
 private suspend fun itemPhotos(share: FlexShareContext, workout: WorkoutViewModel, streaks: StreakViewModel): List<String> = when (share.source) {
-    FlexPreset.WORKOUT ->
+    FlexPreset.SESSION ->
         listOfNotNull(runCatching { workout.getSession(share.a)?.session?.photoUri }.getOrNull()?.takeIf { it.isNotBlank() })
     FlexPreset.STREAK_DAY -> {
         val own = runCatching { streaks.getSavedDay(share.a, share.s)?.photoUri }.getOrNull()?.takeIf { it.isNotBlank() }

@@ -2,6 +2,7 @@
 
 package com.ashrdev.aznd.ui.common.share
 
+import android.content.Context
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -25,6 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -44,9 +48,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.components.Card
+import com.ashrdev.aznd.ui.components.OutlinedTextField
+import kotlinx.coroutines.delay
 import com.ashrdev.aznd.ui.theme.Space
 
 /** A titled card that groups related controls. */
@@ -145,6 +155,14 @@ fun <T> ChipChoice(options: List<T>, selected: T, label: (T) -> String, onSelect
     }
 }
 
+/** How often a slider hands its value on while it is dragged (each value re-lays out the poster, so not every tick). */
+private const val SLIDER_STEP_MS = 120L
+
+/**
+ * A labelled slider. While it is dragged the thumb follows the finger at once, but the value is handed to [onChange] at
+ * most every [SLIDER_STEP_MS] (the last value always follows), so a slider that re-lays out the poster does it a few times
+ * a second, not on every touch event.
+ */
 @Composable
 fun LabeledSlider(
     label: String,
@@ -154,12 +172,110 @@ fun LabeledSlider(
     steps: Int = 0,
     onChange: (Float) -> Unit
 ) {
+    var local by remember { mutableStateOf<Float?>(null) }
+    val lastAt = remember { LongArray(1) }
+    val latest by rememberUpdatedState(onChange)
+    LaunchedEffect(local) {
+        val v = local ?: return@LaunchedEffect
+        val wait = lastAt[0] + SLIDER_STEP_MS - System.currentTimeMillis()
+        if (wait > 0L) delay(wait)
+        lastAt[0] = System.currentTimeMillis()
+        latest(v)
+        if (local == v) local = null
+    }
+    // A value still waiting when the slider leaves the screen is delivered, not dropped.
+    val pending by rememberUpdatedState(local)
+    DisposableEffect(Unit) {
+        onDispose { pending?.let { latest(it) } }
+    }
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
             Text(valueText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = onChange, valueRange = range, steps = steps)
+        Slider(
+            value = (local ?: value).coerceIn(range.start, range.endInclusive),
+            onValueChange = { local = it },
+            // Letting go delivers the last value at once.
+            onValueChangeFinished = {
+                local?.let { v ->
+                    lastAt[0] = System.currentTimeMillis()
+                    latest(v)
+                    local = null
+                }
+            },
+            valueRange = range,
+            steps = steps
+        )
+    }
+}
+
+/**
+ * A text field for text that re-lays out the poster: what is typed shows at once, but [onCommit] gets it only [delayMs]
+ * after the last key (and when the field leaves the screen with a change still waiting). A change of [value] from outside
+ * (Undo) replaces the text.
+ */
+@Composable
+fun FlexTextField(
+    value: String,
+    onCommit: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    delayMs: Long = 250L
+) {
+    var text by remember { mutableStateOf(value) }
+    var committed by remember { mutableStateOf(value) }
+    val latest by rememberUpdatedState(onCommit)
+    val textNow by rememberUpdatedState(text)
+    LaunchedEffect(value) {
+        if (value != committed) {
+            committed = value
+            text = value
+        }
+    }
+    LaunchedEffect(text) {
+        if (text != committed) {
+            delay(delayMs)
+            committed = text
+            latest(text)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { if (textNow != committed) latest(textNow) }
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it },
+        label = { Text(label) },
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+private const val TIP_PREFS = "flex_ui_tips"
+
+/**
+ * A one-time tip: a small card with an Info icon and [text] that the person can dismiss. Dismissed once (per [key]), it
+ * never comes back. Draws nothing after that.
+ */
+@Composable
+fun FlexTipBanner(key: String, text: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences(TIP_PREFS, Context.MODE_PRIVATE) }
+    var shown by remember(key) { mutableStateOf(!prefs.getBoolean(key, false)) }
+    if (!shown) return
+    Card(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(start = Space.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.sm)
+        ) {
+            Icon(Icons.Default.Info, contentDescription = null)
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = {
+                shown = false
+                prefs.edit().putBoolean(key, true).apply()
+            }) { Icon(Icons.Default.Close, contentDescription = "Dismiss the tip") }
+        }
     }
 }
 
@@ -178,18 +294,26 @@ fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 
 @Composable
 private fun Swatch(color: Int, selected: Boolean, size: Dp = 32.dp, onClick: () -> Unit) {
+    // The circle is drawn at [size]; the touch target around it is at least 48 dp.
     Box(
         modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Color(color))
-            .border(
-                width = if (selected) 3.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                shape = CircleShape
-            )
+            .size(maxOf(size, 48.dp))
             .clickable(onClick = onClick)
-    )
+            .semantics { contentDescription = "Colour" },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(Color(color))
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape
+                )
+        )
+    }
 }
 
 private val QuickColors = listOf(
@@ -366,7 +490,7 @@ fun FlexAlignPad(
                     val on = hh == h && vv == v
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(48.dp)
                             .clip(shape)
                             .background(if (on) picked else Color.Transparent)
                             .clickable { onChange(hh, vv) }

@@ -32,7 +32,7 @@ import java.util.Calendar
 data class FlexBinding(
     val sessionId: Long? = null,            // EXERCISES, WORKOUT_STATS(SESSION)
     val exerciseNames: List<String>? = null,// WORKOUT_STATS(TOP_SET/ONE_RM): lifts, null = Auto; EXERCISES: exercises within the session, null = all
-    val routineId: Long? = null,            // ROUTINE (a workout template's id)
+    val workoutId: Long? = null,            // WORKOUT (a workout template's id)
     val streakIds: List<Long>? = null,      // STREAKS: null = Auto
     val noteStreakId: Long? = null,         // DAY_NOTE: latest note of this streak (or the note of [dayKey])
     val photoUri: String? = null,           // PHOTO
@@ -47,7 +47,7 @@ data class FlexBinding(
 typealias FlexBindings = Map<Int, FlexBinding>   // by FlexBlock.id
 
 /** What a card needs the person to choose (one Configure step); the order of the entries is not the poster order. */
-enum class FlexDataNeed { TITLE, TEXT, SESSION, SESSION_EXERCISES, LIFTS, ROUTINE, STREAKS, GRAPH, PHOTO, CALENDAR, DAY_NOTE }
+enum class FlexDataNeed { TITLE, TEXT, SESSION, SESSION_EXERCISES, LIFTS, WORKOUT, STREAKS, GRAPH, PHOTO, CALENDAR, DAY_NOTE }
 
 /**
  * The choice this card asks for; null = nothing to choose: a disabled card, the 3D model (hidden until it is real), and a
@@ -62,7 +62,7 @@ fun FlexBlock.dataNeed(): FlexDataNeed? {
         FlexBlockType.STREAKS -> FlexDataNeed.STREAKS
         FlexBlockType.WORKOUT_STATS -> if (stat == FlexWorkoutStat.SESSION) FlexDataNeed.SESSION else FlexDataNeed.LIFTS
         FlexBlockType.EXERCISES -> FlexDataNeed.SESSION_EXERCISES
-        FlexBlockType.ROUTINE -> FlexDataNeed.ROUTINE
+        FlexBlockType.WORKOUT_PLAN -> FlexDataNeed.WORKOUT
         FlexBlockType.GRAPH -> FlexDataNeed.GRAPH
         FlexBlockType.DAY_NOTE -> FlexDataNeed.DAY_NOTE
         FlexBlockType.PHOTO -> if (keys != null && text == FLEX_SCREEN_PHOTO) null else FlexDataNeed.PHOTO
@@ -73,7 +73,7 @@ fun FlexBlock.dataNeed(): FlexDataNeed? {
 
 /**
  * Where a share started (FlexScreen's preset/a/b/s). [a] / [b] / [s] mean what they do in [FlexPreset]:
- * WORKOUT a = session id; ROUTINE a = workout (template) id; EXERCISE a = workout id, b = the template's exercise id;
+ * SESSION a = session id; WORKOUT a = workout (template) id; EXERCISE a = workout id, b = the template's exercise id;
  * STREAK_DAY a = streak id, s = day key. HOME has none.
  */
 data class FlexShareContext(val source: FlexPreset, val a: Long, val b: Long, val s: String)
@@ -113,7 +113,7 @@ private fun bindingToJson(b: FlexBinding): JSONObject {
     val o = JSONObject()
     b.sessionId?.let { o.put("sessionId", it) }
     b.exerciseNames?.let { o.put("exerciseNames", JSONArray(it)) }
-    b.routineId?.let { o.put("routineId", it) }
+    b.workoutId?.let { o.put("workoutId", it) }
     b.streakIds?.let { ids -> o.put("streakIds", JSONArray().also { a -> ids.forEach { a.put(it) } }) }
     b.noteStreakId?.let { o.put("noteStreakId", it) }
     b.photoUri?.let { o.put("photoUri", it) }
@@ -153,7 +153,7 @@ private fun bindingFromJson(o: JSONObject): FlexBinding {
         )
     }
     return FlexBinding(
-        sessionId = o.lng("sessionId"), exerciseNames = names, routineId = o.lng("routineId"), streakIds = streakIds,
+        sessionId = o.lng("sessionId"), exerciseNames = names, workoutId = o.lng("workoutId"), streakIds = streakIds,
         noteStreakId = o.lng("noteStreakId"), photoUri = o.str("photoUri"), text = o.str("text"), dateMs = o.lng("dateMs"),
         graph = graph, cal = cal, dayKey = o.str("dayKey")
     )
@@ -165,11 +165,11 @@ private fun bindingFromJson(o: JSONObject): FlexBinding {
 
 data class FlexSessionInfo(
     val id: Long, val name: String, val startedAt: Long, val volumeKg: Double,
-    val exerciseNames: List<String>, val routineId: Long?
+    val exerciseNames: List<String>, val workoutId: Long?
 )
 
-/** [id] is the workout (template) id, as the ROUTINE share route's `a`. */
-data class FlexRoutineInfo(val id: Long, val name: String, val exerciseCount: Int)
+/** [id] is the workout (template) id, as the WORKOUT share route's `a`. */
+data class FlexWorkoutInfo(val id: Long, val name: String, val exerciseCount: Int)
 
 /** [latestNoteDay] is the day key ("yyyy-MM-dd") of [latestNote]; both null when the streak has no note. */
 data class FlexStreakInfo(val id: Long, val name: String, val current: Int, val longest: Int, val latestNote: String?, val latestNoteDay: String?)
@@ -181,7 +181,7 @@ data class FlexPhotoInfo(val uri: String, val label: String, val group: String, 
 class FlexLibrary(
     val sessions: List<FlexSessionInfo>,     // newest first
     val exercisesWithData: List<Exercise>,   // data Exercise entity (what ExerciseSearchScreen takes), A-Z
-    val routines: List<FlexRoutineInfo>,     // most recently used first
+    val workouts: List<FlexWorkoutInfo>,     // saved workouts (templates), most recently used first
     val streaks: List<FlexStreakInfo>,       // by current run, longest first
     val photos: List<FlexPhotoInfo>,         // newest first
     val graphs: List<FlexGraphSeries>,
@@ -231,9 +231,9 @@ class FlexLibrary(
 
                     val lastUsed = HashMap<Long, Long>()
                     rawSessions.forEach { s -> if (s.session.workoutId !in lastUsed) lastUsed[s.session.workoutId] = s.session.startedAt }
-                    val routines = workouts
-                        .map { FlexRoutineInfo(it.workout.id, it.workout.name, it.exercises.size) to (lastUsed[it.workout.id] ?: 0L) }
-                        .sortedWith(compareByDescending<Pair<FlexRoutineInfo, Long>> { it.second }.thenBy { it.first.name.lowercase() })
+                    val workoutInfos = workouts
+                        .map { FlexWorkoutInfo(it.workout.id, it.workout.name, it.exercises.size) to (lastUsed[it.workout.id] ?: 0L) }
+                        .sortedWith(compareByDescending<Pair<FlexWorkoutInfo, Long>> { it.second }.thenBy { it.first.name.lowercase() })
                         .map { it.first }
                     val templateNames = HashMap<Long, String>()
                     workouts.forEach { w -> w.exercises.forEach { templateNames[it.exercise.id] = it.exercise.name } }
@@ -264,7 +264,7 @@ class FlexLibrary(
                     // Body photos: the body screens store none today, so the "Body" group stays empty.
 
                     FlexLibrary(
-                        sessions = sessions, exercisesWithData = withData, routines = routines, streaks = streakInfos,
+                        sessions = sessions, exercisesWithData = withData, workouts = workoutInfos, streaks = streakInfos,
                         photos = photos.sortedByDescending { it.dateMs }, graphs = graphsJob.await(), calendars = calendars,
                         templateExerciseNames = templateNames
                     )
@@ -277,7 +277,7 @@ class FlexLibrary(
             startedAt = s.session.startedAt,
             volumeKg = s.sets.filter { it.mode == SetMode.REPS }.sumOf { it.weight * it.value },
             exerciseNames = s.sets.sortedBy { it.orderIndex }.map { it.exerciseName }.distinct(),
-            routineId = s.session.workoutId.takeIf { it > 0L }
+            workoutId = s.session.workoutId.takeIf { it > 0L }
         )
     }
 }
@@ -292,7 +292,7 @@ class FlexLibrary(
  *
  * Cards of the same data need get DIFFERENT defaults (a share context that pins a card still wins, remembered values win where
  * they are valid), in poster (block) order:
- *  - Workout stats SESSION cards: the last gets the latest workout, the ones before it the earlier sessions of the SAME routine
+ *  - Workout stats SESSION cards: the last gets the latest session, the ones before it the earlier sessions of the SAME workout
  *    as that workout (else the earlier sessions): "then vs now".
  *  - Exercises cards: the j-th follows the j-th Session card when there are as many of each, else the nearest Session card before
  *    it; with no Session card they follow the rule above among themselves.
@@ -303,8 +303,8 @@ class FlexLibrary(
 fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindings, share: FlexShareContext?): FlexBindings {
     val out = LinkedHashMap<Int, FlexBinding>()
     val src = share?.source
-    val ctxSession = if (src == FlexPreset.WORKOUT) library.sessions.firstOrNull { it.id == share.a } else null
-    val ctxRoutine = if (src == FlexPreset.ROUTINE) library.routines.firstOrNull { it.id == share.a } else null
+    val ctxSession = if (src == FlexPreset.SESSION) library.sessions.firstOrNull { it.id == share.a } else null
+    val ctxWorkout = if (src == FlexPreset.WORKOUT) library.workouts.firstOrNull { it.id == share.a } else null
     val ctxExercise = if (src == FlexPreset.EXERCISE) library.templateExerciseNames[share.b]?.takeIf { it.isNotBlank() } else null
     val ctxStreak = if (src == FlexPreset.STREAK_DAY) library.streaks.firstOrNull { it.id == share.a } else null
     val ctxDay = if (ctxStreak != null) share?.s?.takeIf { it.isNotBlank() } else null
@@ -319,9 +319,9 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
     val sessionFor = HashMap<Int, Long?>()
     if (ctxSession == null) {
         val latest = library.sessions.firstOrNull()
-        val sameRoutine = latest?.routineId?.let { r -> library.sessions.filter { it.routineId == r } }.orEmpty()
+        val sameWorkout = latest?.workoutId?.let { r -> library.sessions.filter { it.workoutId == r } }.orEmpty()
         fun back(n: Int): Long? =
-            (sameRoutine.getOrNull(n) ?: library.sessions.getOrNull(n) ?: latest)?.id
+            (sameWorkout.getOrNull(n) ?: library.sessions.getOrNull(n) ?: latest)?.id
         fun chain(cards: List<FlexBlock>) = cards.forEachIndexed { i, c -> sessionFor[c.id] = back(cards.size - 1 - i) }
         val statCards = spec.blocks.filter { it.dataNeed() == FlexDataNeed.SESSION }
         val exCards = spec.blocks.filter { it.dataNeed() == FlexDataNeed.SESSION_EXERCISES }
@@ -363,7 +363,7 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
             FlexDataNeed.TITLE -> when {
                 ctxSession != null -> FlexBinding(text = ctxSession.name, dateMs = ctxSession.startedAt)
                 ctxExercise != null -> FlexBinding(text = ctxExercise)
-                ctxRoutine != null -> FlexBinding(text = ctxRoutine.name)
+                ctxWorkout != null -> FlexBinding(text = ctxWorkout.name)
                 ctxStreak != null -> FlexBinding(text = ctxStreak.name, dateMs = ctxDayMs)
                 else -> FlexBinding(text = last.text)           // the date is today unless the person picks one
             }
@@ -375,10 +375,10 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
                 else last.exerciseNames?.filter { it in exerciseNames }?.takeIf { it.isNotEmpty() }
                     ?: liftFor[b.id]?.let { listOf(it) }
             )
-            FlexDataNeed.ROUTINE -> FlexBinding(
-                routineId = ctxRoutine?.id
-                    ?: last.routineId?.takeIf { id -> library.routines.any { it.id == id } }
-                    ?: library.routines.firstOrNull()?.id
+            FlexDataNeed.WORKOUT -> FlexBinding(
+                workoutId = ctxWorkout?.id
+                    ?: last.workoutId?.takeIf { id -> library.workouts.any { it.id == id } }
+                    ?: library.workouts.firstOrNull()?.id
             )
             FlexDataNeed.STREAKS -> FlexBinding(
                 streakIds = if (ctxStreak != null) listOf(ctxStreak.id)
@@ -583,7 +583,7 @@ suspend fun loadBoundContent(
     for (b in cards) {
         val v = bindingOf(b)
         when (b.dataNeed()) {
-            // The workout's name and day travel with the stats (the card's "Show workout & date" line).
+            // The workout's name and day travel with the stats (the card's "Show session & date" line).
             FlexDataNeed.SESSION -> sessionOf(v.sessionId)?.let { parts[b.id] = shared.copy(stats = it.stats, title = it.title, dateText = it.dateText) }
             FlexDataNeed.SESSION_EXERCISES -> sessionOf(v.sessionId)?.let { parts[b.id] = shared.copy(exercises = it.exercises) }
             FlexDataNeed.LIFTS -> {
@@ -595,11 +595,11 @@ suspend fun loadBoundContent(
                 }
                 parts[b.id] = shared.copy(lifts = lifts)
             }
-            FlexDataNeed.ROUTINE -> {
-                val id = v.routineId ?: library.routines.firstOrNull()?.id
+            FlexDataNeed.WORKOUT -> {
+                val id = v.workoutId ?: library.workouts.firstOrNull()?.id
                 if (id != null) {
-                    val r = runCatching { FlexContentLoader.routine(workout, id) }.getOrNull()
-                    if (r != null) parts[b.id] = shared.copy(routine = r.routine)
+                    val r = runCatching { FlexContentLoader.workoutPlan(workout, id) }.getOrNull()
+                    if (r != null) parts[b.id] = shared.copy(workoutPlan = r.workoutPlan)
                 }
             }
             FlexDataNeed.STREAKS -> {
@@ -635,22 +635,22 @@ private suspend fun titlePart(
     var kicker = ""
     var title = ""
     var subtitle = ""
-    val routineCard = cards.firstOrNull { it.dataNeed() == FlexDataNeed.ROUTINE }
+    val workoutCard = cards.firstOrNull { it.dataNeed() == FlexDataNeed.WORKOUT }
     val noteCard = cards.firstOrNull { it.dataNeed() == FlexDataNeed.DAY_NOTE }
-    // The poster's subject: a kicker and a default title only when it is about ONE workout, routine, streak day or exercise.
-    // Several different workouts or lifts (a comparison) have no single subject: no kicker.
+    // The poster's subject: a kicker and a default title only when it is about ONE session, workout, streak day or exercise.
+    // Several different sessions or lifts (a comparison) have no single subject: no kicker.
     val sessionIds = cards.filter { it.dataNeed() == FlexDataNeed.SESSION || it.dataNeed() == FlexDataNeed.SESSION_EXERCISES }
         .map { bindings[it.id]?.sessionId ?: library.sessions.firstOrNull()?.id }.distinct()
     val liftNames = cards.filter { it.dataNeed() == FlexDataNeed.LIFTS }.map { bindings[it.id]?.exerciseNames.orEmpty() }
     val oneExercise = liftNames.isNotEmpty() && liftNames.all { it.size == 1 } && liftNames.map { it.first() }.distinct().size == 1
-    val kinds = listOf(sessionIds.isNotEmpty(), routineCard != null, noteCard != null).count { it }
+    val kinds = listOf(sessionIds.isNotEmpty(), workoutCard != null, noteCard != null).count { it }
     val single = kinds == 1 && sessionIds.size <= 1
     when {
-        single && primary != null -> { kicker = "Workout"; title = primary.title }
-        single && routineCard != null -> {
-            val id = bindings[routineCard.id]?.routineId ?: library.routines.firstOrNull()?.id
-            val r = id?.let { runCatching { FlexContentLoader.routine(workout, it) }.getOrNull() }
-            if (r != null) { kicker = "Routine"; title = r.title; subtitle = r.subtitle }
+        single && primary != null -> { kicker = "Session"; title = primary.title }
+        single && workoutCard != null -> {
+            val id = bindings[workoutCard.id]?.workoutId ?: library.workouts.firstOrNull()?.id
+            val r = id?.let { runCatching { FlexContentLoader.workoutPlan(workout, it) }.getOrNull() }
+            if (r != null) { kicker = "Workout"; title = r.title; subtitle = r.subtitle }
         }
         single && noteCard != null -> {
             val nb = bindings[noteCard.id]

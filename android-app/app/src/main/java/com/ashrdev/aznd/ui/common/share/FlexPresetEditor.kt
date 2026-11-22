@@ -53,7 +53,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Dashboard
@@ -168,7 +171,7 @@ private fun fitKeyOf(spec: FlexSpec): Any {
     val blocks = spec.blocks.sortedBy { it.id }.map { fitBlockOf(it) }
     return listOf(
         blocks, st.aspect, st.moduleScale, st.textScale, st.font, st.padding, st.paddingV, st.spacing, st.panel,
-        st.watermark && st.watermarkText.isNotBlank(), st.formatId, FlexFormats.stamp(st.formatId)
+        st.watermark && st.watermarkText.isNotBlank(), st.posterStyleId, FlexPosterStyles.stamp(st.posterStyleId)
     )
 }
 
@@ -408,6 +411,12 @@ internal fun FlexPresetEditor(
         }
     }
 
+    /** Undo and Redo for the pages that have no poster menu of their own (Look, Cards), as the floating menu of the Poster page. */
+    val undoRedo = listOf(
+        FlexMenuAction(Icons.AutoMirrored.Filled.Undo, "Undo", history.canUndo) { undo() },
+        FlexMenuAction(Icons.AutoMirrored.Filled.Redo, "Redo", history.canRedo) { redo() }
+    )
+
     var aligning by remember { mutableStateOf(false) }
     var fitAgain by remember { mutableStateOf(false) }
     val veil = remember { FlexVeil() }
@@ -601,6 +610,7 @@ internal fun FlexPresetEditor(
         val saved = presetStore.save(
             FlexCardPreset(id = initial?.id ?: 0L, name = withName, spec = sp, updatedAt = 0L)
         )
+        Toast.makeText(context, "Preset saved", Toast.LENGTH_SHORT).show()
         onSaved(saved)
     }
     /** Use screen: stores the layout, look and card options as the preset's new spec (not the data choices). */
@@ -694,7 +704,8 @@ internal fun FlexPresetEditor(
         }
     }
 
-    BackHandler(enabled = !adding && !exporting) { requestClose() }
+    // Back first puts away the selected card (its settings), and only then leaves.
+    BackHandler(enabled = !adding && !exporting) { if (selectedBlock != null) selectedBlock = null else requestClose() }
     val addSpec = shown
     val addContent = content
     if (exporting && addSpec != null && addContent != null && initial != null) {
@@ -789,8 +800,19 @@ internal fun FlexPresetEditor(
                                 )
                             } else {
                                 DropdownMenuItem(
-                                    text = { Text("Update preset to current") },
-                                    enabled = ready,
+                                    text = {
+                                        Column {
+                                            Text("Update preset to current")
+                                            if (!dirty) {
+                                                Text(
+                                                    "Nothing changed yet",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    },
+                                    enabled = ready && dirty,
                                     onClick = {
                                         moreMenu = false
                                         updatePreset()
@@ -811,13 +833,18 @@ internal fun FlexPresetEditor(
                     IconButton(enabled = ready, onClick = { askName(2) }) {
                         Icon(Icons.Default.Edit, contentDescription = "Rename")
                     }
+                    IconButton(onClick = { requestClose() }) {
+                        Icon(Icons.Default.Close, contentDescription = "Discard")
+                    }
+                    // A stored preset is saved once something changed; a new one can always be saved (it is not stored yet).
+                    val canSave = ready && (dirty || !stored)
                     IconButton(
-                        enabled = ready,
+                        enabled = canSave,
                         onClick = {
                             if (stored) save(name.ifBlank { initial?.name.orEmpty() }) else askName(1)
                         }
                     ) {
-                        Icon(Icons.Default.Check, contentDescription = "Save")
+                        Icon(Icons.Default.Check, contentDescription = if (canSave || !ready) "Save" else "Save (nothing changed yet)")
                     }
                 }
             }
@@ -837,19 +864,28 @@ internal fun FlexPresetEditor(
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
                         when (page) {
-                            0 -> EditorPage(sp, ct, assets, pl, veil.up, bottom) {
-                                LookTab(
-                                    spec = sp,
-                                    hasDefaultPhoto = ct.photoUri != null,
-                                    bottom = bottom,
-                                    style = { updateStyle(it) },
-                                    onMode = { setMode(it) },
-                                    onPickPhoto = {
-                                        picker.launch()
-                                    },
-                                    onReset = {
-                                        startSpec?.let { commit(it, force = true) }
-                                    }
+                            0 -> Box(modifier = Modifier.fillMaxSize()) {
+                                EditorPage(sp, ct, assets, pl, veil.up, bottom) {
+                                    LookTab(
+                                        spec = sp,
+                                        hasDefaultPhoto = ct.photoUri != null,
+                                        bottom = bottom,
+                                        style = { updateStyle(it) },
+                                        onMode = { setMode(it) },
+                                        onPickPhoto = {
+                                            picker.launch()
+                                        },
+                                        onReset = {
+                                            startSpec?.let { commit(it, force = true) }
+                                        }
+                                    )
+                                }
+                                FlexFloatingMenu(
+                                    actions = undoRedo,
+                                    label = "Undo and redo",
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .padding(start = Space.xs, end = Space.xs, top = Space.xs, bottom = bottom)
                                 )
                             }
                             PAGE_POSTER -> FlexViewPage(
@@ -863,7 +899,7 @@ internal fun FlexPresetEditor(
                                 onSelect = { selectedBlock = it },
                                 panel = { id ->
                                     val own = spec?.blocks?.firstOrNull { it.id == id }
-                                    // A share from a screen: the screen fixes the session, lifts, routine, streaks and day note, so
+                                    // A share from a screen: the screen fixes the session, lifts, workout, streaks and day note, so
                                     // only the title, text, photo and a graph's range are chosen here (a screen's own photo cards are
                                     // shown as a photo choice too: the item's pictures and the gallery).
                                     val choiceBlock = when {
@@ -945,7 +981,8 @@ internal fun FlexPresetEditor(
                                 },
                                 onAdd = { adding = true },
                                 update = { transform -> update(transform = transform) },
-                                reorder = { transform -> update(continuous = true, transform = transform) }
+                                reorder = { transform -> update(continuous = true, transform = transform) },
+                                historyActions = undoRedo
                             )
                         }
                     }

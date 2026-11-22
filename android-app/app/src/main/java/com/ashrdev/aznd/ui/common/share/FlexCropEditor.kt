@@ -14,8 +14,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -24,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -66,6 +71,7 @@ internal fun FlexCropEditor(
                 Canvas(
                     modifier = Modifier
                         .size(boxW, boxH)
+                        .semantics { contentDescription = "Crop frame. Drag its corners or edges, or use the sliders below." }
                         .pointerInput(Unit) {
                             var handle: FlexCropHandle? = null
                             var start = FlexCropBox(0f, 0f, 1f, 1f)
@@ -145,9 +151,27 @@ internal fun FlexCropEditor(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        // The same four sides as sliders, for a finger that cannot drag a small handle.
+        var sliders by rememberSaveable { mutableStateOf(false) }
+        TextButton(onClick = { sliders = !sliders }) { Text(if (sliders) "Hide the sliders" else "Adjust with sliders") }
+        if (sliders) {
+            val gap = FlexCrop.MIN_SIDE
+            LabeledSlider("Left", "${(crop.l * 100).roundToInt()}%", crop.l, 0f..(crop.r - gap).coerceAtLeast(0.01f)) { v ->
+                onChange(FlexCropBox(v, crop.t, crop.r, crop.b), true)
+            }
+            LabeledSlider("Right", "${(crop.r * 100).roundToInt()}%", crop.r, (crop.l + gap).coerceAtMost(0.99f)..1f) { v ->
+                onChange(FlexCropBox(crop.l, crop.t, v, crop.b), true)
+            }
+            LabeledSlider("Top", "${(crop.t * 100).roundToInt()}%", crop.t, 0f..(crop.b - gap).coerceAtLeast(0.01f)) { v ->
+                onChange(FlexCropBox(crop.l, v, crop.r, crop.b), true)
+            }
+            LabeledSlider("Bottom", "${(crop.b * 100).roundToInt()}%", crop.b, (crop.t + gap).coerceAtMost(0.99f)..1f) { v ->
+                onChange(FlexCropBox(crop.l, crop.t, crop.r, v), true)
+            }
+        }
         TextButton(
             onClick = { onChange(FlexCropBox(0f, 0f, 1f, 1f), false) },
             enabled = !whole
-        ) { Text("Reset crop") }
+        ) { Text(if (whole) "Reset crop (nothing cropped yet)" else "Reset crop") }
     }
 }

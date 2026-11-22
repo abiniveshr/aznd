@@ -23,11 +23,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
- * What the painter needs of a format (see FlexFormat.kt for the model):
+ * What the painter needs of a poster style (see FlexPosterStyle.kt for the model):
  *  - [FlexColors]          contrast maths and the colour rules
  *  - [FormattedText]       a text with its tag parts coloured, measured and drawn by the painter like any text
- *  - [FormatRuntime]       a format prepared for drawing (templates split, elements sorted), cached by id
- *  - [FlexFormatRuntime]   where those are found: stored formats, built-ins and the editor's unsaved previews
+ *  - [PosterStyleRuntime]       a poster style prepared for drawing (templates split, elements sorted), cached by id
+ *  - [FlexPosterStyleRuntime]   where those are found: stored poster styles, built-ins and the editor's unsaved previews
  *  - [FlexBackdrop]        the background behind a point of the card, estimated without reading pixels
  */
 
@@ -65,10 +65,10 @@ internal fun flexElementRect(e: FlexElement, ax: Float, ay: Float, aw: Float, ah
     out.set(x, y, x + w, y + h)
 }
 
-/** The extra margin (top plus bottom, card pixels) the format [formatId] reserves; 0 for Plain. */
-internal fun flexFormatInsets(formatId: String?): Float {
-    if (formatId == null) return 0f
-    val rt = FlexFormatRuntime.of(formatId) ?: return 0f
+/** The extra margin (top plus bottom, card pixels) the poster style [posterStyleId] reserves; 0 for Plain. */
+internal fun flexPosterStyleInsets(posterStyleId: String?): Float {
+    if (posterStyleId == null) return 0f
+    val rt = FlexPosterStyleRuntime.of(posterStyleId) ?: return 0f
     return rt.insetTop + rt.insetBottom
 }
 
@@ -182,7 +182,7 @@ internal object FlexColors {
 // ---------------------------------------------------------------------------------------------
 
 /** One run of a formatted text: [rule] colours it (null: the paint's colour, dimmed when [dim]). */
-internal class FmtSeg(val text: String, val rule: FlexColorRule?, val dim: Boolean)
+internal class StyleSeg(val text: String, val rule: FlexColorRule?, val dim: Boolean)
 
 private const val DIM = 0.55f
 
@@ -202,7 +202,7 @@ private fun applyRunStyle(tp: TextPaint, mode: Int, color: Int) {
  * for the place it is drawn at ([bind]) just before drawing, so one cached instance serves every draw on a thread:
  * instances are never shared between threads (they live in the painter's per-thread kit).
  */
-internal class FormattedText(val segs: Array<FmtSeg>) : CharSequence {
+internal class FormattedText(val segs: Array<StyleSeg>) : CharSequence {
     val plain: String = buildString { for (s in segs) append(s.text) }
     private val modes = IntArray(segs.size)
     private val colors = IntArray(segs.size)
@@ -245,7 +245,7 @@ internal class FormattedText(val segs: Array<FmtSeg>) : CharSequence {
     override fun toString(): String = plain
 }
 
-private data class FmtKey(val rt: FormatRuntime, val role: Int, val tile: Int, val text: String, val wrap: Boolean)
+private data class StyleKey(val rt: PosterStyleRuntime, val role: Int, val tile: Int, val text: String, val wrap: Boolean)
 private data class JoinKey(val sep: String, val a: CharSequence, val b: CharSequence)
 
 /** a, then [sep], then b, each optional; formatted runs are kept. Cached in [cache] (the painter's per-thread kit) so the same text is the same object on every draw. */
@@ -255,12 +255,12 @@ internal fun joinFormatted(cache: HashMap<Any, CharSequence>, sep: String, a: Ch
     if (a !is FormattedText && b !is FormattedText) return "$a$sep$b"
     val key = JoinKey(sep, a, b)
     cache[key]?.let { return it }
-    val out = ArrayList<FmtSeg>()
+    val out = ArrayList<StyleSeg>()
     fun add(x: CharSequence) {
-        if (x is FormattedText) out.addAll(x.segs) else out.add(FmtSeg(x.toString(), null, false))
+        if (x is FormattedText) out.addAll(x.segs) else out.add(StyleSeg(x.toString(), null, false))
     }
     add(a)
-    out.add(FmtSeg(sep, null, false))
+    out.add(StyleSeg(sep, null, false))
     add(b)
     val made = FormattedText(out.toTypedArray())
     cache[key] = made
@@ -268,7 +268,7 @@ internal fun joinFormatted(cache: HashMap<Any, CharSequence>, sep: String, a: Ch
 }
 
 // ---------------------------------------------------------------------------------------------
-// A format ready to draw
+// A poster style ready to draw
 // ---------------------------------------------------------------------------------------------
 
 private val ROLES = FlexTextRole.entries
@@ -302,20 +302,20 @@ private fun compile(style: FlexRoleStyle): Compiled {
     return Compiled(style, parts.toTypedArray(), text.toBooleanArray())
 }
 
-/** A format prepared for the painter. Immutable and shared by every thread; what changes per draw lives in the kit. */
-internal class FormatRuntime(val format: FlexFormat, val stamp: Long, val draftId: String? = null) {
-    val font: FlexFont? = format.font
-    val insetTop: Float = format.insetTop.coerceIn(0, FLEX_FORMAT_MAX_INSET).toFloat()
-    val insetBottom: Float = format.insetBottom.coerceIn(0, FLEX_FORMAT_MAX_INSET).toFloat()
-    val below: Array<FlexElement> = format.elements.filter { it.layer == FlexLayer.BELOW_TILES }.toTypedArray()
-    val above: Array<FlexElement> = format.elements.filter { it.layer == FlexLayer.ABOVE_TILES }.toTypedArray()
+/** A poster style prepared for the painter. Immutable and shared by every thread; what changes per draw lives in the kit. */
+internal class PosterStyleRuntime(val posterStyle: FlexPosterStyle, val stamp: Long, val draftId: String? = null) {
+    val font: FlexFont? = posterStyle.font
+    val insetTop: Float = posterStyle.insetTop.coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET).toFloat()
+    val insetBottom: Float = posterStyle.insetBottom.coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET).toFloat()
+    val below: Array<FlexElement> = posterStyle.elements.filter { it.layer == FlexLayer.BELOW_TILES }.toTypedArray()
+    val above: Array<FlexElement> = posterStyle.elements.filter { it.layer == FlexLayer.ABOVE_TILES }.toTypedArray()
     val hasElements: Boolean = below.isNotEmpty() || above.isNotEmpty()
 
     private val base = arrayOfNulls<Compiled>(ROLES.size).also { arr ->
-        for ((role, style) in format.roles) arr[role.ordinal] = compile(style)
+        for ((role, style) in posterStyle.roles) arr[role.ordinal] = compile(style)
     }
     private val tiles = arrayOfNulls<Array<Compiled?>>(TILES.size).also { arr ->
-        for ((tile, roles) in format.tileRoles) {
+        for ((tile, roles) in posterStyle.tileRoles) {
             val per = arrayOfNulls<Compiled>(ROLES.size)
             for ((role, style) in roles) per[role.ordinal] = compile(style)
             arr[tile.ordinal] = per
@@ -332,24 +332,24 @@ internal class FormatRuntime(val format: FlexFormat, val stamp: Long, val draftI
     }
 
     /**
-     * [text] as the format says it should be drawn for [role] on a card of type [tile]: the template around it, its
+     * [text] as the poster style says it should be drawn for [role] on a card of type [tile]: the template around it, its
      * case, its colours. [wrap] false leaves the template out (only case and the text colour apply). Returns [text]
-     * itself when the format does nothing to it. [cache] is the calling thread's.
+     * itself when the poster style does nothing to it. [cache] is the calling thread's.
      */
     fun styled(cache: HashMap<Any, CharSequence>, role: FlexTextRole, tile: FlexBlockType?, text: String, wrap: Boolean): CharSequence {
         val comp = compiled(role, tile) ?: return text
         val st = comp.style
         val plainText = if (wrap) st.isPlainText else st.textColor == null
         if (plainText && st.case == FlexCase.AS_IS) return text
-        val key = FmtKey(this, role.ordinal, tile?.ordinal ?: -1, text, wrap)
+        val key = StyleKey(this, role.ordinal, tile?.ordinal ?: -1, text, wrap)
         cache[key]?.let { return it }
         val cased = st.case.applyTo(text)
         val made: CharSequence = when {
             plainText -> cased
-            !wrap -> FormattedText(arrayOf(FmtSeg(cased, st.textColor, false)))
+            !wrap -> FormattedText(arrayOf(StyleSeg(cased, st.textColor, false)))
             else -> FormattedText(Array(comp.parts.size) { i ->
-                if (comp.isText[i]) FmtSeg(cased, st.textColor, false)
-                else FmtSeg(comp.parts[i], st.tagColor, st.tagColor == null)
+                if (comp.isText[i]) StyleSeg(cased, st.textColor, false)
+                else StyleSeg(comp.parts[i], st.tagColor, st.tagColor == null)
             })
         }
         cache[key] = made
@@ -357,43 +357,43 @@ internal class FormatRuntime(val format: FlexFormat, val stamp: Long, val draftI
     }
 }
 
-/** Where formats are found for drawing. */
-internal object FlexFormatRuntime {
+/** Where poster styles are found for drawing. */
+internal object FlexPosterStyleRuntime {
     private const val DRAFT = "~"
     private const val DRAFTS_KEPT = 32
 
     private val MISSING = Any()
     private val cache = ConcurrentHashMap<String, Any>()
-    private val drafts = ArrayList<FormatRuntime>()
+    private val drafts = ArrayList<PosterStyleRuntime>()
     private var draftSeq = 0L
 
     /**
-     * The format [id] ready for drawing: the stored one, else the built-in of that id, else null (Plain). Loaded on
+     * The poster style [id] ready for drawing: the stored one, else the built-in of that id, else null (Plain). Loaded on
      * first use (the store needs [FlexFonts.appContext]) and kept until [invalidate]d by a save.
      */
-    fun of(id: String?): FormatRuntime? {
+    fun of(id: String?): PosterStyleRuntime? {
         if (id == null) return null
         if (id.startsWith(DRAFT)) return synchronized(drafts) { drafts.firstOrNull { it.draftId == id } }
         val hit = cache[id]
-        if (hit != null) return if (hit === MISSING) null else hit as FormatRuntime
+        if (hit != null) return if (hit === MISSING) null else hit as PosterStyleRuntime
         val ctx = FlexFonts.appContext ?: return null
-        val found = runCatching { FlexFormatStore(ctx).get(id) }.getOrNull() ?: FlexFormats.shippedById(id)
-        val rt = found?.let { FormatRuntime(it, it.updatedAt * 31L + it.hashCode()) }
+        val found = runCatching { FlexPosterStyleStore(ctx).get(id) }.getOrNull() ?: FlexPosterStyles.shippedById(id)
+        val rt = found?.let { PosterStyleRuntime(it, it.updatedAt * 31L + it.hashCode()) }
         cache[id] = rt ?: MISSING
         return rt
     }
 
-    /** Forgets what was loaded for [id] (null: everything): the format changed or is gone. */
+    /** Forgets what was loaded for [id] (null: everything): the poster style changed or is gone. */
     fun invalidate(id: String?) {
         if (id == null) cache.clear() else cache.remove(id)
     }
 
-    /** The id an unsaved [format] is drawn under (see [FlexFormats.preview]). */
-    fun draft(format: FlexFormat): String = synchronized(drafts) {
-        drafts.firstOrNull { it.format === format }?.let { return@synchronized it.draftId!! }
+    /** The id an unsaved [posterStyle] is drawn under (see [FlexPosterStyles.preview]). */
+    fun draft(posterStyle: FlexPosterStyle): String = synchronized(drafts) {
+        drafts.firstOrNull { it.posterStyle === posterStyle }?.let { return@synchronized it.draftId!! }
         draftSeq++
         val id = "$DRAFT$draftSeq"
-        drafts.add(FormatRuntime(format, -draftSeq, id))
+        drafts.add(PosterStyleRuntime(posterStyle, -draftSeq, id))
         while (drafts.size > DRAFTS_KEPT) drafts.removeAt(0)
         id
     }

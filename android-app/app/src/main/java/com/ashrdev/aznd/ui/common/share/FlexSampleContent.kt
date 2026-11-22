@@ -59,12 +59,12 @@ object FlexSampleContent {
 
     /**
      * [content] with the header of the subject a blueprint is for, so the Title card of an editor on sample data reads like the real
-     * one: Workout "WORKOUT / Sample workout", Routine "ROUTINE / Sample routine", Exercise "EXERCISE / Exercise A", Streak day
+     * one: Session "SESSION / Sample workout", Workout "WORKOUT / Sample workout", Exercise "EXERCISE / Exercise A", Streak day
      * "STREAK A / Day 10". A preset ([source] null or HOME) has no subject: no kicker, the card's own text is its title.
      */
     fun forSubject(content: FlexContent, source: FlexPreset?): FlexContent = when (source) {
-        FlexPreset.WORKOUT -> content.copy(kicker = "WORKOUT", title = "Sample workout", subtitle = "Sample content")
-        FlexPreset.ROUTINE -> content.copy(kicker = "ROUTINE", title = "Sample routine", subtitle = "4 exercises \u00b7 11 sets")
+        FlexPreset.SESSION -> content.copy(kicker = "SESSION", title = "Sample workout", subtitle = "Sample content")
+        FlexPreset.WORKOUT -> content.copy(kicker = "WORKOUT", title = "Sample workout", subtitle = "4 exercises \u00b7 11 sets")
         FlexPreset.EXERCISE -> content.copy(kicker = "EXERCISE", title = "Exercise A", subtitle = "16 sessions")
         FlexPreset.STREAK_DAY -> content.copy(kicker = "STREAK A", title = "Day 10", subtitle = "")
         FlexPreset.HOME, null -> content.copy(kicker = "", title = "Sample workout", subtitle = "")
@@ -116,7 +116,7 @@ object FlexSampleContent {
         val trained = allDays.filterIndexed { i, _ -> i % 7 in intArrayOf(0, 2, 4) }
 
         return FlexContent(
-            kicker = "WORKOUT",
+            kicker = "SESSION",
             title = "Sample workout",
             subtitle = "Sample content",
             dateText = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(now)),
@@ -149,11 +149,11 @@ object FlexSampleContent {
                 ),
                 FlexExerciseItem("Exercise D", listOf(FlexSetLine(seconds = 60), FlexSetLine(seconds = 90)), bestIndex = 1)
             ),
-            routine = listOf(
-                FlexRoutineItem("Exercise A", 3, "3 × 5–8"),
-                FlexRoutineItem("Exercise B + Exercise C", 3, "3 × 10", "Superset"),
-                FlexRoutineItem("Exercise D", 3, "3 × 12", "Drop set"),
-                FlexRoutineItem("Exercise E", 2, null)
+            workoutPlan = listOf(
+                FlexWorkoutPlanItem("Exercise A", 3, "3 × 5–8"),
+                FlexWorkoutPlanItem("Exercise B + Exercise C", 3, "3 × 10", "Superset"),
+                FlexWorkoutPlanItem("Exercise D", 3, "3 × 12", "Drop set"),
+                FlexWorkoutPlanItem("Exercise E", 2, null)
             ),
             stats = listOf(
                 FlexStat("Duration", "1:00:00"),

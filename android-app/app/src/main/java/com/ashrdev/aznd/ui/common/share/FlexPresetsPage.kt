@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,6 +75,8 @@ import com.ashrdev.aznd.ui.streaks.StreakViewModel
 import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.ashrdev.aznd.ui.theme.Space
 
@@ -81,8 +84,8 @@ import com.ashrdev.aznd.ui.theme.Space
 private enum class PresetFilter(val label: String, val screen: FlexPreset? = null) {
     ALL("All"),
     MENU("Menu"),
+    SESSION("Session", FlexPreset.SESSION),
     WORKOUT("Workout", FlexPreset.WORKOUT),
-    ROUTINE("Routine", FlexPreset.ROUTINE),
     EXERCISE("Exercise", FlexPreset.EXERCISE),
     STREAK_DAY("Streak day", FlexPreset.STREAK_DAY),
     MINE("Mine");
@@ -104,7 +107,7 @@ private enum class PresetFilter(val label: String, val screen: FlexPreset? = nul
  * Menu screens... (which screens share from this preset, and which one is each screen's default), Duplicate, Delete (own
  * presets only) and Reset (a built-in preset goes back to what it ships with; an own preset goes back to before its last update).
  *
- * Not to be confused with [FlexPreset], which is the share source (home, workout, routine ...).
+ * Not to be confused with [FlexPreset], which is the share source (home, session, workout ...).
  *
  * [library] is null while the person's data is still loading (thumbnails wait for it); [share] is where Flex was
  * opened from, null for the home screen. [onChanged] says the stored presets changed.
@@ -137,6 +140,12 @@ internal fun FlexPresetsPage(
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottom + Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
+        item(key = "tip") {
+            FlexTipBanner(
+                key = "presets_tip",
+                text = "Tap a preset to make a poster with your own data. The three dots open Edit, Menu screens and Duplicate. Tap + to make a new preset."
+            )
+        }
         item(key = "filters") {
             LazyRow(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -163,8 +172,9 @@ internal fun FlexPresetsPage(
                 onEdit = { onEdit(preset) },
                 onMenuScreens = { menuScreens = preset },
                 onDuplicate = {
-                    presetStore.duplicate(preset.id)
+                    val copy = presetStore.duplicate(preset.id)
                     onChanged()
+                    if (copy != null) Toast.makeText(context, "Copied as ${copy.name}", Toast.LENGTH_SHORT).show()
                 },
                 onDelete = { deleting = preset },
                 onReset = {
@@ -367,7 +377,7 @@ private fun MenuScreensDialog(
     )
 }
 
-/** The "Menu · Workout, Routine" pill of a flagged preset; a star marks the screens it is the default of. */
+/** The "Menu · Session, Workout" pill of a flagged preset; a star marks the screens it is the default of. */
 @Composable
 private fun MenuBadge(preset: FlexCardPreset) {
     val screens = FLEX_MENU_SCREENS.filter { it in preset.menus }
@@ -464,7 +474,7 @@ private fun PresetRow(
             }
             Box {
                 IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More")
+                    Icon(Icons.Default.MoreVert, contentDescription = "More for ${preset.name}")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Edit") }, onClick = {
@@ -513,11 +523,13 @@ private fun CardThumbnail(
     modifier: Modifier
 ) {
     val context = LocalContext.current
+    var failed by remember(preset.spec, library, share) { mutableStateOf(false) }
     val bitmap by produceState<Bitmap?>(null, preset.spec, library, share) {
         val lib = library
         value = if (lib == null) null else withContext(Dispatchers.Default) {
             runCatching { thumbnailOf(context, preset, lib, share, workoutViewModel, streakViewModel) }.getOrNull()
         }
+        failed = lib != null && value == null
     }
     Box(modifier = modifier.clip(MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
         val bmp = bitmap
@@ -528,6 +540,12 @@ private fun CardThumbnail(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
+        } else if (failed) {
+            Icon(
+                Icons.Default.BrokenImage,
+                contentDescription = "Couldn't draw the preview",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
         }
@@ -537,10 +555,13 @@ private fun CardThumbnail(
 private const val THUMB_SHORT = 360
 
 /** What a thumbnail shows: the preset's spec and the choices it was filled with (the library is one load of the person's data). */
-private data class ThumbKey(val spec: FlexSpec, val bindings: FlexBindings, val library: FlexLibrary, val formatStamp: Long)
+private data class ThumbKey(val spec: FlexSpec, val bindings: FlexBindings, val library: FlexLibrary, val posterStyleStamp: Long)
 
 /** Thumbnails by what they show; a few are enough for a screenful. */
 private val thumbCache = LruCache<ThumbKey, Bitmap>(16)
+
+/** One thumbnail is drawn at a time, so a long list does not run many renders at once on a slow phone. */
+private val thumbLock = Mutex()
 
 /** Blocking work and the content load: call from Dispatchers.Default. */
 private suspend fun thumbnailOf(
@@ -553,13 +574,17 @@ private suspend fun thumbnailOf(
 ): Bitmap? {
     val spec = preset.spec
     val bindings = defaultBindings(spec, library, FlexBindingStore.load(context, preset.id), share)
-    val key = ThumbKey(spec, bindings, library, FlexFormats.stamp(spec.style.formatId))
+    val key = ThumbKey(spec, bindings, library, FlexPosterStyles.stamp(spec.style.posterStyleId))
     thumbCache.get(key)?.let { return it }
-    val content = loadBoundContent(context, spec, bindings, library, workoutViewModel, streakViewModel)
-    val bound = spec.bound(bindings)
-    val assets = loadFlexAssets(context, bound, content, backgroundMax = 480, imageMax = 360)
-    return FlexExport.render(fittedTo(bound, content, assets), content, assets, short = THUMB_SHORT)
-        .also { thumbCache.put(key, it) }
+    return thumbLock.withLock {
+        thumbCache.get(key) ?: run {
+            val content = loadBoundContent(context, spec, bindings, library, workoutViewModel, streakViewModel)
+            val bound = spec.bound(bindings)
+            val assets = loadFlexAssets(context, bound, content, backgroundMax = 480, imageMax = 360)
+            FlexExport.render(fittedTo(bound, content, assets), content, assets, short = THUMB_SHORT)
+                .also { thumbCache.put(key, it) }
+        }
+    }
 }
 
 /**

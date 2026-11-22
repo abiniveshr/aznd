@@ -161,7 +161,7 @@ object DashboardText {
     }
 
     fun shortcut(w: DashWidget, data: DashboardData): ShortcutContent = ShortcutContent(
-        if (w.shortcut == DashShortcut.ROUTINE) data.workoutName(w.workoutId) ?: "Routine" else w.shortcut.label
+        if (w.shortcut == DashShortcut.WORKOUT) data.workoutName(w.workoutId) ?: "Workout" else w.shortcut.label
     )
 
     fun lift(w: DashWidget, data: DashboardData): LiftContent {

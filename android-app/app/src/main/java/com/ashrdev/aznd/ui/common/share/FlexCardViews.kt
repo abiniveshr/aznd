@@ -430,27 +430,23 @@ internal fun LookTab(
     onReset: () -> Unit
 ) {
     val st = spec.style
-    val app = LocalAzndStyle.current
-    // The formats for the Style row: loaded off the main thread each time the Look page opens (null until then).
+    // The poster styles for the Style row: loaded off the main thread each time the Look page opens (null until then).
     val lookContext = LocalContext.current
-    var formats by remember { mutableStateOf<List<FlexFormat>?>(null) }
+    var posterStyles by remember { mutableStateOf<List<FlexPosterStyle>?>(null) }
     LaunchedEffect(Unit) {
-        formats = withContext(Dispatchers.IO) {
+        posterStyles = withContext(Dispatchers.IO) {
             runCatching {
-                val formatStore = FlexFormatStore(lookContext)
-                formatStore.ensureShipped()
-                formatStore.all()
+                val posterStyleStore = FlexPosterStyleStore(lookContext)
+                posterStyleStore.ensureShipped()
+                posterStyleStore.all()
             }.getOrNull()
         }
     }
-    // The format the poster uses; one that was deleted counts as Plain.
-    val loadedFormats = formats
-    val shownFormatId = if (loadedFormats == null) st.formatId else st.formatId?.takeIf { id -> loadedFormats.any { it.id == id } }
+    // The poster style the poster uses; one that was deleted counts as Plain.
+    val loadedPosterStyles = posterStyles
+    val shownPosterStyleId = if (loadedPosterStyles == null) st.posterStyleId else st.posterStyleId?.takeIf { id -> loadedPosterStyles.any { it.id == id } }
     // The app theme's elements, for the Copy button of the fill dialogs.
-    val themeSources = ThemeColor.entries.map { e ->
-        val resolved = app.fill(e)
-        FillCopySource(e.label, resolved.base.toArgb(), resolved.style)
-    }
+    val themeSources = rememberLookThemeSources()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottom + Space.sm),
@@ -458,49 +454,28 @@ internal fun LookTab(
     ) {
         item {
             FlexFoldSection("Starter looks", "Palettes, themes and styles") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    item {
-                        // The app's own theme: screen fill, card fill, borders, corners and colours carry over.
-                        val bg = app.fill(ThemeColor.BACKGROUND)
-                        LookChip("System theme", bg, app.button.toArgb()) { style { it.withAppTheme(app) } }
-                    }
-                    items(FlexPalettes.all) { p ->
-                        val fill = ResolvedFill(
-                            Color(p.bgA),
-                            FillStyle.ofGradient(GradientSpec.of(GradientKind.LINEAR, 135, p.bgA, p.bgB))
-                        )
-                        LookChip(p.label, fill, p.accent) { style { it.withPalette(p) } }
-                    }
-                }
-                Text("App theme presets", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    items(ThemePresets.all) { preset ->
-                        val presetStyle = azndStyleOf(preset.settings, dark = true)
-                        val look = FlexStyle().withAppTheme(presetStyle)
-                        LookChip(preset.name, ResolvedFill(Color(look.bgA), look.backgroundFill()), look.accent) {
-                            style { it.withAppTheme(presetStyle) }
-                        }
-                    }
-                }
+                LookStarterRows(style)
                 Text("Style", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
                     item(key = "plain") {
-                        FlexStyleChip("Plain", null, shownFormatId == null, st) { style { it.copy(formatId = null) } }
+                        FlexStyleChip("Plain", null, shownPosterStyleId == null, st) { style { it.withPosterStyle(null) } }
                     }
-                    items(loadedFormats.orEmpty(), key = { it.id }) { format ->
-                        FlexStyleChip(format.name, format, shownFormatId == format.id, st) {
-                            style { it.copy(formatId = format.id) }
+                    items(loadedPosterStyles.orEmpty(), key = { it.id }) { posterStyle ->
+                        // A style with a theme brings its colours too; one without keeps the poster's. One undo step.
+                        FlexStyleChip(posterStyle.name, posterStyle, shownPosterStyleId == posterStyle.id, st) {
+                            style { it.withPosterStyle(posterStyle) }
                         }
                     }
                 }
                 Text(
-                    "Style sets text, font and decorations. Colours come from the palette and theme above, and each picture shows this poster's colours. Make or edit styles on the Formats page.",
+                    "A style sets text, font and decorations. Styles with a theme (Terminal, HTML) also set the colours; the others keep the " +
+                        "colours from the palette or theme above, and their picture shows this poster's colours. Make or edit styles on the Styles page.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
-        backgroundItems(st, hasDefaultPhoto, style, onPickPhoto, themeSources)
+        item { LookBackgroundSection(st, style, themeSources, hasDefaultPhoto = hasDefaultPhoto, onPickPhoto = onPickPhoto) }
         item {
             val base = (st.moduleScale * 100).roundToInt()
             FlexFoldSection("Layout", "${st.layoutMode.label} · ${st.aspect.label} · modules $base%", initiallyOpen = true) {
@@ -545,13 +520,7 @@ internal fun LookTab(
                 )
             }
         }
-        item {
-            FlexFoldSection("Colours", "Text, accent and panels") {
-                ColorRow("Text", st.textColor) { c -> style { it.copy(textColor = c) } }
-                ColorRow("Accent", st.accent) { c -> style { it.copy(accent = c) } }
-                ColorRow("Panels", st.panelColor) { c -> style { it.copy(panelColor = c) } }
-            }
-        }
+        item { LookColoursSection(st, style) }
         item {
             FlexFoldSection("Text", "${st.font.label} · ${(st.textScale * 100).roundToInt()}%") {
                 FontPicker("Font", st.font, { picked -> if (picked != null) style { it.copy(font = picked) } })
@@ -573,105 +542,64 @@ internal fun LookTab(
                 }
             }
         }
-        item {
-            FlexFoldSection("Panels", st.panel.label) {
-                ChipChoice(FlexPanel.entries, st.panel, { it.label }) { picked -> style { it.copy(panel = picked) } }
-                if (st.panel == FlexPanel.FILLED) {
-                    // The slider stops at 60% for the see-through look; a themed panel can be fully opaque.
-                    LabeledSlider("Opacity", "${(st.panelAlpha * 100).roundToInt()}%", st.panelAlpha, 0.04f..1f) { v ->
-                        style { it.copy(panelAlpha = v) }
-                    }
-                    FillEditEntry(
-                        title = "Panel colour",
-                        baseColor = st.panelColor,
-                        fill = st.panelFill,
-                        onChange = { color, fill -> style { it.copy(panelColor = color, panelFill = fill) } },
-                        copyFrom = themeSources
-                    )
-                }
-                if (st.panel != FlexPanel.NONE) {
-                    Text("Panel border", style = MaterialTheme.typography.labelMedium)
-                    ChipChoice(BorderKind.entries, st.panelBorderKind, { it.label }) { picked -> style { it.copy(panelBorderKind = picked) } }
-                } else {
-                    SwitchRow("Separator lines between tiles", st.panelBorderKind == BorderKind.LINE) { on ->
-                        style { it.copy(panelBorderKind = if (on) BorderKind.LINE else BorderKind.OUTLINE) }
-                    }
-                }
-                if (st.panel != FlexPanel.NONE || st.panelBorderKind == BorderKind.LINE) {
-                    val line = st.panelBorderKind == BorderKind.LINE
-                    LabeledSlider(
-                        if (line) "Line thickness" else "Border",
-                        if (st.panelBorderWidth == 0) "default" else "${st.panelBorderWidth}",
-                        st.panelBorderWidth.toFloat(), 0f..24f
-                    ) { v -> style { it.copy(panelBorderWidth = v.roundToInt()) } }
-                    if (st.panelBorderWidth > 0 || line) {
-                        ColorRow(if (line) "Line colour" else "Panel border colour", st.panelBorderColor) { c -> style { it.copy(panelBorderColor = c) } }
-                    }
-                    if (line) {
-                        Text(
-                            "A line runs along every gap between tiles, shaped by Line shape below.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (st.panel != FlexPanel.NONE) {
-                    LabeledSlider("Corner radius", "${st.panelRadius}", st.panelRadius.toFloat(), 0f..80f) { v ->
-                        style { it.copy(panelRadius = v.roundToInt()) }
-                    }
-                }
-            }
-        }
-        item {
-            FlexFoldSection("Poster", "Corners ${st.cardRadius} · watermark ${if (st.watermark) st.watermarkAlign.label.lowercase() else "off"}") {
-                LabeledSlider("Corner radius", "${st.cardRadius}", st.cardRadius.toFloat(), 0f..160f) { v ->
-                    style { it.copy(cardRadius = v.roundToInt()) }
-                }
-                Text("Poster border", style = MaterialTheme.typography.labelMedium)
-                ChipChoice(BorderKind.entries, st.borderKind, { it.label }) { picked -> style { it.copy(borderKind = picked) } }
-                val cardLine = st.borderKind == BorderKind.LINE
-                LabeledSlider(if (cardLine) "Line thickness" else "Border", if (st.borderWidth == 0) "off" else "${st.borderWidth}", st.borderWidth.toFloat(), 0f..48f) { v ->
-                    style { it.copy(borderWidth = v.roundToInt()) }
-                }
-                if (st.borderWidth > 0) {
-                    ColorRow(if (cardLine) "Line colour" else "Border colour", st.borderColor) { c -> style { it.copy(borderColor = c) } }
-                    if (cardLine) {
-                        Text(
-                            "A line across the top and the bottom margin, shaped by Line shape below.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                SwitchRow("Watermark", st.watermark) { on -> style { it.copy(watermark = on) } }
-                if (st.watermark) {
-                    OutlinedTextField(
-                        value = st.watermarkText,
-                        onValueChange = { text -> style { it.copy(watermarkText = text.take(40)) } },
-                        label = { Text("Watermark text") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("Watermark position", style = MaterialTheme.typography.labelMedium)
-                    ChipChoice(FlexAlign.entries, st.watermarkAlign, { it.label }) { picked -> style { it.copy(watermarkAlign = picked) } }
-                }
-            }
-        }
-        if (st.panelBorderKind == BorderKind.LINE || (st.borderKind == BorderKind.LINE && st.borderWidth > 0)) {
-            item {
-                FlexFoldSection("Line shape", "${st.lineTaper.shape.label} · ${st.lineTaper.region.label}") {
-                    TaperLineControls(st.lineTaper, MaterialTheme.colorScheme.onSurface) { t -> style { it.copy(lineTaper = t) } }
-                }
-            }
-        }
+        item { LookPanelsSection(st, style, themeSources) }
+        item { LookPosterSection(st, style) }
+        if (st.usesLineShape()) item { LookLineShapeSection(st, style) }
         item {
             OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text("Reset to default") }
         }
     }
 }
 
+/** The app theme's elements, for the Copy button of the fill dialogs (remembered for the current app theme). */
 @Composable
-private fun LookChip(label: String, fillOf: ResolvedFill, accent: Int, onClick: () -> Unit) {
+internal fun rememberLookThemeSources(): List<FillCopySource> {
+    val app = LocalAzndStyle.current
+    return remember(app) {
+        ThemeColor.entries.map { e ->
+            val resolved = app.fill(e)
+            FillCopySource(e.label, resolved.base.toArgb(), resolved.style)
+        }
+    }
+}
+
+/**
+ * The starter chips of the Look page: the system theme and the palettes in one row, then "App theme presets" and its row.
+ * A tap applies the look through [onStyle] (one transform = one undo step on the Look page). Reused by the style editor's
+ * Theme page.
+ */
+@Composable
+internal fun LookStarterRows(onStyle: ((FlexStyle) -> FlexStyle) -> Unit) {
+    val app = LocalAzndStyle.current
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+        item {
+            // The app's own theme: screen fill, card fill, borders, corners and colours carry over.
+            val bg = app.fill(ThemeColor.BACKGROUND)
+            LookChip("System theme", bg, app.button.toArgb()) { onStyle { it.withAppTheme(app) } }
+        }
+        items(FlexPalettes.all) { p ->
+            val fill = ResolvedFill(
+                Color(p.bgA),
+                FillStyle.ofGradient(GradientSpec.of(GradientKind.LINEAR, 135, p.bgA, p.bgB))
+            )
+            LookChip(p.label, fill, p.accent) { onStyle { it.withPalette(p) } }
+        }
+    }
+    Text("App theme presets", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+        items(ThemePresets.all) { preset ->
+            val presetStyle = azndStyleOf(preset.settings, dark = true)
+            val look = FlexStyle().withAppTheme(presetStyle)
+            LookChip(preset.name, ResolvedFill(Color(look.bgA), look.backgroundFill()), look.accent) {
+                onStyle { it.withAppTheme(presetStyle) }
+            }
+        }
+    }
+}
+
+/** One round starter chip: a swatch of the fill with the accent dot on it, and its name. */
+@Composable
+internal fun LookChip(label: String, fillOf: ResolvedFill, accent: Int, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .clip(MaterialTheme.shapes.small)
@@ -699,69 +627,202 @@ private fun LookChip(label: String, fillOf: ResolvedFill, accent: Int, onClick: 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Background (part of the Look tab)
+// Reusable look sections (the Look tab, and the style editor's Theme page). Each is one fold section card; [onStyle] takes
+// a transform of the style (one call = one undo step on the Look page).
 // ---------------------------------------------------------------------------------------------
 
-/** The background section of the Look tab: solid / gradient / photo and the settings of the one picked. */
-private fun LazyListScope.backgroundItems(
+/**
+ * The background section: solid / gradient / photo and the settings of the one picked. With [allowPhoto] false (a style's
+ * theme has no photo) the photo choice is left out. [hasDefaultPhoto] and [onPickPhoto] matter only with a photo.
+ */
+@Composable
+internal fun LookBackgroundSection(
     st: FlexStyle,
-    hasDefaultPhoto: Boolean,
-    style: ((FlexStyle) -> FlexStyle) -> Unit,
-    onPickPhoto: () -> Unit,
-    themeSources: List<FillCopySource>
+    onStyle: ((FlexStyle) -> FlexStyle) -> Unit,
+    themeSources: List<FillCopySource>,
+    allowPhoto: Boolean = true,
+    hasDefaultPhoto: Boolean = false,
+    onPickPhoto: () -> Unit = {}
 ) {
-    item {
-        FlexFoldSection("Background", st.bgMode.label) {
-            ChipChoice(FlexBgMode.entries, st.bgMode, { it.label }) { picked -> style { it.copy(bgMode = picked) } }
-            if (st.bgMode != FlexBgMode.PHOTO) {
-                // Solid or gradient, with its patterns: edited right here. Solid / Gradient is the chips above.
-                FillEditEntry(
-                    title = "Colour",
-                    baseColor = st.bgA,
-                    fill = st.backgroundFill(),
-                    chooseBase = false,
-                    onChange = { color, fill ->
-                        style { s ->
-                            if (fill.base == FillBase.GRADIENT) {
-                                val stops = fill.gradient.cleanStops()
-                                s.copy(
-                                    bgA = stops.first().color,
-                                    bgB = stops.last().color,
-                                    gradientAngle = fill.gradient.angle,
-                                    bgGradient = fill.gradient,
-                                    bgPatterns = fill.patterns
-                                )
-                            } else {
-                                s.copy(bgA = color, bgPatterns = fill.patterns)
-                            }
+    FlexFoldSection("Background", st.bgMode.label) {
+        ChipChoice(if (allowPhoto) FlexBgMode.entries else FlexBgMode.entries.filter { it != FlexBgMode.PHOTO }, st.bgMode, { it.label }) { picked -> onStyle { it.copy(bgMode = picked) } }
+        if (st.bgMode != FlexBgMode.PHOTO || !allowPhoto) {
+            // Solid or gradient, with its patterns: edited right here. Solid / Gradient is the chips above.
+            FillEditEntry(
+                title = "Colour",
+                baseColor = st.bgA,
+                fill = st.backgroundFill(),
+                chooseBase = false,
+                onChange = { color, fill ->
+                    onStyle { s ->
+                        if (fill.base == FillBase.GRADIENT) {
+                            val stops = fill.gradient.cleanStops()
+                            s.copy(
+                                bgA = stops.first().color,
+                                bgB = stops.last().color,
+                                gradientAngle = fill.gradient.angle,
+                                bgGradient = fill.gradient,
+                                bgPatterns = fill.patterns
+                            )
+                        } else {
+                            s.copy(bgA = color, bgPatterns = fill.patterns)
                         }
-                    },
-                    copyFrom = themeSources
-                )
-            } else {
-                val note = when {
-                    st.photoUri != null -> "Using the photo you chose."
-                    hasDefaultPhoto -> "Using the photo from this share. Choose another to replace it."
-                    else -> "No photo yet. Choose one to use as the background."
-                }
-                Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = onPickPhoto) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = null)
-                        Spacer(modifier = Modifier.width(Space.sm))
-                        Text("Choose photo")
                     }
-                    if (st.photoUri != null) {
-                        TextButton(onClick = { style { it.copy(photoUri = null) } }) { Text("Clear") }
-                    }
+                },
+                copyFrom = themeSources
+            )
+        } else {
+            val note = when {
+                st.photoUri != null -> "Using the photo you chose."
+                hasDefaultPhoto -> "Using the photo from this share. Choose another to replace it."
+                else -> "No photo yet. Choose one to use as the background."
+            }
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onPickPhoto) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                    Spacer(modifier = Modifier.width(Space.sm))
+                    Text("Choose photo")
                 }
-                LabeledSlider("Blur", "${(st.photoBlur * 100).roundToInt()}%", st.photoBlur, 0f..1f) { v ->
-                    style { it.copy(photoBlur = v) }
-                }
-                LabeledSlider("Darken", "${(st.photoDim * 100).roundToInt()}%", st.photoDim, 0f..0.9f) { v ->
-                    style { it.copy(photoDim = v) }
+                if (st.photoUri != null) {
+                    TextButton(onClick = { onStyle { it.copy(photoUri = null) } }) { Text("Clear") }
                 }
             }
+            LabeledSlider("Blur", "${(st.photoBlur * 100).roundToInt()}%", st.photoBlur, 0f..1f) { v ->
+                onStyle { it.copy(photoBlur = v) }
+            }
+            LabeledSlider("Darken", "${(st.photoDim * 100).roundToInt()}%", st.photoDim, 0f..0.9f) { v ->
+                onStyle { it.copy(photoDim = v) }
+            }
         }
+    }
+}
+
+/** The colours section: text, accent and panel colour. */
+@Composable
+internal fun LookColoursSection(st: FlexStyle, onStyle: ((FlexStyle) -> FlexStyle) -> Unit) {
+    FlexFoldSection("Colours", "Text, accent and panels") {
+        ColorRow("Text", st.textColor) { c -> onStyle { it.copy(textColor = c) } }
+        ColorRow("Accent", st.accent) { c -> onStyle { it.copy(accent = c) } }
+        ColorRow("Panels", st.panelColor) { c -> onStyle { it.copy(panelColor = c) } }
+    }
+}
+
+/** The panels section: kind, opacity and colour, border, corner radius. */
+@Composable
+internal fun LookPanelsSection(
+    st: FlexStyle,
+    onStyle: ((FlexStyle) -> FlexStyle) -> Unit,
+    themeSources: List<FillCopySource>
+) {
+    FlexFoldSection("Panels", st.panel.label) {
+        ChipChoice(FlexPanel.entries, st.panel, { it.label }) { picked -> onStyle { it.copy(panel = picked) } }
+        if (st.panel == FlexPanel.FILLED) {
+            // The slider stops at 60% for the see-through look; a themed panel can be fully opaque.
+            LabeledSlider("Opacity", "${(st.panelAlpha * 100).roundToInt()}%", st.panelAlpha, 0.04f..1f) { v ->
+                onStyle { it.copy(panelAlpha = v) }
+            }
+            FillEditEntry(
+                title = "Panel colour",
+                baseColor = st.panelColor,
+                fill = st.panelFill,
+                onChange = { color, fill -> onStyle { it.copy(panelColor = color, panelFill = fill) } },
+                copyFrom = themeSources
+            )
+        }
+        if (st.panel != FlexPanel.NONE) {
+            Text("Panel border", style = MaterialTheme.typography.labelMedium)
+            ChipChoice(BorderKind.entries, st.panelBorderKind, { it.label }) { picked -> onStyle { it.copy(panelBorderKind = picked) } }
+        } else {
+            SwitchRow("Separator lines between tiles", st.panelBorderKind == BorderKind.LINE) { on ->
+                onStyle { it.copy(panelBorderKind = if (on) BorderKind.LINE else BorderKind.OUTLINE) }
+            }
+        }
+        if (st.panel != FlexPanel.NONE || st.panelBorderKind == BorderKind.LINE) {
+            val line = st.panelBorderKind == BorderKind.LINE
+            LabeledSlider(
+                if (line) "Line thickness" else "Border",
+                if (st.panelBorderWidth == 0) "default" else "${st.panelBorderWidth}",
+                st.panelBorderWidth.toFloat(), 0f..24f
+            ) { v -> onStyle { it.copy(panelBorderWidth = v.roundToInt()) } }
+            if (st.panelBorderWidth > 0 || line) {
+                ColorRow(if (line) "Line colour" else "Panel border colour", st.panelBorderColor) { c -> onStyle { it.copy(panelBorderColor = c) } }
+            }
+            if (line) {
+                Text(
+                    "A line runs along every gap between tiles, shaped by Line shape below.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (st.panel != FlexPanel.NONE) {
+            LabeledSlider("Corner radius", "${st.panelRadius}", st.panelRadius.toFloat(), 0f..80f) { v ->
+                onStyle { it.copy(panelRadius = v.roundToInt()) }
+            }
+        }
+    }
+}
+
+/**
+ * The poster section: corner radius and border, and (with [withWatermark]) the watermark switch, text and position.
+ * A style's theme uses it with [withWatermark] false.
+ */
+@Composable
+internal fun LookPosterSection(
+    st: FlexStyle,
+    onStyle: ((FlexStyle) -> FlexStyle) -> Unit,
+    withWatermark: Boolean = true
+) {
+    FlexFoldSection(
+        "Poster",
+        if (withWatermark) "Corners ${st.cardRadius} · watermark ${if (st.watermark) st.watermarkAlign.label.lowercase() else "off"}"
+        else "Corners ${st.cardRadius} · border ${if (st.borderWidth == 0) "off" else "${st.borderWidth}"}"
+    ) {
+        LabeledSlider("Corner radius", "${st.cardRadius}", st.cardRadius.toFloat(), 0f..160f) { v ->
+            onStyle { it.copy(cardRadius = v.roundToInt()) }
+        }
+        Text("Poster border", style = MaterialTheme.typography.labelMedium)
+        ChipChoice(BorderKind.entries, st.borderKind, { it.label }) { picked -> onStyle { it.copy(borderKind = picked) } }
+        val cardLine = st.borderKind == BorderKind.LINE
+        LabeledSlider(if (cardLine) "Line thickness" else "Border", if (st.borderWidth == 0) "off" else "${st.borderWidth}", st.borderWidth.toFloat(), 0f..48f) { v ->
+            onStyle { it.copy(borderWidth = v.roundToInt()) }
+        }
+        if (st.borderWidth > 0) {
+            ColorRow(if (cardLine) "Line colour" else "Border colour", st.borderColor) { c -> onStyle { it.copy(borderColor = c) } }
+            if (cardLine) {
+                Text(
+                    "A line across the top and the bottom margin, shaped by Line shape below.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (withWatermark) {
+            SwitchRow("Watermark", st.watermark) { on -> onStyle { it.copy(watermark = on) } }
+            if (st.watermark) {
+                OutlinedTextField(
+                    value = st.watermarkText,
+                    onValueChange = { text -> onStyle { it.copy(watermarkText = text.take(40)) } },
+                    label = { Text("Watermark text") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Watermark position", style = MaterialTheme.typography.labelMedium)
+                ChipChoice(FlexAlign.entries, st.watermarkAlign, { it.label }) { picked -> onStyle { it.copy(watermarkAlign = picked) } }
+            }
+        }
+    }
+}
+
+/** True when a line border is in use (between tiles or across the poster), so [LookLineShapeSection] has something to shape. */
+internal fun FlexStyle.usesLineShape(): Boolean =
+    panelBorderKind == BorderKind.LINE || (borderKind == BorderKind.LINE && borderWidth > 0)
+
+/** The line shape section (show it only when [usesLineShape]). */
+@Composable
+internal fun LookLineShapeSection(st: FlexStyle, onStyle: ((FlexStyle) -> FlexStyle) -> Unit) {
+    FlexFoldSection("Line shape", "${st.lineTaper.shape.label} · ${st.lineTaper.region.label}") {
+        TaperLineControls(st.lineTaper, MaterialTheme.colorScheme.onSurface) { t -> onStyle { it.copy(lineTaper = t) } }
     }
 }

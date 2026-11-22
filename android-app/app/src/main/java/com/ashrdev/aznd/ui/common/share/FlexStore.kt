@@ -49,9 +49,9 @@ private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
 private fun JSONObject.stringOrNull(name: String): String? =
     if (has(name) && !isNull(name)) getString(name) else null
 
-internal fun specToJson(spec: FlexSpec): JSONObject {
-    val s = spec.style
-    val style = JSONObject()
+/** A style as JSON (the style part of a spec; also a poster style's own theme). A draft poster style id ("~...") is never written. */
+internal fun styleToJson(s: FlexStyle): JSONObject =
+    JSONObject()
         .put("aspect", s.aspect.name)
         .put("bgMode", s.bgMode.name)
         .put("bgA", s.bgA)
@@ -88,7 +88,10 @@ internal fun specToJson(spec: FlexSpec): JSONObject {
         .put("moduleScale", s.moduleScale.toDouble())
         .put("moduleScaleSet", s.moduleScaleSet)
         .put("layoutMode", s.layoutMode.name)
-        .put("formatId", s.formatId?.takeUnless { it.startsWith("~") } ?: JSONObject.NULL)
+        .put("posterStyleId", s.posterStyleId?.takeUnless { it.startsWith("~") } ?: JSONObject.NULL)
+
+internal fun specToJson(spec: FlexSpec): JSONObject {
+    val style = styleToJson(spec.style)
     val blocks = JSONArray()
     spec.blocks.forEach { b ->
         blocks.put(
@@ -183,11 +186,10 @@ private fun distinctLeaves(n: TileNode?, seen: MutableSet<Int> = HashSet()): Til
     }
 }
 
-internal fun specFromJson(o: JSONObject): FlexSpec {
-    val legacy = o.optInt("v", 1) < STORE_VERSION
+/** The style of a JSON written by [styleToJson]; a missing or unknown field takes its default. */
+internal fun styleFromJson(s: JSONObject): FlexStyle {
     val d = FlexStyle()
-    val s = o.getJSONObject("style")
-    val style = FlexStyle(
+    return FlexStyle(
         aspect = enumOr(s.optString("aspect"), d.aspect),
         bgMode = enumOr(s.optString("bgMode"), d.bgMode),
         bgA = s.optInt("bgA", d.bgA),
@@ -224,8 +226,14 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
         moduleScale = s.optDouble("moduleScale", d.moduleScale.toDouble()).toFloat().coerceIn(FLEX_MODULE_MIN, FLEX_MODULE_MAX),
         moduleScaleSet = s.optBoolean("moduleScaleSet", d.moduleScaleSet),
         layoutMode = enumOr(s.optString("layoutMode"), d.layoutMode),
-        formatId = s.stringOrNull("formatId")?.takeIf { it.isNotBlank() }
+        posterStyleId = s.stringOrNull("posterStyleId")?.takeIf { it.isNotBlank() }
     )
+}
+
+internal fun specFromJson(o: JSONObject): FlexSpec {
+    val legacy = o.optInt("v", 1) < STORE_VERSION
+    val s = o.getJSONObject("style")
+    val style = styleFromJson(s)
     // Before alignment belonged to each block it was one setting for the whole card: carry it over.
     val oldAlign = enumOr(s.optString("align"), FlexAlign.START)
     val oldVAlign = enumOr(s.optString("vAlign"), FlexVAlign.TOP)

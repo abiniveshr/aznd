@@ -37,7 +37,7 @@ object DashboardTargets {
 
     fun icon(shortcut: DashShortcut): ImageVector = when (shortcut) {
         DashShortcut.WORKOUTS -> Icons.Default.FitnessCenter
-        DashShortcut.ROUTINE -> Icons.Default.PlayArrow
+        DashShortcut.WORKOUT -> Icons.Default.PlayArrow
         DashShortcut.WORKOUT_HISTORY -> Icons.Default.History
         DashShortcut.STREAKS -> Icons.Default.LocalFireDepartment
         DashShortcut.NEW_STREAK -> Icons.Default.AddCircle
@@ -71,7 +71,7 @@ object DashboardTargets {
 
     private fun shortcutRoute(w: DashWidget, data: DashboardData): String = when (w.shortcut) {
         DashShortcut.WORKOUTS -> Destination.Workouts.route
-        DashShortcut.ROUTINE -> if (data.workoutName(w.workoutId) != null) Destination.WorkoutDetail.createRoute(w.workoutId) else Destination.Workouts.route
+        DashShortcut.WORKOUT -> if (data.workoutName(w.workoutId) != null) Destination.WorkoutDetail.createRoute(w.workoutId) else Destination.Workouts.route
         DashShortcut.WORKOUT_HISTORY -> Destination.WorkoutHistoryList.route
         DashShortcut.STREAKS -> Destination.Routines.route
         DashShortcut.NEW_STREAK -> Destination.StreakEditor.createRoute()

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -112,6 +113,7 @@ private fun PickRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .alpha(if (enabled) 1f else 0.5f)
             .clip(shape)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
@@ -169,11 +171,10 @@ private fun volumeText(kg: Double): String =
 internal fun FlexTitlePicker(block: FlexBlock, binding: FlexBinding, onChange: (FlexBinding) -> Unit) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        OutlinedTextField(
+        FlexTextField(
             value = binding.text ?: "",
-            onValueChange = { t -> onChange(binding.copy(text = t.take(300))) },
-            label = { Text("Title (empty = default)") },
-            modifier = Modifier.fillMaxWidth()
+            onCommit = { t -> onChange(binding.copy(text = t.take(300))) },
+            label = "Title (empty = default)"
         )
         if (block.flag) {
             val shown = binding.dateMs ?: System.currentTimeMillis()
@@ -208,11 +209,10 @@ internal fun FlexTitlePicker(block: FlexBlock, binding: FlexBinding, onChange: (
 /** A Text card: its text. */
 @Composable
 internal fun FlexTextPicker(block: FlexBlock, binding: FlexBinding, onChange: (FlexBinding) -> Unit) {
-    OutlinedTextField(
+    FlexTextField(
         value = binding.text ?: block.text,
-        onValueChange = { t -> onChange(binding.copy(text = t.take(300))) },
-        label = { Text("Text") },
-        modifier = Modifier.fillMaxWidth()
+        onCommit = { t -> onChange(binding.copy(text = t.take(300))) },
+        label = "Text"
     )
 }
 
@@ -223,8 +223,8 @@ internal fun FlexTextPicker(block: FlexBlock, binding: FlexBinding, onChange: (F
 private enum class SessionView(val label: String) { LIST("List"), CALENDAR("Calendar") }
 
 /**
- * Pick one workout: a list (newest first, searchable by name or date) or a month calendar with the days that have a
- * workout highlighted. [selectedId] null marks nothing.
+ * Pick one session: a list (newest first, searchable by name or date) or a month calendar with the days that have a
+ * session highlighted. [selectedId] null marks nothing.
  */
 @Composable
 internal fun FlexSessionPicker(
@@ -234,14 +234,14 @@ internal fun FlexSessionPicker(
     modifier: Modifier = Modifier
 ) {
     var view by remember { mutableStateOf(SessionView.LIST) }
-    // Which workout to show: every session, the freestyle ones (no routine), or one routine's. Shared by both views.
+    // Which session to show: every session, the freestyle ones (no workout), or one workout's. Shared by both views.
     val filters = remember(sessions) { sessionFilters(sessions) }
     var filter by remember { mutableStateOf<SessionFilter>(SessionFilter.All) }
     val shown = remember(sessions, filter) { sessions.filter { filter.matches(it) } }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        PickerLabel("Workout")
+        PickerLabel("Session")
         if (sessions.isEmpty()) {
-            PickerHint("There are no workouts yet.")
+            PickerHint("There are no sessions yet.")
             return@Column
         }
         FlexSegmented(SessionView.entries.toList(), view, { it.label }) { view = it }
@@ -255,28 +255,28 @@ internal fun FlexSessionPicker(
     }
 }
 
-/** What the workout picker narrows the sessions to. A freestyle session is one started without a routine. */
+/** What the session picker narrows the sessions to. A freestyle session is one started without a workout. */
 private sealed class SessionFilter(val label: String) {
     abstract fun matches(s: FlexSessionInfo): Boolean
-    object All : SessionFilter("All workouts") { override fun matches(s: FlexSessionInfo) = true }
-    object Freestyle : SessionFilter(FREESTYLE) { override fun matches(s: FlexSessionInfo) = s.routineId == null }
-    class Routine(val id: Long, name: String) : SessionFilter(name) {
-        override fun matches(s: FlexSessionInfo) = s.routineId == id
-        override fun equals(other: Any?) = other is Routine && other.id == id
+    object All : SessionFilter("All sessions") { override fun matches(s: FlexSessionInfo) = true }
+    object Freestyle : SessionFilter(FREESTYLE) { override fun matches(s: FlexSessionInfo) = s.workoutId == null }
+    class Workout(val id: Long, name: String) : SessionFilter(name) {
+        override fun matches(s: FlexSessionInfo) = s.workoutId == id
+        override fun equals(other: Any?) = other is Workout && other.id == id
         override fun hashCode() = id.hashCode()
     }
 }
 
 private const val FREESTYLE = "Freestyle"
 
-/** All, Freestyle (when there are such sessions), then each routine by the name of its newest session, A to Z. */
+/** All, Freestyle (when there are such sessions), then each workout by the name of its newest session, A to Z. */
 private fun sessionFilters(sessions: List<FlexSessionInfo>): List<SessionFilter> {
-    val routines = sessions.filter { it.routineId != null }
-        .groupBy { it.routineId!! }
-        .map { (id, list) -> SessionFilter.Routine(id, list.maxByOrNull { it.startedAt }?.name ?: "Workout") }
+    val workouts = sessions.filter { it.workoutId != null }
+        .groupBy { it.workoutId!! }
+        .map { (id, list) -> SessionFilter.Workout(id, list.maxByOrNull { it.startedAt }?.name ?: "Workout") }
         .sortedBy { it.label.lowercase() }
-    val freestyle = if (sessions.any { it.routineId == null }) listOf(SessionFilter.Freestyle) else emptyList()
-    return listOf(SessionFilter.All) + freestyle + routines
+    val freestyle = if (sessions.any { it.workoutId == null }) listOf(SessionFilter.Freestyle) else emptyList()
+    return listOf(SessionFilter.All) + freestyle + workouts
 }
 
 @Composable
@@ -287,8 +287,8 @@ private fun SessionList(sessions: List<FlexSessionInfo>, selectedId: Long?, onPi
         if (q.isEmpty()) sessions
         else sessions.filter {
             it.name.lowercase().contains(q) || formatDayLong(dayKeyOf(it.startedAt)).lowercase().contains(q) ||
-                // "freestyle" finds the sessions started without a routine, whatever they were named.
-                (it.routineId == null && FREESTYLE.lowercase().contains(q))
+                // "freestyle" finds the sessions started without a workout, whatever they were named.
+                (it.workoutId == null && FREESTYLE.lowercase().contains(q))
         }
     }
     OutlinedTextField(
@@ -299,7 +299,7 @@ private fun SessionList(sessions: List<FlexSessionInfo>, selectedId: Long?, onPi
         modifier = Modifier.fillMaxWidth()
     )
     if (shown.isEmpty()) {
-        PickerHint("No workout matches.")
+        PickerHint("No session matches.")
     } else {
         LazyColumn(modifier = Modifier.fillMaxWidth().height(LIST_HEIGHT)) {
             items(shown, key = { it.id }) { s ->
@@ -420,7 +420,7 @@ private fun SessionCalendar(sessions: List<FlexSessionInfo>, selectedId: Long?, 
             )
         }
     } else if (byDay.keys.none { it.startsWith(String.format(Locale.US, "%04d-%02d", month.year, month.month)) }) {
-        PickerHint("No workouts this month.")
+        PickerHint("No sessions this month.")
     }
 }
 
@@ -431,7 +431,7 @@ internal fun FlexSessionExercisesPicker(session: FlexSessionInfo?, names: List<S
         PickerLabel("Exercises to show")
         val all = session?.exerciseNames ?: emptyList()
         if (all.isEmpty()) {
-            PickerHint("This workout has no exercises.")
+            PickerHint("This session has no exercises.")
             return@Column
         }
         all.forEach { name ->
@@ -522,32 +522,32 @@ internal fun FlexLiftsPicker(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Routine
+// Workout
 // ---------------------------------------------------------------------------------------------
 
-/** Pick one routine from a searchable list (most recently used first). */
+/** Pick one workout from a searchable list (most recently used first). */
 @Composable
-internal fun FlexRoutinePicker(routines: List<FlexRoutineInfo>, selectedId: Long?, onPick: (Long) -> Unit) {
+internal fun FlexWorkoutPicker(workouts: List<FlexWorkoutInfo>, selectedId: Long?, onPick: (Long) -> Unit) {
     var query by remember { mutableStateOf("") }
-    val shown = remember(routines, query) {
+    val shown = remember(workouts, query) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) routines else routines.filter { it.name.lowercase().contains(q) }
+        if (q.isEmpty()) workouts else workouts.filter { it.name.lowercase().contains(q) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        PickerLabel("Routine")
-        if (routines.isEmpty()) {
-            PickerHint("There are no routines yet.")
+        PickerLabel("Workout")
+        if (workouts.isEmpty()) {
+            PickerHint("There are no workouts yet.")
             return@Column
         }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text("Search routines") },
+            label = { Text("Search workouts") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         if (shown.isEmpty()) {
-            PickerHint("No routine matches.")
+            PickerHint("No workout matches.")
         } else {
             LazyColumn(modifier = Modifier.fillMaxWidth().height(LIST_HEIGHT)) {
                 items(shown, key = { it.id }) { r ->

@@ -32,14 +32,14 @@ import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Left to right: pictures made before, card presets (the menu presets of the screens too), text formats. Opens on the middle one. */
+/** Left to right: pictures made before, card presets (the menu presets of the screens too), styles (FlexPosterStyle). Opens on the middle one. */
 private val FlexRootPages = listOf(
     BarPage("Saved", Icons.Default.PhotoLibrary),
     BarPage("Presets", Icons.Default.Dashboard),
-    BarPage("Formats", Icons.Default.TextFields)
+    BarPage("Styles", Icons.Default.TextFields)
 )
 private const val PAGE_PRESETS = 1
-private const val PAGE_FORMATS = 2
+private const val PAGE_STYLES = 2
 
 /** What the editor was opened for: [initial] null is a new preset, else that preset (edited on sample data). */
 private class EditTarget(val initial: FlexCardPreset?)
@@ -50,12 +50,12 @@ private class UseTarget(val preset: FlexCardPreset, val bindings: FlexBindings)
 /**
  * Flex: the poster maker behind every share button. Three swipeable pages, also tabs in the bottom bar: Saved
  * (posters made before), Presets (the designs, drawn with the person's real data; tap one to Configure it and then
- * Use it; a preset can carry a menu flag for the screens that share from it) and Formats (how the text, font and decorations
- * of a poster look: Terminal, HTML, your own).
- * The + in the top bar, or Edit on a preset (or a format), replaces the screen with the editor while it is open.
+ * Use it; a preset can carry a menu flag for the screens that share from it) and Styles (how the text, font, decorations and, if the
+ * style has a theme, the colours of a poster look: Terminal, HTML, your own).
+ * The + in the top bar, or Edit on a preset (or a style), replaces the screen with the editor while it is open.
  *
- * [preset] is the screen Flex was opened from. With [a], [b] and [s] it tells Configure which workout, exercise,
- * routine or streak day the share started at (see [FlexShareContext]); opened from Home there is no such context.
+ * [preset] is the screen Flex was opened from. With [a], [b] and [s] it tells Configure which session, exercise,
+ * workout or streak day the share started at (see [FlexShareContext]); opened from Home there is no such context.
  * Opened from any other screen than Home, Flex skips the pages: it goes straight to the Use screen with that screen's
  * default menu preset filled with that screen's data ([FlexScreenShareFlow]); back leaves Flex.
  * With [card] (the shipped key of a card preset, e.g. "then_vs_now"), [then] and [a] (history session ids) Flex skips the pages and
@@ -90,7 +90,7 @@ fun FlexScreen(
         )
         return
     }
-    // A share from a screen (workout, routine, exercise, streak day) has no pages: straight to the Use screen.
+    // A share from a screen (session, workout, exercise, streak day) has no pages: straight to the Use screen.
     if (preset != FlexPreset.HOME) {
         FlexScreenShareFlow(
             source = preset,
@@ -128,24 +128,24 @@ fun FlexScreen(
     var editing by remember { mutableStateOf<EditTarget?>(null) }
     var configuring by remember { mutableStateOf<FlexCardPreset?>(null) }
     var using by remember { mutableStateOf<UseTarget?>(null) }
-    /** The format open in the format editor (a new one from the + on the Formats page, or one from its list). */
-    var editingFormat by remember { mutableStateOf<FlexFormat?>(null) }
-    /** Changes when a format was saved, so the Formats page draws its pictures again. */
-    var formatsKey by remember { mutableIntStateOf(0) }
+    /** The style (FlexPosterStyle) open in the style editor (a new one from the + on the Styles page, or one from its list). */
+    var editingPosterStyle by remember { mutableStateOf<FlexPosterStyle?>(null) }
+    /** Changes when a style was saved, so the Styles page draws its pictures again. */
+    var stylesKey by remember { mutableIntStateOf(0) }
 
     val pagerState = rememberPagerState(initialPage = PAGE_PRESETS, pageCount = { FlexRootPages.size })
     val bar = rememberSubPageBar(pagerState, FlexRootPages)
 
     val target = editing
     val useTarget = using
-    val formatTarget = editingFormat
-    if (formatTarget != null) {
-        FlexFormatEditor(
-            initial = formatTarget,
-            onClose = { editingFormat = null },
+    val posterStyleTarget = editingPosterStyle
+    if (posterStyleTarget != null) {
+        FlexStyleEditor(
+            initial = posterStyleTarget,
+            onClose = { editingPosterStyle = null },
             onSaved = {
-                formatsKey++
-                editingFormat = null
+                stylesKey++
+                editingPosterStyle = null
             },
             onHome = onHome,
             onOpenSettings = onOpenSettings
@@ -191,14 +191,14 @@ fun FlexScreen(
         onOpenSettings = onOpenSettings,
         subPages = bar,
         topBarActions = {
-            // Only the Presets page makes presets and only the Formats page makes formats.
+            // Only the Presets page makes presets and only the Styles page makes styles.
             if (pagerState.currentPage == PAGE_PRESETS) {
                 IconButton(onClick = { editing = EditTarget(null) }) {
                     Icon(Icons.Default.Add, contentDescription = "New preset")
                 }
-            } else if (pagerState.currentPage == PAGE_FORMATS) {
-                IconButton(onClick = { editingFormat = FlexFormats.blank() }) {
-                    Icon(Icons.Default.Add, contentDescription = "New format")
+            } else if (pagerState.currentPage == PAGE_STYLES) {
+                IconButton(onClick = { editingPosterStyle = FlexPosterStyles.blank() }) {
+                    Icon(Icons.Default.Add, contentDescription = "New style")
                 }
             }
         }
@@ -224,11 +224,11 @@ fun FlexScreen(
                     onEdit = { editing = EditTarget(it) },
                     onChanged = { presets = presetStore.all() }
                 )
-                else -> FlexFormatsPage(
+                else -> FlexStylesPage(
                     bottom = bottom,
-                    refreshKey = formatsKey,
-                    onEdit = { editingFormat = it },
-                    onChanged = { formatsKey++ }
+                    refreshKey = stylesKey,
+                    onEdit = { editingPosterStyle = it },
+                    onChanged = { stylesKey++ }
                 )
             }
         }

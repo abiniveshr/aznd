@@ -88,6 +88,13 @@ internal fun FlexAddPage(
             if (types.isEmpty()) null else cat to types
         }
     }
+    // Types left out only because there is no data for them (the reason is said under the list).
+    val leftOut = remember(content, library, allowedTypes) {
+        FlexBlockType.entries.any {
+            it != FlexBlockType.MODEL && (allowedTypes == null || it in allowedTypes) &&
+                !offered(it, content, library, blueprint = screens.isNotEmpty())
+        }
+    }
     var picked by remember { mutableStateOf<FlexBlockType?>(null) }
     BackHandler { onBack() }
 
@@ -112,6 +119,16 @@ internal fun FlexAddPage(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.xs)
+                    )
+                }
+            }
+            if (groups.isEmpty()) {
+                item(key = "none") {
+                    Text(
+                        "No card can be added here yet: there is no data for any card this poster can show.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = Space.xl, horizontal = Space.xs)
                     )
                 }
             }
@@ -149,6 +166,16 @@ internal fun FlexAddPage(
                     }
                 }
             }
+            if (leftOut && groups.isNotEmpty()) {
+                item(key = "left_out") {
+                    Text(
+                        "Cards for data you don't have yet are not listed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.sm)
+                    )
+                }
+            }
         }
     }
 
@@ -184,7 +211,7 @@ private fun newCardOf(
     return FlexBlock(
         id = id,
         type = type,
-        limit = if (type == FlexBlockType.ROUTINE) 10 else 3,
+        limit = if (type == FlexBlockType.WORKOUT_PLAN) 10 else 3,
         text = if (type == FlexBlockType.TEXT) "Your text here" else "",
         stat = if (type == FlexBlockType.WORKOUT_STATS) stat else FlexWorkoutStat.entries.first(),
         // A new Session stats card starts without the "workout & date" line (the title usually says it).
@@ -273,7 +300,7 @@ private fun addIconOf(type: FlexBlockType): ImageVector = when (type) {
     FlexBlockType.STREAKS -> Icons.Default.LocalFireDepartment
     FlexBlockType.WORKOUT_STATS -> Icons.Default.FitnessCenter
     FlexBlockType.EXERCISES -> Icons.Default.FormatListBulleted
-    FlexBlockType.ROUTINE -> Icons.Default.ListAlt
+    FlexBlockType.WORKOUT_PLAN -> Icons.Default.ListAlt
     FlexBlockType.GRAPH -> Icons.Default.ShowChart
     FlexBlockType.DAY_NOTE -> Icons.Default.StickyNote2
     FlexBlockType.PHOTO -> Icons.Default.Image
@@ -287,7 +314,7 @@ private fun addNoteOf(type: FlexBlockType): String = when (type) {
     FlexBlockType.STREAKS -> "Current and longest runs"
     FlexBlockType.WORKOUT_STATS -> "Top set, one rep max or session totals"
     FlexBlockType.EXERCISES -> "Exercises with their sets"
-    FlexBlockType.ROUTINE -> "The routine's exercises"
+    FlexBlockType.WORKOUT_PLAN -> "The workout's exercises"
     FlexBlockType.GRAPH -> "Any variable over time, with an optional second"
     FlexBlockType.DAY_NOTE -> "The note for the day"
     FlexBlockType.PHOTO -> "A picture"
@@ -308,7 +335,7 @@ private fun offered(type: FlexBlockType, content: FlexContent, library: FlexLibr
         FlexBlockType.STREAKS, FlexBlockType.DAY_NOTE -> library.streaks.isNotEmpty()
         FlexBlockType.WORKOUT_STATS -> library.sessions.isNotEmpty() || library.exercisesWithData.isNotEmpty()
         FlexBlockType.EXERCISES -> library.sessions.isNotEmpty()
-        FlexBlockType.ROUTINE -> library.routines.isNotEmpty()
+        FlexBlockType.WORKOUT_PLAN -> library.workouts.isNotEmpty()
         FlexBlockType.GRAPH -> library.graphs.isNotEmpty()
         FlexBlockType.CALENDAR -> library.calendars.isNotEmpty()
         FlexBlockType.MODEL -> false

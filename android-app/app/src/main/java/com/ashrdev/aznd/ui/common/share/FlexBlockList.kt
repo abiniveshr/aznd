@@ -23,8 +23,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,13 +72,21 @@ internal fun FlexCardsPage(
     onPick: (Int) -> Unit,
     onAdd: () -> Unit,
     update: ((FlexSpec) -> FlexSpec) -> Unit,
-    reorder: ((FlexSpec) -> FlexSpec) -> Unit
+    reorder: ((FlexSpec) -> FlexSpec) -> Unit,
+    /** Undo and Redo, shown as the floating menu over the page (the same one the Poster page has). */
+    historyActions: List<FlexMenuAction> = emptyList()
 ) {
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = Space.lg)
     ) {
+        FlexTipBanner(
+            key = "cards_tip",
+            text = "Touch and hold a card, then drag to reorder it, or use its three dots menu to move it up or down. Tap a card to change it on the poster.",
+            modifier = Modifier.padding(top = Space.sm)
+        )
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().padding(top = Space.sm, bottom = Space.xs)) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(modifier = Modifier.width(Space.sm))
@@ -93,6 +106,16 @@ internal fun FlexCardsPage(
                 .fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(bottom))
+    }
+    if (historyActions.isNotEmpty()) {
+        FlexFloatingMenu(
+            actions = historyActions,
+            label = "Undo and redo",
+            modifier = Modifier
+                .matchParentSize()
+                .padding(start = Space.xs, end = Space.xs, top = Space.xs, bottom = bottom)
+        )
+    }
     }
 }
 
@@ -134,13 +157,37 @@ internal fun BlockListPanel(
         }
     ) { from, to -> reorder { sp -> reordered(sp, from, to) } }
 
+    /** Move up / Move down from a card's menu: the buttons that do what dragging does. One undo step each. */
+    fun move(from: Int, to: Int) {
+        if (from !in spec.blocks.indices || to !in spec.blocks.indices) return
+        if (spec.style.layoutMode == FlexLayoutMode.SPLIT) {
+            val ok = runCatching { FlexPainter.holdsAsMuch(spec, reordered(spec, from, to), content, assets) }.getOrDefault(false)
+            if (!ok) {
+                Toast.makeText(context, FLEX_NO_ROOM, Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+        update { sp -> reordered(sp, from, to) }
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(top = Space.xs, bottom = Space.sm),
         verticalArrangement = Arrangement.spacedBy(Space.sm)
     ) {
+        if (spec.blocks.isEmpty()) {
+            item(key = "empty") {
+                Text(
+                    "No cards yet. Tap Add a card to put one on the poster.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = Space.xl, horizontal = Space.lg)
+                )
+            }
+        }
         items(spec.blocks, key = { it.id }) { block ->
+            val at = spec.blocks.indexOf(block)
             ReorderableItem(listOrder, block.id) {
                 BlockRow(
                     block = block,
@@ -148,6 +195,9 @@ internal fun BlockListPanel(
                     plan = plan,
                     selected = selectedId == block.id,
                     onSelect = { onSelect(block.id) },
+                    canMoveUp = at > 0,
+                    canMoveDown = at < spec.blocks.lastIndex,
+                    onMove = { delta -> move(at, at + delta) },
                     onEnabled = { on ->
                         update { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == block.id) it.copy(enabled = on) else it }) }
                     },
@@ -174,6 +224,10 @@ private fun BlockRow(
     plan: FlexPlan,
     selected: Boolean,
     onSelect: () -> Unit,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    /** Move up (-1) or down (+1) one place: the button alternative to dragging. */
+    onMove: (delta: Int) -> Unit,
     onEnabled: (Boolean) -> Unit,
     /** Put on the row: hold it, then drag the block to a new place. */
     dragModifier: Modifier = Modifier,
@@ -181,6 +235,7 @@ private fun BlockRow(
     handleModifier: Modifier = Modifier
 ) {
     val type = block.type
+    var menu by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth(), highlight = selected) {
         Row(
             modifier = dragModifier.padding(horizontal = Space.xs, vertical = 2.dp),
@@ -190,10 +245,14 @@ private fun BlockRow(
                 Icons.Default.Menu,
                 contentDescription = "Drag to reorder",
                 modifier = handleModifier
-                    .size(40.dp)
-                    .padding(Space.sm)
+                    .size(48.dp)
+                    .padding(12.dp)
             )
-            Switch(checked = block.enabled, onCheckedChange = onEnabled)
+            Switch(
+                checked = block.enabled,
+                onCheckedChange = onEnabled,
+                modifier = Modifier.semantics { contentDescription = "Show ${type.label} on the poster" }
+            )
             Spacer(modifier = Modifier.width(Space.md))
             Column(
                 modifier = Modifier
@@ -212,6 +271,31 @@ private fun BlockRow(
                         note,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "More for ${type.label}")
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Move up") },
+                        leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                        enabled = canMoveUp,
+                        onClick = {
+                            menu = false
+                            onMove(-1)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Move down") },
+                        leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                        enabled = canMoveDown,
+                        onClick = {
+                            menu = false
+                            onMove(1)
+                        }
                     )
                 }
             }

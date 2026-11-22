@@ -77,7 +77,7 @@ internal fun FlexFloatingMenu(
                     }
             ) {
                 if (!open) {
-                    IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.MoreVert, contentDescription = label)
                     }
                 } else {
@@ -86,14 +86,14 @@ internal fun FlexFloatingMenu(
                         modifier = Modifier.padding(vertical = 2.dp)
                     ) {
                         val toggle: @Composable () -> Unit = {
-                            IconButton(onClick = { open = false }, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = { open = false }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Default.Close, contentDescription = "Hide ${label.lowercase()}")
                             }
                         }
                         if (!low) toggle()
                         val shown = if (low) actions.reversed() else actions
                         shown.forEach { action ->
-                            IconButton(onClick = action.onClick, enabled = action.enabled, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = action.onClick, enabled = action.enabled, modifier = Modifier.size(48.dp)) {
                                 Icon(action.icon, contentDescription = action.label)
                             }
                         }

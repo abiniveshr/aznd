@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
- * The preview of the format editor (see FlexFormatEditor.kt): the sample poster, drawn with the unsaved format off the
+ * The preview of the style editor (see FlexStyleEditor.kt): the sample poster, drawn with the unsaved poster style off the
  * main thread into a bitmap, and the gestures on it: tap a tile or a decoration to select it; drag, pinch, twist and the
  * corner and rotation handles to edit the selected decoration. Nothing here re-renders while a finger is down: the
  * selection outline follows the finger and the bitmap is made again when it lifts.
@@ -57,31 +57,47 @@ private val ROT_GAP = 36.dp
 private val HANDLE_REACH = 24.dp
 
 /** The sample content and its pictures, loaded once for the editor. */
-internal class FmtEdSample(val content: FlexContent, val assets: FlexAssets)
+internal class StyleEdSample(val content: FlexContent, val assets: FlexAssets)
 
-/** One rendered preview: the bitmap, the plan and the element boxes it was drawn from, and the spec (with the draft format) it shows. */
-internal class FmtEdFrame(
+/** One rendered preview: the bitmap, the plan and the element boxes it was drawn from, and the spec (with the draft poster style) it shows. */
+internal class StyleEdFrame(
     val bitmap: Bitmap,
     val plan: FlexPlan,
     val boxes: List<FlexElementBox>,
     val spec: FlexSpec
 )
 
-/** Placeholder content for a Workout screen (a kicker, a title and a date) with every card type having something to show. Blocking: call off the main thread. */
-internal suspend fun fmtEdLoadSample(context: Context): FmtEdSample = withContext(Dispatchers.Default) {
-    val content = FlexSampleContent.forSubject(FlexSampleContent.load(context), FlexPreset.WORKOUT)
-    val probe = FlexSpec(flexStyleOf(DARK_LOOK), fmtEdBlocks(content, FlexBlockType.entries.toSet()))
-    FmtEdSample(content, loadFlexAssets(context, probe, content))
+/**
+ * The sample content with every text naming what it is ("Title", "Kicker", "Label", "List item", "Detail", "Body text"), so a
+ * style is judged on its own look rather than on a workout: [flexTitleSampleContent] (hero numbers are 123), and the labels of
+ * the graphs and calendars named "Label" too. Pictures, graphs and calendars are [base]'s own; the watermark is the poster's.
+ * Pure and cheap: safe to call on any thread.
+ */
+internal fun styleEdTitleSample(base: FlexContent): FlexContent {
+    val c = flexTitleSampleContent(base)
+    return c.copy(
+        graphs = c.graphs.map { it.copy(label = "Label") },
+        calendars = c.calendars.map { it.copy(label = "Label") }
+    )
+}
+
+/** The sample for the editor: the placeholder content with the title-only texts. Blocking: call off the main thread. */
+internal suspend fun styleEdLoadSample(context: Context): StyleEdSample = withContext(Dispatchers.Default) {
+    val content = styleEdTitleSample(FlexSampleContent.load(context))
+    val probe = FlexSpec(flexStyleOf(DARK_LOOK), styleEdBlocks(content, FlexBlockType.entries.toSet()))
+    StyleEdSample(content, loadFlexAssets(context, probe, content))
 }
 
 /** The sample cards of the types in [types] that [content] has something for (ids are stable per type). */
-internal fun fmtEdBlocks(content: FlexContent, types: Set<FlexBlockType>): List<FlexBlock> =
+internal fun styleEdBlocks(content: FlexContent, types: Set<FlexBlockType>): List<FlexBlock> =
     FlexBlockType.entries.filter { it in types && content.has(it) }.map { t ->
         FlexBlock(
             id = t.ordinal + 1,
             type = t,
             stat = FlexWorkoutStat.SESSION,
-            text = if (t == FlexBlockType.TEXT) "Felt strong today" else "",
+            // Off: the stats card shows just its Label / Value cells, without a "Title · Date" line over them.
+            flag = t != FlexBlockType.WORKOUT_STATS,
+            text = if (t == FlexBlockType.TEXT) "Body text" else "",
             graph = if (t == FlexBlockType.GRAPH) {
                 FlexGraphConfig(listOf(FlexGraphLoader.exerciseId("Exercise A")), FlexGraphRange.MONTHS_6)
             } else {
@@ -91,7 +107,7 @@ internal fun fmtEdBlocks(content: FlexContent, types: Set<FlexBlockType>): List<
     }
 
 /** The card types the sample shows by default on a size (the ones that fit it). */
-internal fun fmtEdDefaultTypes(aspect: FlexAspect): Set<FlexBlockType> = when (aspect) {
+internal fun styleEdDefaultTypes(aspect: FlexAspect): Set<FlexBlockType> = when (aspect) {
     FlexAspect.SQUARE -> setOf(FlexBlockType.HEADER, FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.DAY_NOTE)
     FlexAspect.PORTRAIT -> setOf(
         FlexBlockType.HEADER, FlexBlockType.WORKOUT_STATS, FlexBlockType.STREAKS,
@@ -99,7 +115,7 @@ internal fun fmtEdDefaultTypes(aspect: FlexAspect): Set<FlexBlockType> = when (a
     )
     FlexAspect.STORY -> setOf(
         FlexBlockType.HEADER, FlexBlockType.WORKOUT_STATS, FlexBlockType.STREAKS, FlexBlockType.EXERCISES,
-        FlexBlockType.ROUTINE, FlexBlockType.GRAPH, FlexBlockType.CALENDAR, FlexBlockType.TEXT, FlexBlockType.DAY_NOTE
+        FlexBlockType.WORKOUT_PLAN, FlexBlockType.GRAPH, FlexBlockType.CALENDAR, FlexBlockType.TEXT, FlexBlockType.DAY_NOTE
     )
     FlexAspect.WIDE -> setOf(FlexBlockType.HEADER, FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.GRAPH)
     FlexAspect.FREE -> setOf(
@@ -107,30 +123,38 @@ internal fun fmtEdDefaultTypes(aspect: FlexAspect): Set<FlexBlockType> = when (a
     )
 }
 
-/** The sample's style on the dark or the light look (the layout stays the one [fitted] has). */
-internal fun fmtEdLook(fitted: FlexSpec, dark: Boolean): FlexSpec =
-    fitted.copy(style = fitted.style.withPalette(if (dark) DARK_LOOK else LIGHT_LOOK))
+/**
+ * The sample's style on the dark or the light look (the layout stays the one [fitted] has). With the style's own [theme] the
+ * sample takes that instead (colour edits show at once, the layout refits a moment later).
+ */
+internal fun styleEdLook(fitted: FlexSpec, dark: Boolean, theme: FlexStyle?): FlexSpec =
+    fitted.copy(
+        style = if (theme != null) fitted.style.withThemeOf(theme) else fitted.style.withPalette(if (dark) DARK_LOOK else LIGHT_LOOK)
+    )
 
-/** The styles the colour rule rows show their swatches on. */
-internal fun fmtEdLookStyle(aspect: FlexAspect, dark: Boolean): FlexStyle = flexStyleOf(if (dark) DARK_LOOK else LIGHT_LOOK, aspect)
+/** The styles the colour rule rows show their swatches on (both are the style's [theme] when it has one). */
+internal fun styleEdLookStyle(aspect: FlexAspect, dark: Boolean, theme: FlexStyle?): FlexStyle {
+    val base = flexStyleOf(if (dark) DARK_LOOK else LIGHT_LOOK, aspect)
+    return if (theme != null) base.withThemeOf(theme) else base
+}
 
 /** The width the preview bitmap is made at: smaller for the fit-to-screen view, the export size for the zoomable one. */
-internal fun fmtEdBitmapWidth(aspect: FlexAspect, exportSize: Boolean): Int =
+internal fun styleEdBitmapWidth(aspect: FlexAspect, exportSize: Boolean): Int =
     if (exportSize) aspect.width else (aspect.width * 2 / 3).coerceAtLeast(360)
 
 /**
- * Draws [look] (the sample spec) with the unsaved [format] into a bitmap [widthPx] wide. Blocking, a few hundred
+ * Draws [look] (the sample spec) with the unsaved [posterStyle] into a bitmap [widthPx] wide. Blocking, a few hundred
  * milliseconds on a slow phone: call off the main thread.
  */
-internal fun fmtEdRender(look: FlexSpec, format: FlexFormat, sample: FmtEdSample, widthPx: Int): FmtEdFrame {
-    val shown = FlexFormats.preview(look, format)
+internal fun styleEdRender(look: FlexSpec, posterStyle: FlexPosterStyle, sample: StyleEdSample, widthPx: Int): StyleEdFrame {
+    val shown = FlexPosterStyles.preview(look, posterStyle)
     val plan = FlexPainter.plan(shown, sample.content, sample.assets)
-    val boxes = FlexPainter.elementBoxes(look, sample.content, sample.assets, format, plan)
+    val boxes = FlexPainter.elementBoxes(look, sample.content, sample.assets, posterStyle, plan)
     val w = widthPx.coerceAtLeast(1)
     val h = (plan.height * (w / plan.width)).roundToInt().coerceAtLeast(1)
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     FlexPainter.draw(NativeCanvas(bitmap), w.toFloat(), shown, sample.content, sample.assets, plan)
-    return FmtEdFrame(bitmap, plan, boxes, shown)
+    return StyleEdFrame(bitmap, plan, boxes, shown)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -138,7 +162,7 @@ internal fun fmtEdRender(look: FlexSpec, format: FlexFormat, sample: FmtEdSample
 // ---------------------------------------------------------------------------------------------
 
 /** Writes the anchor box of [e] (the poster, or the tile it is attached to) into [out]; false when that tile is not on the poster. */
-internal fun fmtEdAnchorRect(e: FlexElement, plan: FlexPlan, blocks: List<FlexBlock>, blockId: Int?, out: RectF): Boolean {
+internal fun styleEdAnchorRect(e: FlexElement, plan: FlexPlan, blocks: List<FlexBlock>, blockId: Int?, out: RectF): Boolean {
     val a = e.anchor
     if (a !is FlexAnchor.Tile) {
         out.set(0f, 0f, plan.width, plan.height)
@@ -155,7 +179,7 @@ internal fun fmtEdAnchorRect(e: FlexElement, plan: FlexPlan, blocks: List<FlexBl
  * [e] with its box moved so that the box has the centre ([cx], [cy]) and the size [w] by [h] (card pixels), written back
  * in the element's own units, inside the anchor box ([ax], [ay], [aw], [ah]). At least a fifth of the box stays inside the anchor.
  */
-internal fun fmtEdPlace(e: FlexElement, cx: Float, cy: Float, w: Float, h: Float, ax: Float, ay: Float, aw: Float, ah: Float): FlexElement {
+internal fun styleEdPlace(e: FlexElement, cx: Float, cy: Float, w: Float, h: Float, ax: Float, ay: Float, aw: Float, ah: Float): FlexElement {
     if (aw <= 0f || ah <= 0f) return e
     val bw = max(w, 2f)
     val bh = max(h, 2f)
@@ -176,7 +200,7 @@ internal fun fmtEdPlace(e: FlexElement, cx: Float, cy: Float, w: Float, h: Float
  * [start] moved by ([dx], [dy]) card pixels, scaled by [scale] around its centre and turned to [rotation] degrees. A text
  * scales its size and height (its width is where it may run); a shape scaled from a corner may change shape ([scaleY]).
  */
-internal fun fmtEdTransform(
+internal fun styleEdTransform(
     start: FlexElement, anchor: RectF, dx: Float, dy: Float, scale: Float, scaleY: Float, rotation: Float
 ): FlexElement {
     val box = RectF()
@@ -185,15 +209,15 @@ internal fun fmtEdTransform(
     val sy = scaleY.coerceIn(0.05f, 20f)
     val w = if (start is FlexElement.Text) box.width() else box.width() * sx
     val h = box.height() * sy
-    val placed = fmtEdPlace(
+    val placed = styleEdPlace(
         start, box.centerX() + dx, box.centerY() + dy, w, h,
         anchor.left, anchor.top, anchor.width(), anchor.height()
-    ).withBase(rotation = fmtEdNormalise(rotation))
+    ).withBase(rotation = styleEdNormalise(rotation))
     return if (placed is FlexElement.Text && start is FlexElement.Text) placed.copy(sizePx = (start.sizePx * sy).coerceIn(4f, 600f)) else placed
 }
 
 /** [deg] brought into -180..180. */
-internal fun fmtEdNormalise(deg: Float): Float {
+internal fun styleEdNormalise(deg: Float): Float {
     var d = deg % 360f
     if (d > 180f) d -= 360f
     if (d < -180f) d += 360f
@@ -201,14 +225,14 @@ internal fun fmtEdNormalise(deg: Float): Float {
 }
 
 /** [e] moved by ([dx], [dy]) card pixels, or centred in its anchor box when [centre]. Null when its anchor is not on the poster. */
-internal fun fmtEdNudge(e: FlexElement, frame: FmtEdFrame, blockId: Int?, dx: Float, dy: Float, centre: Boolean): FlexElement? {
+internal fun styleEdNudge(e: FlexElement, frame: StyleEdFrame, blockId: Int?, dx: Float, dy: Float, centre: Boolean): FlexElement? {
     val anchor = RectF()
-    if (!fmtEdAnchorRect(e, frame.plan, frame.spec.blocks, blockId, anchor)) return null
+    if (!styleEdAnchorRect(e, frame.plan, frame.spec.blocks, blockId, anchor)) return null
     val box = RectF()
     flexElementRect(e, anchor.left, anchor.top, anchor.width(), anchor.height(), box)
     val cx = if (centre) anchor.centerX() else box.centerX() + dx
     val cy = if (centre) anchor.centerY() else box.centerY() + dy
-    return fmtEdPlace(e, cx, cy, box.width(), box.height(), anchor.left, anchor.top, anchor.width(), anchor.height())
+    return styleEdPlace(e, cx, cy, box.width(), box.height(), anchor.left, anchor.top, anchor.width(), anchor.height())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -222,8 +246,8 @@ internal fun fmtEdNudge(e: FlexElement, frame: FmtEdFrame, blockId: Int?, dx: Fl
  * while the view itself is being zoomed). [onEdit] gets the selected decoration changed by a gesture, once per frame of it.
  */
 @Composable
-internal fun FmtEdPreview(
-    frame: FmtEdFrame,
+internal fun StyleEdPreview(
+    frame: StyleEdFrame,
     selTile: FlexBlockType?,
     selElement: FlexElement?,
     selBlockId: Int?,
@@ -281,7 +305,7 @@ internal fun FmtEdPreview(
                     if (size.width <= 0) return@awaitEachGesture
                     val k = f.plan.width / size.width.toFloat()
                     val anc = RectF()
-                    if (!fmtEdAnchorRect(start, f.plan, f.spec.blocks, blockNow, anc)) return@awaitEachGesture
+                    if (!styleEdAnchorRect(start, f.plan, f.spec.blocks, blockNow, anc)) return@awaitEachGesture
                     val rect = RectF()
                     flexElementRect(start, anc.left, anc.top, anc.width(), anc.height(), rect)
                     val cx = rect.centerX()
@@ -348,10 +372,10 @@ internal fun FmtEdPreview(
                                     val ax = own.position.x * k - cx
                                     val ay = own.position.y * k - cy
                                     var deg = Math.toDegrees(atan2(ay, ax).toDouble()).toFloat() + 90f
-                                    deg = fmtEdNormalise(deg)
+                                    deg = styleEdNormalise(deg)
                                     val snapped = Math.round(deg / 90f) * 90f
-                                    if (abs(deg - snapped) < 3f) deg = fmtEdNormalise(snapped)
-                                    fmtEdTransform(start, anc, 0f, 0f, 1f, 1f, deg)
+                                    if (abs(deg - snapped) < 3f) deg = styleEdNormalise(snapped)
+                                    styleEdTransform(start, anc, 0f, 0f, 1f, 1f, deg)
                                 }
                                 2 -> {
                                     val vx = own.position.x * k - cx
@@ -360,16 +384,16 @@ internal fun FmtEdPreview(
                                     if (start is FlexElement.Shape) {
                                         val lx = abs(vx * cs + vy * sn)
                                         val ly = abs(-vx * sn + vy * cs)
-                                        fmtEdTransform(
+                                        styleEdTransform(
                                             start, anc, 0f, 0f,
                                             lx / max(abs(lx0), 1f), ly / max(abs(ly0), 1f), start.rotation
                                         )
                                     } else {
-                                        fmtEdTransform(start, anc, 0f, 0f, uniform, uniform, start.rotation)
+                                        styleEdTransform(start, anc, 0f, 0f, uniform, uniform, start.rotation)
                                     }
                                 }
-                                else -> fmtEdTransform(
-                                    start, anc, pan.x * k, pan.y * k, zoom, zoom, fmtEdNormalise(start.rotation + turn)
+                                else -> styleEdTransform(
+                                    start, anc, pan.x * k, pan.y * k, zoom, zoom, styleEdNormalise(start.rotation + turn)
                                 )
                             }
                             editNow(next)
@@ -394,7 +418,7 @@ internal fun FmtEdPreview(
             }
         }
         val el = selElement
-        if (el != null && fmtEdAnchorRect(el, frame.plan, frame.spec.blocks, selBlockId, anchor)) {
+        if (el != null && styleEdAnchorRect(el, frame.plan, frame.spec.blocks, selBlockId, anchor)) {
             flexElementRect(el, anchor.left, anchor.top, anchor.width(), anchor.height(), box)
             val cx = box.centerX() * k
             val cy = box.centerY() * k

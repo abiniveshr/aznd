@@ -126,7 +126,7 @@ internal fun summaryOf(w: DashWidget, streaks: List<StreakWithCount>, workouts: 
         DashWidgetType.LATEST_WORKOUT -> "Most recent session"
         DashWidgetType.GRAPH -> w.variables.mapNotNull { id -> modes.firstOrNull { it.id == id }?.label }.joinToString(" vs ").ifEmpty { "No variable" }
         DashWidgetType.BODY_MODEL -> w.model.label
-        DashWidgetType.SHORTCUT -> if (w.shortcut == DashShortcut.ROUTINE) workouts.firstOrNull { it.workout.id == w.workoutId }?.workout?.name ?: "Routine" else w.shortcut.label
+        DashWidgetType.SHORTCUT -> if (w.shortcut == DashShortcut.WORKOUT) workouts.firstOrNull { it.workout.id == w.workoutId }?.workout?.name ?: "Workout" else w.shortcut.label
         DashWidgetType.TOP_LIFT -> "Top #${w.rank}"
     }
     return "$what · $size"
@@ -264,9 +264,9 @@ internal fun WidgetOptions(
                 optionText = { it.label },
                 onSelect = { onChange(widget.copy(shortcut = it)) }
             )
-            if (widget.shortcut == DashShortcut.ROUTINE) {
+            if (widget.shortcut == DashShortcut.WORKOUT) {
                 DropdownField(
-                    label = "Routine",
+                    label = "Workout",
                     valueText = workouts.firstOrNull { it.workout.id == widget.workoutId }?.workout?.name ?: "Pick one",
                     options = workouts,
                     optionText = { it.workout.name },

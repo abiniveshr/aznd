@@ -21,9 +21,9 @@ class WorkoutRoutinesModule(
 ) : DataModule {
     override val id = "workout_routines"
     override val app = DataApp.WORKOUTS
-    override val title = "Workout routines"
+    override val title = "Saved workouts"
     override val description = "Your saved workouts with their exercises, sets and rep targets"
-    override val unit = "routines"
+    override val unit = "workouts"
     override val deleteNote = "A workout that is running right now is discarded. Logged history is kept."
     override val canExport = true
     override val canImport = true
@@ -104,7 +104,7 @@ class WorkoutHistoryModule(
     override val unit = "sessions"
     override val supportsDateRange = true
     override val dateRangeNote = "by the day the workout started"
-    override val deleteNote = "A workout that is running right now is not touched. Routines are kept."
+    override val deleteNote = "A workout that is running right now is not touched. Saved workouts are kept."
     override val canExport = true
     override val canImport = true
 
@@ -319,7 +319,7 @@ class CustomExercisesModule(
     override val title = "Custom exercises"
     override val description = "Exercises you created yourself"
     override val unit = "exercises"
-    override val deleteNote = "They are also removed from every routine and from workout history."
+    override val deleteNote = "They are also removed from every saved workout and from workout history."
     override val canExport = true
     override val canImport = true
 

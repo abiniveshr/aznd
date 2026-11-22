@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -40,8 +42,11 @@ import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -69,7 +74,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.ScreenScaffold
+import com.ashrdev.aznd.ui.common.SubPageBar
 import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.theme.Space
@@ -84,23 +91,40 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /*
- * The format editor (see FlexFormat.kt): edits one format on a sample poster. This file is the screen: the top bar
- * (Discard, Save), the state (the draft, undo, selection, the rendered preview), and the layout of preview and panel.
+ * The style editor (a style is a FlexPosterStyle, see FlexPosterStyle.kt): edits one style on a sample poster. This file is the screen:
+ * the top bar (Discard, Save), the state (the draft, undo, selection, the rendered preview), and the layout of preview and
+ * panel. The panel is a three-page pager, Theme | Text | Decorations, with the sub-page bar at the bottom; the preview above
+ * it stays the same on every page.
  *
- *  - FlexFormatEditorPreview.kt  the sample, the off-thread render, the preview canvas with its gestures
- *  - FlexFormatEditorPanels.kt   the panel's sections (text styles, decorations, the selected decoration, name, space)
- *  - FlexFormatEditorColor.kt    the colour rule editor
+ *  - FlexStyleEditorPreview.kt  the sample (title-only texts), the off-thread render, the preview canvas with its gestures
+ *  - FlexStyleEditorPanels.kt   the Text and Decorations pages (text styles, name, space, decorations and their properties)
+ *  - FlexStyleEditorTheme.kt    the Theme page (the style's own theme)
+ *  - FlexStyleEditorColor.kt    the colour rule editor
  *
- * The draft is an ordinary FlexFormat held in state; every change goes through [edit], which pushes the old one on the
+ * Selection is one thing at a time and is shared by all pages: a tile type (outlined on the poster, scopes the Text page) or a
+ * decoration. Selecting a decoration (on the poster or in a list) moves the pager to Decorations, where its properties are;
+ * selecting a tile never moves the pager.
+ *
+ * The draft is an ordinary FlexPosterStyle held in state; every change goes through [edit], which pushes the old one on the
  * undo stack. The preview is a bitmap made off the main thread from the draft (debounced), so the screen never waits on
- * the painter. A PNG imported while editing lives in the format's folder from the moment it is picked, and the store only
- * prunes unreferenced files when the format is saved (or [FlexFormatStore.discardUnsaved] on leaving), so it survives until Save.
+ * the painter. A PNG imported while editing lives in the poster style's folder from the moment it is picked, and the store only
+ * prunes unreferenced files when the poster style is saved (or [FlexPosterStyleStore.discardUnsaved] on leaving), so it survives until Save.
  */
 
 private enum class PanelMode(val level: Float) { COLLAPSED(0f), HALF(1f), FULL(2f) }
 
+private const val PAGE_THEME = 0
+private const val PAGE_TEXT = 1
+private const val PAGE_DECOS = 2
+
+private val EditorPages = listOf(
+    BarPage("Theme", Icons.Default.Palette),
+    BarPage("Text", Icons.Default.TextFields),
+    BarPage("Decorations", Icons.Default.Image)
+)
+
 private const val PANEL_MS = 220
-private const val EDITOR_PREFS = "flex_format_editor"
+private const val EDITOR_PREFS = "flex_style_editor"
 private const val HINT_SEEN = "hint_seen"
 
 /** The height of the panel's handle and header row when it is closed up. */
@@ -115,16 +139,16 @@ private fun aspectLabel(a: FlexAspect): String = when (a) {
     FlexAspect.FREE -> "Free"
 }
 
-private fun FlexFormat.withElement(el: FlexElement): FlexFormat =
+private fun FlexPosterStyle.withElement(el: FlexElement): FlexPosterStyle =
     copy(elements = elements.map { if (it.id == el.id) el else it })
 
 /**
- * The full-screen editor of one format. [onClose] leaves without saving (the editor has already asked about unsaved
- * changes); [onSaved] says the format was stored (the caller then closes the editor).
+ * The full-screen editor of one style (a FlexPosterStyle). [onClose] leaves without saving (the editor has already asked about unsaved
+ * changes); [onSaved] says the poster style was stored (the caller then closes the editor).
  */
 @Composable
-internal fun FlexFormatEditor(
-    initial: FlexFormat,
+internal fun FlexStyleEditor(
+    initial: FlexPosterStyle,
     onClose: () -> Unit,
     onSaved: () -> Unit,
     onHome: () -> Unit,
@@ -136,15 +160,19 @@ internal fun FlexFormatEditor(
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences(EDITOR_PREFS, Context.MODE_PRIVATE) }
 
+    val pagerState = rememberPagerState(initialPage = PAGE_TEXT) { EditorPages.size }
+    val themeScroll = rememberScrollState()
+    val textScroll = rememberScrollState()
+    val decoScroll = rememberScrollState()
     var draft by remember { mutableStateOf(initial) }
-    val history = remember { UndoStack<FlexFormat>() }
+    val history = remember { UndoStack<FlexPosterStyle>() }
     /** How long the preview waits after a change before it is drawn again (a longer wait while typing). */
     val renderDelay = remember { longArrayOf(120L) }
 
     var selTile by remember { mutableStateOf<FlexBlockType?>(null) }
     var selElementId by remember { mutableStateOf<String?>(null) }
     var selBlockId by remember { mutableStateOf<Int?>(null) }
-    var panel by remember { mutableStateOf(PanelMode.COLLAPSED) }
+    var panel by remember { mutableStateOf(PanelMode.HALF) }
     var aspect by remember { mutableStateOf(FlexAspect.PORTRAIT) }
     var dark by remember { mutableStateOf(true) }
     var exportSize by remember { mutableStateOf(false) }
@@ -154,7 +182,7 @@ internal fun FlexFormatEditor(
     var saving by remember { mutableStateOf(false) }
     var banner by remember { mutableStateOf(!prefs.getBoolean(HINT_SEEN, false)) }
 
-    fun edit(next: FlexFormat, continuous: Boolean, slow: Boolean) {
+    fun edit(next: FlexPosterStyle, continuous: Boolean, slow: Boolean) {
         val now = draft
         if (next == now) return
         history.push(now, continuous)
@@ -200,22 +228,20 @@ internal fun FlexFormatEditor(
         selTile = null
         selElementId = id
         selBlockId = block
+        // A decoration's properties are on the Decorations page: go there.
+        if (pagerState.currentPage != PAGE_DECOS) scope.launch { pagerState.animateScrollToPage(PAGE_DECOS) }
     }
 
-    // The panel opens with a selection and closes up without one.
+    // A selection opens a closed-up panel (the panel stays as it is when the selection goes).
     LaunchedEffect(hasSel) {
-        if (hasSel) {
-            if (panel == PanelMode.COLLAPSED) panel = PanelMode.HALF
-        } else if (panel == PanelMode.HALF) {
-            panel = PanelMode.COLLAPSED
-        }
+        if (hasSel && panel == PanelMode.COLLAPSED) panel = PanelMode.HALF
     }
 
     // The sample poster: content and pictures once, the tiling per size and set of tile types, the picture per draft.
-    val sample by produceState<FmtEdSample?>(null) {
-        value = runCatching { fmtEdLoadSample(context) }.getOrNull()
+    val sample by produceState<StyleEdSample?>(null) {
+        value = runCatching { styleEdLoadSample(context) }.getOrNull()
     }
-    val types = typeOverride ?: fmtEdDefaultTypes(aspect)
+    val types = typeOverride ?: styleEdDefaultTypes(aspect)
     // What of the draft changes the tiling: wrappers lengthen text, the font changes its width, insets take room. Decorations
     // do not, so moving one never refits.
     val fitKey = remember(draft) { draft.copy(name = "", elements = emptyList(), updatedAt = 0L) }
@@ -223,13 +249,14 @@ internal fun FlexFormatEditor(
         val s = sample ?: return@produceState
         // After the first fit, wait for the typing to pause before fitting again.
         if (value != null) delay(350L)
-        val format = draft
+        val posterStyle = draft
         value = withContext(Dispatchers.Default) {
-            val spec = FlexSpec(flexStyleOf(FlexPalettes.Midnight, aspect), fmtEdBlocks(s.content, types))
-            fittedTo(FlexFormats.preview(spec, format), s.content, s.assets)
+            val base = flexStyleOf(FlexPalettes.Midnight, aspect)
+            val spec = FlexSpec(posterStyle.theme?.let { base.withThemeOf(it) } ?: base, styleEdBlocks(s.content, types))
+            fittedTo(FlexPosterStyles.preview(spec, posterStyle), s.content, s.assets)
         }
     }
-    var frame by remember { mutableStateOf<FmtEdFrame?>(null) }
+    var frame by remember { mutableStateOf<StyleEdFrame?>(null) }
     val renderLock = remember { Mutex() }
     LaunchedEffect(sample, fitted, dark, draft, exportSize, dragging) {
         val s = sample ?: return@LaunchedEffect
@@ -237,11 +264,11 @@ internal fun FlexFormatEditor(
         // A finger is down on a decoration: the outline follows it, the picture is made again when it lifts.
         if (dragging) return@LaunchedEffect
         if (frame != null) delay(renderDelay[0])
-        val look = fmtEdLook(f, dark)
-        val format = draft
-        val width = fmtEdBitmapWidth(f.style.aspect, exportSize)
+        val posterStyle = draft
+        val look = styleEdLook(f, dark, posterStyle.theme)
+        val width = styleEdBitmapWidth(f.style.aspect, exportSize)
         val made = renderLock.withLock {
-            withContext(Dispatchers.Default) { runCatching { fmtEdRender(look, format, s, width) }.getOrNull() }
+            withContext(Dispatchers.Default) { runCatching { styleEdRender(look, posterStyle, s, width) }.getOrNull() }
         }
         if (made != null) frame = made
     }
@@ -250,14 +277,14 @@ internal fun FlexFormatEditor(
     val nameOk = draft.name.isNotBlank()
     val canSave = dirty && nameOk && !saving
     val reason = when {
-        !nameOk -> "A format needs a name"
+        !nameOk -> "A style needs a name"
         !dirty -> "Nothing changed yet"
         else -> null
     }
 
     fun leave() {
         val id = initial.id
-        CoroutineScope(Dispatchers.IO).launch { runCatching { FlexFormatStore(appContext).discardUnsaved(id) } }
+        CoroutineScope(Dispatchers.IO).launch { runCatching { FlexPosterStyleStore(appContext).discardUnsaved(id) } }
         onClose()
     }
 
@@ -270,13 +297,13 @@ internal fun FlexFormatEditor(
         saving = true
         val toSave = draft.copy(name = draft.name.trim())
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { FlexFormatStore(appContext).save(toSave) }.isSuccess }
+            val ok = withContext(Dispatchers.IO) { runCatching { FlexPosterStyleStore(appContext).save(toSave) }.isSuccess }
             saving = false
             if (ok) {
-                Toast.makeText(context, "Format saved", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Style saved", Toast.LENGTH_SHORT).show()
                 onSaved()
             } else {
-                Toast.makeText(context, "Couldn't save the format", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Couldn't save the style", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -287,9 +314,9 @@ internal fun FlexFormatEditor(
     BackHandler(enabled = hasSel) { clearSelection() }
 
     // The panel's height is read in layout, so the animation moves no composition.
-    val level = remember { Animatable(0f) }
+    val level = remember { Animatable(1f) }
     var posterOn by remember { mutableStateOf(true) }
-    var bodyOn by remember { mutableStateOf(false) }
+    var bodyOn by remember { mutableStateOf(true) }
     LaunchedEffect(panel) {
         if (panel != PanelMode.FULL) posterOn = true
         if (panel != PanelMode.COLLAPSED) bodyOn = true
@@ -299,16 +326,17 @@ internal fun FlexFormatEditor(
     }
 
     val planNow = frame?.plan
-    val rulePreview = remember(aspect, dark, planNow) {
-        FmtEdRulePreview(
-            dark = fmtEdLookStyle(aspect, true),
-            light = fmtEdLookStyle(aspect, false),
+    val themeNow = draft.theme
+    val rulePreview = remember(aspect, dark, planNow, themeNow) {
+        StyleEdRulePreview(
+            dark = styleEdLookStyle(aspect, true, themeNow),
+            light = styleEdLookStyle(aspect, false, themeNow),
             cardW = planNow?.width ?: aspect.width.toFloat(),
             cardH = planNow?.height ?: (if (aspect.height > 0) aspect.height.toFloat() else 1350f),
             showDark = dark
         )
     }
-    val ctx = FmtEdCtx(
+    val ctx = StyleEdCtx(
         draft = draft,
         latest = { draft },
         selTile = selTile,
@@ -320,13 +348,24 @@ internal fun FlexFormatEditor(
         selectElement = { id -> pickElement(id, null) },
         selectTile = { t -> pickTile(t) }
     )
+    val subPages = remember(pagerState) {
+        SubPageBar(
+            pages = EditorPages,
+            position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+            onSelect = { index ->
+                if (panel == PanelMode.COLLAPSED) panel = PanelMode.HALF
+                scope.launch { pagerState.animateScrollToPage(index) }
+            }
+        )
+    }
 
     ScreenScaffold(
-        title = draft.name.ifBlank { "New format" },
-        subtitle = "Format",
+        title = draft.name.ifBlank { "New style" },
+        subtitle = "Style",
         onBack = { requestClose() },
         onHome = onHome,
         onOpenSettings = onOpenSettings,
+        subPages = subPages,
         topBarActions = {
             IconButton(onClick = { requestClose() }) { Icon(Icons.Default.Close, contentDescription = "Discard") }
             IconButton(enabled = canSave, onClick = { save() }) { Icon(Icons.Default.Check, contentDescription = "Save") }
@@ -348,6 +387,7 @@ internal fun FlexFormatEditor(
                         },
                         dark = dark,
                         onDark = { dark = it },
+                        themed = draft.theme != null,
                         exportSize = exportSize,
                         onExportSize = { exportSize = !exportSize },
                         types = types,
@@ -371,7 +411,7 @@ internal fun FlexFormatEditor(
                             val fr = frame
                             if (el != null && fr != null) {
                                 val step = fr.plan.width * 0.01f
-                                fmtEdNudge(el, fr, selBlockId, dx * step, dy * step, centre)?.let { edit(draft.withElement(it), true, false) }
+                                styleEdNudge(el, fr, selBlockId, dx * step, dy * step, centre)?.let { edit(draft.withElement(it), true, false) }
                             }
                         },
                         canUndo = history.canUndo,
@@ -398,9 +438,11 @@ internal fun FlexFormatEditor(
             ) {
                 PanelHeader(
                     title = when {
-                        selElement != null -> "Decoration: " + fmtEdTitle(selElement)
+                        selElement != null -> "Decoration: " + styleEdTitle(selElement)
                         selTile != null -> "Tile: ${selTile?.label.orEmpty()}"
-                        else -> "Format settings"
+                        pagerState.currentPage == PAGE_THEME -> "Theme"
+                        pagerState.currentPage == PAGE_DECOS -> "Decorations"
+                        else -> "Text and style settings"
                     },
                     hasSelection = hasSel,
                     panel = panel,
@@ -408,14 +450,27 @@ internal fun FlexFormatEditor(
                     onDeselect = { clearSelection() }
                 )
                 if (bodyOn) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        FmtEdPanelBody(ctx)
-                        Spacer(modifier = Modifier.height(Space.xl))
+                    HorizontalPager(state = pagerState, modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()) { page ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(
+                                    when (page) {
+                                        PAGE_THEME -> themeScroll
+                                        PAGE_DECOS -> decoScroll
+                                        else -> textScroll
+                                    }
+                                )
+                        ) {
+                            when (page) {
+                                PAGE_THEME -> StyleEdThemePage(ctx)
+                                PAGE_DECOS -> StyleEdDecorationsPage(ctx)
+                                else -> StyleEdTextPage(ctx)
+                            }
+                            Spacer(modifier = Modifier.height(Space.xl))
+                        }
                     }
                 }
             }
@@ -427,7 +482,7 @@ internal fun FlexFormatEditor(
         AlertDialog(
             onDismissRequest = { askDiscard = false },
             title = { Text("Discard changes?") },
-            text = { Text("Your changes to this format have not been saved.") },
+            text = { Text("Your changes to this style have not been saved.") },
             confirmButton = {
                 TextButton(onClick = {
                     askDiscard = false
@@ -445,11 +500,12 @@ internal fun FlexFormatEditor(
 
 @Composable
 private fun EditorPreviewArea(
-    frame: FmtEdFrame?,
+    frame: StyleEdFrame?,
     aspect: FlexAspect,
     onAspect: (FlexAspect) -> Unit,
     dark: Boolean,
     onDark: (Boolean) -> Unit,
+    themed: Boolean,
     exportSize: Boolean,
     onExportSize: () -> Unit,
     types: Set<FlexBlockType>,
@@ -497,11 +553,15 @@ private fun EditorPreviewArea(
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                FilterChip(selected = dark, onClick = { onDark(true) }, label = { Text("Dark") })
-            }
-            item {
-                FilterChip(selected = !dark, onClick = { onDark(false) }, label = { Text("Light") })
+            if (themed) {
+                item { Text("Showing the style's theme", style = MaterialTheme.typography.labelMedium) }
+            } else {
+                item {
+                    FilterChip(selected = dark, onClick = { onDark(true) }, label = { Text("Dark") })
+                }
+                item {
+                    FilterChip(selected = !dark, onClick = { onDark(false) }, label = { Text("Light") })
+                }
             }
             item { Text("Tiles:", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = Space.sm)) }
             items(FlexBlockType.entries) { t ->
@@ -553,7 +613,7 @@ private fun EditorPreviewArea(
                 val w = minOf(maxWidth, maxHeight * ratio)
                 val h = w / ratio
                 FlexPinchBox(enabled = exportSize, modifier = Modifier.fillMaxSize()) {
-                    FmtEdPreview(
+                    StyleEdPreview(
                         frame = frame,
                         selTile = selTile,
                         selElement = selElement,

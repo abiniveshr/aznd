@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.ashrdev.aznd.ui.common.tiling.TileTree
+import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Button
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.theme.ThemeColor
@@ -149,16 +150,23 @@ internal fun FlexConfigureDialog(
     // The preview: the first picture at once, later ones after a short wait so typing does not redraw it per letter.
     val content by rememberUpdatedState(previewContent)
     var shot by remember { mutableStateOf<PreviewShot?>(null) }
+    var failed by remember { mutableStateOf(false) }
     LaunchedEffect(bindings, spec) {
         if (shot != null) delay(PREVIEW_DEBOUNCE_MS)
         val next = withContext(Dispatchers.Default) {
             runCatching { renderPreview(context, spec.bound(bindings), content(bindings), steps.map { it.id }) }.getOrNull()
         }
         if (next != null) shot = next
+        failed = next == null
     }
 
+    // Leaving with choices made asks first (the choices are lost); with none made it just leaves.
+    var askLeave by remember { mutableStateOf(false) }
+    fun leave() {
+        if (bindings != initial) askLeave = true else onCancel()
+    }
     fun goBack() {
-        if (index > 0) step = index - 1 else onCancel()
+        if (index > 0) step = index - 1 else leave()
     }
 
     Dialog(
@@ -172,11 +180,11 @@ internal fun FlexConfigureDialog(
         ) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.xs)) {
-                    IconButton(onClick = onCancel) { Icon(Icons.Default.Close, contentDescription = "Cancel") }
+                    IconButton(onClick = { leave() }) { Icon(Icons.Default.Close, contentDescription = "Cancel") }
                     Text("Set up your poster", style = MaterialTheme.typography.titleLarge)
                 }
 
-                PreviewArea(shot = shot, currentId = block.id)
+                PreviewArea(shot = shot, currentId = block.id, failed = failed)
 
                 Column(
                     modifier = Modifier
@@ -214,25 +222,48 @@ internal fun FlexConfigureDialog(
                                 if (default != null) acc + (b.id to default) else acc - b.id
                             }
                             onDone(defaults)
-                        }) { Text("Skip") }
+                        }) { Text("Use defaults") }
                     }
                     Button(onClick = { if (last) onDone(bindings) else step = index + 1 }) { Text(if (last) "Done" else "Next") }
                 }
             }
         }
     }
+
+    if (askLeave) {
+        AlertDialog(
+            onDismissRequest = { askLeave = false },
+            title = { Text("Leave without your choices?") },
+            text = { Text("What you picked here is not kept. The poster starts with its default choices.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askLeave = false
+                    onCancel()
+                }) { Text("Leave", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Keep choosing") } }
+        )
+    }
 }
 
 /** The small poster with the card of [currentId] lit: everything else dimmed, the card outlined. */
 @Composable
-private fun PreviewArea(shot: PreviewShot?, currentId: Int) {
+private fun PreviewArea(shot: PreviewShot?, currentId: Int, failed: Boolean) {
     val primary = MaterialTheme.colorScheme.primary
     Box(
         modifier = Modifier.fillMaxWidth().height(230.dp).padding(horizontal = Space.lg, vertical = Space.xs),
         contentAlignment = Alignment.Center
     ) {
         if (shot == null) {
-            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+            if (failed) {
+                Text(
+                    "Couldn't draw the preview. You can still make your choices.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+            }
         } else {
             Box(modifier = Modifier.aspectRatio(shot.width / shot.height.coerceAtLeast(1f))) {
                 Image(
@@ -257,8 +288,8 @@ private fun PreviewArea(shot: PreviewShot?, currentId: Int) {
 }
 
 /**
- * One card's data choice, by what the card needs (see [dataNeed]): a title and date, a text, a workout, the lifts, a
- * routine, streaks, a graph's variables, a photo, a calendar's days and period, or a day note's streak. Draws nothing
+ * One card's data choice, by what the card needs (see [dataNeed]): a title and date, a text, a session, the lifts, a
+ * workout, streaks, a graph's variables, a photo, a calendar's days and period, or a day note's streak. Draws nothing
  * for a card with nothing to choose. [binding] is the card's current choice; [onChange] gets the changed copy.
  */
 @Composable
@@ -286,7 +317,7 @@ internal fun FlexDataChoice(
                 FlexSessionPicker(
                     sessions = library.sessions,
                     selectedId = selected,
-                    // Another workout has other exercises: back to all of them.
+                    // Another session has other exercises: back to all of them.
                     onPick = { id -> onChange(binding.copy(sessionId = id, exerciseNames = null)) }
                 )
                 FlexSessionExercisesPicker(
@@ -302,10 +333,10 @@ internal fun FlexDataChoice(
                 autoLimit = block.limit,
                 onChange = { names -> onChange(binding.copy(exerciseNames = names)) }
             )
-            FlexDataNeed.ROUTINE -> FlexRoutinePicker(
-                routines = library.routines,
-                selectedId = binding.routineId,
-                onPick = { id -> onChange(binding.copy(routineId = id)) }
+            FlexDataNeed.WORKOUT -> FlexWorkoutPicker(
+                workouts = library.workouts,
+                selectedId = binding.workoutId,
+                onPick = { id -> onChange(binding.copy(workoutId = id)) }
             )
             FlexDataNeed.STREAKS -> FlexStreaksPicker(
                 streaks = library.streaks,

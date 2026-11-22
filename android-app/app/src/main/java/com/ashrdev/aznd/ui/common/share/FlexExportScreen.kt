@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.saveImageToDevice
@@ -94,6 +95,7 @@ internal fun FlexExportScreen(
     var made by remember { mutableStateOf<MadeFile?>(null) }
     BackHandler { onBack() }
 
+    var previewFailed by remember(spec, content) { mutableStateOf(false) }
     val preview by produceState<Bitmap?>(null, spec, content) {
         value = withContext(Dispatchers.Default) {
             runCatching {
@@ -101,6 +103,7 @@ internal fun FlexExportScreen(
                 FlexExport.render(spec, content, assets, short = PREVIEW_SHORT)
             }.getOrNull()
         }
+        previewFailed = value == null
     }
 
     /** Makes (or reuses) the file for the picked size and format, then hands its uri to [then]. */
@@ -176,6 +179,13 @@ internal fun FlexExportScreen(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
+                } else if (previewFailed) {
+                    Text(
+                        "Couldn't draw the preview. Sharing may still work; try it, or go back and change the poster.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
                 } else {
                     CircularProgressIndicator(modifier = Modifier.size(28.dp))
                 }
@@ -193,6 +203,7 @@ internal fun FlexExportScreen(
                 )
             }
 
+            Text("Size (shorter side, px)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 FLEX_EXPORT_SIZES.forEach { size ->
                     FilterChip(
@@ -202,6 +213,14 @@ internal fun FlexExportScreen(
                     )
                 }
             }
+            if (short == FLEX_EXPORT_SIZES.last()) {
+                Text(
+                    "The biggest size takes longer to make and needs more memory. If it fails, pick a smaller one.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text("Format", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 FlexImageFormat.entries.forEach { f ->
                     FilterChip(
@@ -212,6 +231,16 @@ internal fun FlexExportScreen(
                 }
             }
 
+            if (busy) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Making the image\u2026", style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Button(
                 onClick = { export { uri -> FlexExport.share(context, uri) } },
                 enabled = !busy,

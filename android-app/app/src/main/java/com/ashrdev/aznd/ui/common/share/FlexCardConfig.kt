@@ -216,11 +216,10 @@ internal fun FlexCardConfig(
                         }
                         block.flagText?.let { label -> SwitchRow(label, block.flag) { on -> edit { it.copy(flag = on) } } }
                         if (!dataBound && (type == FlexBlockType.HEADER || type == FlexBlockType.TEXT)) {
-                            OutlinedTextField(
+                            FlexTextField(
                                 value = block.text,
-                                onValueChange = { t -> edit(continuous = true) { it.copy(text = t.take(300)) } },
-                                label = { Text(if (type == FlexBlockType.TEXT) "Text" else "Title (empty = default)") },
-                                modifier = Modifier.fillMaxWidth()
+                                onCommit = { t -> edit(continuous = true) { it.copy(text = t.take(300)) } },
+                                label = if (type == FlexBlockType.TEXT) "Text" else "Title (empty = default)"
                             )
                         }
                         if (type == FlexBlockType.PHOTO) {
@@ -513,6 +512,7 @@ private fun GraphOptions(
     val missing = remember(main, other, cfg.range) {
         listOfNotNull(main, other).filter { !hasPointsIn(it, cfg.range) }.map { noDataText(it, cfg.range) }
     }
+    if (first == null) ConfigHint("Pick a variable first to compare it with another.")
     missing.forEach { ConfigHint(it) }
 }
 
@@ -625,6 +625,7 @@ private fun CalendarOptions(
             }
         }
     }
+    if (choices.isEmpty()) ConfigHint("Every ${zoomName(view.zoom).lowercase()} of these days is on the poster already.")
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -71,52 +72,48 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /*
- * The sections of the format editor's bottom panel (see FlexFormatEditor.kt): Name and font, Text styles (per role, and per
- * card type), Elements (the decorations) and the selected decoration's properties, Space (the insets).
+ * The Text and Decorations pages of the style editor's bottom panel (see FlexStyleEditor.kt): Text styles (per role, and per
+ * card type), Name and font, Space (the insets); the decorations and the selected decoration's properties.
  */
 
 /** Everything the panel's sections read and change, handed over by the editor. */
-internal class FmtEdCtx(
-    val draft: FlexFormat,
+internal class StyleEdCtx(
+    val draft: FlexPosterStyle,
     /** The draft as it is right now (read inside callbacks, so quick edits never act on a stale copy). */
-    val latest: () -> FlexFormat,
+    val latest: () -> FlexPosterStyle,
     val selTile: FlexBlockType?,
     val selElement: FlexElement?,
-    val frame: FmtEdFrame?,
+    val frame: StyleEdFrame?,
     val selBlockId: Int?,
-    val preview: FmtEdRulePreview,
+    val preview: StyleEdRulePreview,
     /** Replaces the draft: (next, continuous, slow). Continuous edits (sliders, typing) merge into one undo step; slow ones wait longer before the preview redraws. */
-    val edit: (FlexFormat, Boolean, Boolean) -> Unit,
+    val edit: (FlexPosterStyle, Boolean, Boolean) -> Unit,
     val selectElement: (String) -> Unit,
     val selectTile: (FlexBlockType?) -> Unit
 )
 
-/** The panel's scrolling content for the current selection. */
+/** The standard padding and spacing of a page's content. */
 @Composable
-internal fun FmtEdPanelBody(c: FmtEdCtx) {
-    val el = c.selElement
+internal fun StyleEdPage(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Space.lg),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
-    ) {
-        if (el != null) {
-            key(el.id) {
-                FlexFoldSection("Selected decoration", fmtEdTitle(el), initiallyOpen = true) { ElementProps(c, el) }
-            }
-        }
-        key(c.selTile, el == null) {
+        verticalArrangement = Arrangement.spacedBy(Space.md),
+        content = content
+    )
+}
+
+/** The Text page (the middle one): the text styles, the name and font, the space. */
+@Composable
+internal fun StyleEdTextPage(c: StyleEdCtx) {
+    StyleEdPage {
+        key(c.selTile) {
             FlexFoldSection(
                 "Text styles",
                 if (c.selTile != null) "For ${c.selTile.label} tiles" else "${c.draft.roles.size} styled",
-                initiallyOpen = el == null
+                initiallyOpen = true
             ) { TextStylesSection(c) }
-        }
-        key(el != null) {
-            FlexFoldSection("Decorations", "${c.draft.elements.size} of $FLEX_FORMAT_MAX_ELEMENTS", initiallyOpen = el != null) {
-                ElementsSection(c)
-            }
         }
         FlexFoldSection("Name and font", c.draft.name.ifBlank { "No name" } + " · " + (c.draft.font?.label ?: "Poster's font")) {
             NameFontSection(c)
@@ -125,12 +122,37 @@ internal fun FmtEdPanelBody(c: FmtEdCtx) {
     }
 }
 
+/** The Decorations page (the right one): the selected decoration's properties, then the list and the add buttons. */
+@Composable
+internal fun StyleEdDecorationsPage(c: StyleEdCtx) {
+    val el = c.selElement
+    StyleEdPage {
+        if (el != null) {
+            key(el.id) {
+                FlexFoldSection("Selected decoration", styleEdTitle(el), initiallyOpen = true) { ElementProps(c, el) }
+            }
+        }
+        key(el != null) {
+            FlexFoldSection("Decorations", "${c.draft.elements.size} of $FLEX_POSTER_STYLE_MAX_ELEMENTS", initiallyOpen = true) {
+                ElementsSection(c)
+            }
+        }
+        if (el == null) {
+            Text(
+                "Tap a decoration on the poster to move, scale or turn it. Everything you can drag also has sliders here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Name and font, Space
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun NameFontSection(c: FmtEdCtx) {
+private fun NameFontSection(c: StyleEdCtx) {
     OutlinedTextField(
         value = c.draft.name,
         onValueChange = { v -> c.edit(c.latest().copy(name = v), true, true) },
@@ -139,7 +161,7 @@ private fun NameFontSection(c: FmtEdCtx) {
         modifier = Modifier.fillMaxWidth()
     )
     if (c.draft.name.isBlank()) {
-        Text("A format needs a name", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text("A style needs a name", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
     FontPicker(
         label = "Font",
@@ -155,11 +177,11 @@ private fun NameFontSection(c: FmtEdCtx) {
 }
 
 @Composable
-private fun SpaceSection(c: FmtEdCtx) {
-    LabeledSlider("Reserve top", "${c.draft.insetTop} px", c.draft.insetTop.toFloat(), 0f..FLEX_FORMAT_MAX_INSET.toFloat()) { v ->
+private fun SpaceSection(c: StyleEdCtx) {
+    LabeledSlider("Reserve top", "${c.draft.insetTop} px", c.draft.insetTop.toFloat(), 0f..FLEX_POSTER_STYLE_MAX_INSET.toFloat()) { v ->
         c.edit(c.latest().copy(insetTop = v.roundToInt()), true, false)
     }
-    LabeledSlider("Reserve bottom", "${c.draft.insetBottom} px", c.draft.insetBottom.toFloat(), 0f..FLEX_FORMAT_MAX_INSET.toFloat()) { v ->
+    LabeledSlider("Reserve bottom", "${c.draft.insetBottom} px", c.draft.insetBottom.toFloat(), 0f..FLEX_POSTER_STYLE_MAX_INSET.toFloat()) { v ->
         c.edit(c.latest().copy(insetBottom = v.roundToInt()), true, false)
     }
     Text(
@@ -183,7 +205,7 @@ private fun roleNote(role: FlexTextRole): String? = when (role) {
 }
 
 /** [f] with [role] (of [tile]'s own styles when [tile] is not null) set to [style]; null removes it. */
-internal fun fmtEdWithRole(f: FlexFormat, tile: FlexBlockType?, role: FlexTextRole, style: FlexRoleStyle?): FlexFormat {
+internal fun styleEdWithRole(f: FlexPosterStyle, tile: FlexBlockType?, role: FlexTextRole, style: FlexRoleStyle?): FlexPosterStyle {
     if (tile == null) {
         return f.copy(roles = if (style == null) f.roles - role else f.roles + (role to style))
     }
@@ -193,7 +215,7 @@ internal fun fmtEdWithRole(f: FlexFormat, tile: FlexBlockType?, role: FlexTextRo
 }
 
 @Composable
-private fun TextStylesSection(c: FmtEdCtx) {
+private fun TextStylesSection(c: StyleEdCtx) {
     val tile = c.selTile
     val roles = remember(tile) { if (tile != null) tile.textRoles() else FlexTextRole.entries.toList() }
     var picked by remember(tile) { mutableStateOf<FlexTextRole?>(null) }
@@ -218,7 +240,7 @@ private fun TextStylesSection(c: FmtEdCtx) {
         label = "Text",
         options = roles,
         selected = role,
-        optionLabel = { "${it.label} · ${it.example}" },
+        optionLabel = { if (it.label.contains(it.example, ignoreCase = true)) it.label else "${it.label} · ${it.example}" },
         onSelect = { picked = it }
     )
     roleNote(role)?.let {
@@ -230,12 +252,12 @@ private fun TextStylesSection(c: FmtEdCtx) {
     val effective = (if (tile != null) base.roleStyle(role, tile) else base.roles[role])
     val style = effective ?: FlexRoleStyle()
 
-    /** Changes the style being edited: the tile's own when it has one, else the format-wide one. */
+    /** Changes the style being edited: the tile's own when it has one, else the poster style-wide one. */
     fun write(continuous: Boolean, slow: Boolean, change: (FlexRoleStyle) -> FlexRoleStyle) {
         val b = c.latest()
         val own = tile != null && b.tileRoles[tile]?.containsKey(role) == true
         val cur = (if (tile != null) b.roleStyle(role, tile) else b.roles[role]) ?: FlexRoleStyle()
-        c.edit(fmtEdWithRole(b, if (own) tile else null, role, change(cur)), continuous, slow)
+        c.edit(styleEdWithRole(b, if (own) tile else null, role, change(cur)), continuous, slow)
     }
 
     if (tile != null) {
@@ -243,13 +265,13 @@ private fun TextStylesSection(c: FmtEdCtx) {
             val b = c.latest()
             if (on) {
                 val now = b.roleStyle(role, tile) ?: FlexRoleStyle()
-                c.edit(fmtEdWithRole(b, tile, role, now), false, false)
+                c.edit(styleEdWithRole(b, tile, role, now), false, false)
             } else {
-                c.edit(fmtEdWithRole(b, tile, role, null), false, false)
+                c.edit(styleEdWithRole(b, tile, role, null), false, false)
             }
         }
         Text(
-            if (overriding) "This style belongs to ${tile.label} tiles; the format's style is left alone."
+            if (overriding) "This style belongs to ${tile.label} tiles; the style's own text style is left alone."
             else "Off: changes here apply to every tile that draws ${role.label.lowercase()}.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -301,20 +323,20 @@ private fun TextStylesSection(c: FmtEdCtx) {
         label = "Font",
         options = listOf<FlexFont?>(null) + FlexFont.entries,
         selected = style.font,
-        optionLabel = { it?.label ?: "Format font" },
+        optionLabel = { it?.label ?: "Style font" },
         onSelect = { f -> write(false, false) { it.copy(font = f) } }
     )
-    FmtEdColorRuleField("Text colour", style.textColor, c.preview, noneLabel = "The tile's own colour") { r ->
+    StyleEdColorRuleField("Text colour", style.textColor, c.preview, noneLabel = "The tile's own colour") { r ->
         write(true, false) { it.copy(textColor = r) }
     }
-    FmtEdColorRuleField("Tag colour", style.tagColor, c.preview, noneLabel = "The text colour, dimmed") { r ->
+    StyleEdColorRuleField("Tag colour", style.tagColor, c.preview, noneLabel = "The text colour, dimmed") { r ->
         write(true, false) { it.copy(tagColor = r) }
     }
     TextButton(
         onClick = {
             val b = c.latest()
             val own = tile != null && b.tileRoles[tile]?.containsKey(role) == true
-            c.edit(fmtEdWithRole(b, if (own) tile else null, role, null), false, false)
+            c.edit(styleEdWithRole(b, if (own) tile else null, role, null), false, false)
         },
         enabled = effective != null
     ) { Text("Reset this style") }
@@ -327,7 +349,7 @@ private fun TextStylesSection(c: FmtEdCtx) {
 private fun FlexElement.layerLabel(): String = layer.label
 
 /** A short name for the decoration in lists. */
-internal fun fmtEdTitle(e: FlexElement): String = when (e) {
+internal fun styleEdTitle(e: FlexElement): String = when (e) {
     is FlexElement.Image -> "PNG: ${e.path}"
     is FlexElement.Text -> "Text: " + e.text.take(24)
     is FlexElement.Shape -> e.kind.label
@@ -338,18 +360,18 @@ private fun anchorLabel(a: FlexAnchor): String = when (a) {
     is FlexAnchor.Tile -> "Every ${a.type.label} tile"
 }
 
-private fun fmtEdCopyOf(e: FlexElement): FlexElement = when (e) {
+private fun styleEdCopyOf(e: FlexElement): FlexElement = when (e) {
     is FlexElement.Image -> e.copy(id = newFlexElementId(), x = e.x + 0.03f, y = e.y + 0.03f)
     is FlexElement.Text -> e.copy(id = newFlexElementId(), x = e.x + 0.03f, y = e.y + 0.03f)
     is FlexElement.Shape -> e.copy(id = newFlexElementId(), x = e.x + 0.03f, y = e.y + 0.03f)
 }
 
 @Composable
-private fun ElementsSection(c: FmtEdCtx) {
+private fun ElementsSection(c: StyleEdCtx) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val elements = c.draft.elements
-    val full = elements.size >= FLEX_FORMAT_MAX_ELEMENTS
+    val full = elements.size >= FLEX_POSTER_STYLE_MAX_ELEMENTS
     var askDelete by remember { mutableStateOf<String?>(null) }
     var shapeMenu by remember { mutableStateOf(false) }
 
@@ -358,7 +380,7 @@ private fun ElementsSection(c: FmtEdCtx) {
 
     fun add(el: FlexElement) {
         val b = c.latest()
-        if (b.elements.size >= FLEX_FORMAT_MAX_ELEMENTS) return
+        if (b.elements.size >= FLEX_POSTER_STYLE_MAX_ELEMENTS) return
         c.edit(b.copy(elements = b.elements + el), false, false)
         c.selectElement(el.id)
     }
@@ -378,9 +400,9 @@ private fun ElementsSection(c: FmtEdCtx) {
         scope.launch {
             val made = withContext(Dispatchers.IO) {
                 val id = c.latest().id
-                val name = FlexFormatFiles.importPng(context, id, uri)
+                val name = FlexPosterStyleFiles.importPng(context, id, uri)
                 if (name == null) null else {
-                    val bmp = FlexFormatFiles.bitmap(id, name)
+                    val bmp = FlexPosterStyleFiles.bitmap(id, name)
                     val ratio = if (bmp != null && bmp.width > 0) bmp.height.toFloat() / bmp.width else 1f
                     name to ratio
                 }
@@ -416,7 +438,7 @@ private fun ElementsSection(c: FmtEdCtx) {
     elements.forEachIndexed { i, e ->
         key(e.id) {
             ElementRow(
-                formatId = c.draft.id,
+                posterStyleId = c.draft.id,
                 e = e,
                 selected = c.selElement?.id == e.id,
                 canUp = i > 0,
@@ -427,8 +449,8 @@ private fun ElementsSection(c: FmtEdCtx) {
                 onDuplicate = {
                     val b = c.latest()
                     val at = b.elements.indexOfFirst { it.id == e.id }
-                    if (at >= 0 && b.elements.size < FLEX_FORMAT_MAX_ELEMENTS) {
-                        val copy = fmtEdCopyOf(b.elements[at])
+                    if (at >= 0 && b.elements.size < FLEX_POSTER_STYLE_MAX_ELEMENTS) {
+                        val copy = styleEdCopyOf(b.elements[at])
                         val list = b.elements.toMutableList()
                         list.add(at + 1, copy)
                         c.edit(b.copy(elements = list), false, false)
@@ -469,7 +491,7 @@ private fun ElementsSection(c: FmtEdCtx) {
         }
     }
     Text(
-        if (full) "Up to $FLEX_FORMAT_MAX_ELEMENTS decorations per format."
+        if (full) "Up to $FLEX_POSTER_STYLE_MAX_ELEMENTS decorations per style."
         else if (c.selTile != null) "New decorations are attached to ${c.selTile.label} tiles. Change it under Place on."
         else "PNGs keep their transparency.",
         style = MaterialTheme.typography.bodySmall,
@@ -481,7 +503,7 @@ private fun ElementsSection(c: FmtEdCtx) {
         AlertDialog(
             onDismissRequest = { askDelete = null },
             title = { Text("Delete this PNG?") },
-            text = { Text("The picture is removed from this format. Undo brings it back until you save.") },
+            text = { Text("The picture is removed from this style. Undo brings it back until you save.") },
             confirmButton = {
                 TextButton(onClick = {
                     askDelete = null
@@ -505,7 +527,7 @@ private fun newShape(kind: FlexShapeKind, anchor: FlexAnchor): FlexElement.Shape
 
 @Composable
 private fun ElementRow(
-    formatId: String,
+    posterStyleId: String,
     e: FlexElement,
     selected: Boolean,
     canUp: Boolean,
@@ -529,9 +551,9 @@ private fun ElementRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.xs)
     ) {
-        ElementThumb(formatId, e)
+        ElementThumb(posterStyleId, e)
         Column(modifier = Modifier.weight(1f)) {
-            Text(fmtEdTitle(e), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(styleEdTitle(e), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 e.layerLabel() + " · " + anchorLabel(e.anchor),
                 style = MaterialTheme.typography.bodySmall,
@@ -542,13 +564,13 @@ private fun ElementRow(
         }
         // Reordering is two visible buttons (a drag does not work inside the scrolling panel).
         IconButton(onClick = onUp, enabled = canUp) {
-            Icon(Icons.Default.ArrowUpward, contentDescription = "Move ${fmtEdTitle(e)} earlier (drawn lower)")
+            Icon(Icons.Default.ArrowUpward, contentDescription = "Move ${styleEdTitle(e)} earlier (drawn lower)")
         }
         IconButton(onClick = onDown, enabled = canDown) {
-            Icon(Icons.Default.ArrowDownward, contentDescription = "Move ${fmtEdTitle(e)} later (drawn on top)")
+            Icon(Icons.Default.ArrowDownward, contentDescription = "Move ${styleEdTitle(e)} later (drawn on top)")
         }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More for ${fmtEdTitle(e)}") }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More for ${styleEdTitle(e)}") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
                     text = { Text("Duplicate") },
@@ -572,7 +594,7 @@ private fun ElementRow(
 }
 
 @Composable
-private fun ElementThumb(formatId: String, e: FlexElement) {
+private fun ElementThumb(posterStyleId: String, e: FlexElement) {
     val shape = MaterialTheme.shapes.small
     Box(
         modifier = Modifier
@@ -583,8 +605,8 @@ private fun ElementThumb(formatId: String, e: FlexElement) {
     ) {
         when (e) {
             is FlexElement.Image -> {
-                val bmp by produceState<ImageBitmap?>(null, formatId, e.path) {
-                    value = withContext(Dispatchers.IO) { FlexFormatFiles.bitmap(formatId, e.path)?.asImageBitmap() }
+                val bmp by produceState<ImageBitmap?>(null, posterStyleId, e.path) {
+                    value = withContext(Dispatchers.IO) { FlexPosterStyleFiles.bitmap(posterStyleId, e.path)?.asImageBitmap() }
                 }
                 val shown = bmp
                 if (shown != null) Image(bitmap = shown, contentDescription = null, modifier = Modifier.size(36.dp))
@@ -610,7 +632,7 @@ private fun ElementThumb(formatId: String, e: FlexElement) {
 private fun amount(v: Float, fraction: Boolean): String = if (fraction) "${(v * 100f).roundToInt()}%" else "${v.roundToInt()} px"
 
 @Composable
-private fun ElementProps(c: FmtEdCtx, e: FlexElement) {
+private fun ElementProps(c: StyleEdCtx, e: FlexElement) {
     val id = e.id
 
     /** Changes this decoration (as it is now, not as it was when the panel was drawn). */
@@ -643,7 +665,7 @@ private fun ElementProps(c: FmtEdCtx, e: FlexElement) {
             val f = c.frame ?: return@TextButton
             val b = c.latest().elements.firstOrNull { it.id == id } ?: return@TextButton
             val anc = RectF()
-            if (!fmtEdAnchorRect(b, f.plan, f.spec.blocks, c.selBlockId, anc)) return@TextButton
+            if (!styleEdAnchorRect(b, f.plan, f.spec.blocks, c.selBlockId, anc)) return@TextButton
             val box = RectF()
             flexElementRect(b, anc.left, anc.top, anc.width(), anc.height(), box)
             val aw = anc.width()
@@ -680,7 +702,7 @@ private fun ElementProps(c: FmtEdCtx, e: FlexElement) {
 }
 
 @Composable
-private fun TextProps(c: FmtEdCtx, e: FlexElement.Text, change: (Boolean, Boolean, (FlexElement) -> FlexElement) -> Unit) {
+private fun TextProps(c: StyleEdCtx, e: FlexElement.Text, change: (Boolean, Boolean, (FlexElement) -> FlexElement) -> Unit) {
     fun text(f: (FlexElement.Text) -> FlexElement.Text): (FlexElement) -> FlexElement = { cur -> if (cur is FlexElement.Text) f(cur) else cur }
     OutlinedTextField(
         value = e.text,
@@ -709,21 +731,21 @@ private fun TextProps(c: FmtEdCtx, e: FlexElement.Text, change: (Boolean, Boolea
         label = "Font",
         options = listOf<FlexFont?>(null) + FlexFont.entries,
         selected = e.font,
-        optionLabel = { it?.label ?: "Format font" },
+        optionLabel = { it?.label ?: "Style font" },
         onSelect = { f -> change(false, false, text { it.copy(font = f) }) }
     )
-    FmtEdColorRuleField("Colour", e.color, c.preview) { r ->
+    StyleEdColorRuleField("Colour", e.color, c.preview) { r ->
         if (r != null) change(true, false, text { it.copy(color = r) })
     }
 }
 
 @Composable
-private fun ShapeProps(c: FmtEdCtx, e: FlexElement.Shape, change: (Boolean, Boolean, (FlexElement) -> FlexElement) -> Unit) {
+private fun ShapeProps(c: StyleEdCtx, e: FlexElement.Shape, change: (Boolean, Boolean, (FlexElement) -> FlexElement) -> Unit) {
     fun shape(f: (FlexElement.Shape) -> FlexElement.Shape): (FlexElement) -> FlexElement = { cur -> if (cur is FlexElement.Shape) f(cur) else cur }
     Text("Shape", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     ChipChoice(FlexShapeKind.entries, e.kind, { it.label }) { k -> change(false, false, shape { it.copy(kind = k) }) }
-    FmtEdColorRuleField("Fill", e.fill, c.preview, noneLabel = "No fill") { r -> change(true, false, shape { it.copy(fill = r) }) }
-    FmtEdColorRuleField("Outline", e.stroke, c.preview, noneLabel = "No outline") { r -> change(true, false, shape { it.copy(stroke = r) }) }
+    StyleEdColorRuleField("Fill", e.fill, c.preview, noneLabel = "No fill") { r -> change(true, false, shape { it.copy(fill = r) }) }
+    StyleEdColorRuleField("Outline", e.stroke, c.preview, noneLabel = "No outline") { r -> change(true, false, shape { it.copy(stroke = r) }) }
     LabeledSlider("Outline width", "${e.strokeWidth.roundToInt()} px", e.strokeWidth, 0f..40f) { v ->
         change(true, false, shape { it.copy(strokeWidth = v) })
     }
