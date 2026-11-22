@@ -96,16 +96,16 @@ fun CustomExerciseListScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding() + Space.lg
+                    start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()
                 ),
-                verticalArrangement = Arrangement.spacedBy(Space.md)
+                verticalArrangement = Arrangement.spacedBy(Space.lg)
             ) {
                 items(items, key = { it.id }) { e ->
                     Card(modifier = Modifier.fillMaxWidth().clickable { onEdit(e.id) }) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.md),
-                            modifier = Modifier.padding(start = Space.md, top = Space.sm, bottom = Space.sm, end = Space.xs)
+                            horizontalArrangement = Arrangement.spacedBy(Space.lg),
+                            modifier = Modifier.padding(start = Space.lg, top = Space.lg, bottom = Space.lg, end = Space.xs)
                         ) {
                             MuscleBadge(e.primaryMuscle, e.photoPath, size = 48.dp)
                             Column(Modifier.weight(1f)) {

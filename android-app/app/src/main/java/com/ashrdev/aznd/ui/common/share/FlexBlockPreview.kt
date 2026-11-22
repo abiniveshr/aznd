@@ -99,7 +99,7 @@ private fun PositionMap(plan: FlexPlan, highlightId: Int) {
     val bar = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
     val highlight = MaterialTheme.colorScheme.primary
     BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val h = minOf(maxWidth / ratio, 170.dp)
+        val h = minOf(maxWidth / ratio, 168.dp)
         Canvas(modifier = Modifier
             .width(h * ratio)
             .height(h)) {

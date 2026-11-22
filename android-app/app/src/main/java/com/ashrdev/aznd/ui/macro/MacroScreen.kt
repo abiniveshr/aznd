@@ -134,7 +134,7 @@ fun MacroScreen(
         onOpenSettings = onOpenSettings,
         subPages = subPages
     ) { padding ->
-        val bottom = padding.calculateBottomPadding() + Space.lg
+        val bottom = padding.calculateBottomPadding()
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             when (page) {
                 PAGE_GRAPHS -> Column(

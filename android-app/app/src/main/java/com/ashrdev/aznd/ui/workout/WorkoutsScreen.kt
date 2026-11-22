@@ -275,7 +275,7 @@ private fun ViewPage(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         runningSession?.let { running ->
             item(key = "running") {
@@ -312,7 +312,7 @@ private fun ViewPage(
                             modifier = Modifier
                                 .dragReorderOnLongPress(reorder, item.workout.id)
                                 .fillMaxWidth()
-                                .padding(start = Space.lg, top = Space.md, bottom = Space.md, end = Space.xs),
+                                .padding(start = Space.lg, top = Space.lg, bottom = Space.lg, end = Space.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -410,7 +410,7 @@ private fun SplitPage(bottomPadding: Dp) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = Space.xl, end = Space.xl, bottom = bottomPadding),
+            .padding(start = Space.xl, end = Space.xl, top = Space.lg, bottom = bottomPadding),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {

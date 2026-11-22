@@ -137,15 +137,9 @@ internal fun FlexPresetsPage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottom + Space.lg),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
-        item(key = "tip") {
-            FlexTipBanner(
-                key = "presets_tip",
-                text = "Tap a preset to make a poster with your own data. The three dots open Edit, Menu screens and Duplicate. Tap + to make a new preset."
-            )
-        }
         item(key = "filters") {
             LazyRow(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -450,7 +444,7 @@ private fun PresetRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(Space.md),
+                .padding(Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CardThumbnail(

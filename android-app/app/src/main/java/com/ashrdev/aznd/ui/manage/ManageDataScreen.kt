@@ -260,7 +260,7 @@ fun ManageDataScreen(
             }
         }
     ) { padding ->
-        val bottom = padding.calculateBottomPadding() + Space.lg
+        val bottom = padding.calculateBottomPadding()
         Column(modifier = Modifier.fillMaxSize()) {
             if (viewModel.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { index ->
@@ -360,8 +360,8 @@ private fun ModuleList(
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.sm)
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         if (header != null) item(key = "header") { header() }
         if (rows.isEmpty()) {
@@ -410,7 +410,7 @@ private fun ModuleList(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(checked = checked, enabled = row.enabled, onCheckedChange = { toggle() })
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                             Text(
                                 row.title,
                                 style = MaterialTheme.typography.titleMedium,
@@ -446,8 +446,8 @@ private fun ImportStart(error: String?, bottomPadding: Dp) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+            .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {

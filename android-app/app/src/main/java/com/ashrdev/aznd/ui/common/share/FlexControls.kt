@@ -251,33 +251,6 @@ fun FlexTextField(
     )
 }
 
-private const val TIP_PREFS = "flex_ui_tips"
-
-/**
- * A one-time tip: a small card with an Info icon and [text] that the person can dismiss. Dismissed once (per [key]), it
- * never comes back. Draws nothing after that.
- */
-@Composable
-fun FlexTipBanner(key: String, text: String, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences(TIP_PREFS, Context.MODE_PRIVATE) }
-    var shown by remember(key) { mutableStateOf(!prefs.getBoolean(key, false)) }
-    if (!shown) return
-    Card(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(start = Space.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.sm)
-        ) {
-            Icon(Icons.Default.Info, contentDescription = null)
-            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            IconButton(onClick = {
-                shown = false
-                prefs.edit().putBoolean(key, true).apply()
-            }) { Icon(Icons.Default.Close, contentDescription = "Dismiss the tip") }
-        }
-    }
-}
 
 @Composable
 fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -420,7 +393,7 @@ fun <T> FlexPickField(
                             heading,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = Space.md, end = Space.md, top = Space.md, bottom = 2.dp)
+                            modifier = Modifier.padding(start = Space.md, end = Space.md, top = Space.md, bottom = Space.xs)
                         )
                     }
                     items.forEach { option ->
@@ -482,10 +455,10 @@ fun FlexAlignPad(
             .clip(shape)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .padding(Space.xs),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(Space.xs)
     ) {
         FlexVAlign.entries.forEach { vv ->
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 FlexAlign.entries.forEach { hh ->
                     val on = hh == h && vv == v
                     Box(
@@ -502,7 +475,7 @@ fun FlexAlignPad(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(if (on) 10.dp else 5.dp)
+                                .size(if (on) 12.dp else 4.dp)
                                 .clip(CircleShape)
                                 .background(if (on) primary else idle)
                         )
@@ -636,7 +609,7 @@ fun FlexWarning(spec: FlexSpec, plan: FlexPlan, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.tertiaryContainer)
-            .padding(Space.md),
+            .padding(Space.lg),
         verticalAlignment = Alignment.Top
     ) {
         Icon(

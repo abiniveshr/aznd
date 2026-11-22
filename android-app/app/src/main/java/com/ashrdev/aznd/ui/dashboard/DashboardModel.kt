@@ -180,7 +180,7 @@ data class DashLook(
     /** Every tile's content is drawn this much bigger or smaller (on top of each widget's own S / M / L). */
     val moduleScale: Float = 1f,
     val side: Float = 16f,
-    val top: Float = 12f,
+    val top: Float = 16f,
     val gap: Float = DashMetrics.GAP,
     val tiles: DashTileStyle = DashTileStyle.THEME,
     val tileAlpha: Float = 1f,

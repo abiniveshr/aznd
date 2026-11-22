@@ -82,7 +82,8 @@ fun AppearanceColoursPage(bottomPadding: Dp) {
             )
             ThemeKind.TEMPLATE -> TemplateColours(def, shown, fillOpen) { fillOpen = it }
         }
-        Spacer(Modifier.height(bottomPadding))
+        // The column's own spacing already adds one gap above this spacer.
+        Spacer(Modifier.height((bottomPadding - Space.lg).coerceAtLeast(0.dp)))
     }
 }
 
@@ -222,7 +223,7 @@ private fun ElementBlock(
             grayscale = greys,
             chooseBase = true,
             copyFrom = copyFrom,
-            preview = { r -> ElementPreview(element, shown.resolved(ThemeColor.BACKGROUND), r, 110.dp) },
+            preview = { r -> ElementPreview(element, shown.resolved(ThemeColor.BACKGROUND), r, 112.dp) },
             colourExtra = {
                 if (def.variable) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -235,7 +235,7 @@ private fun WorkoutTile(c: WorkoutContent, columns: Int, k: Float) {
                 for (f in c.figures) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Line(f.label, M.LABEL, k, color = muted(), modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width((12f * k).dp))
+                        Spacer(Modifier.width((M.PAD * k).dp))
                         Line(f.value, M.ROW, k, weight = FontWeight.Bold)
                     }
                 }
@@ -334,7 +334,7 @@ private fun CaloriesTile(view: DashCalorieView, t: TodayCalories, cell: DashCell
             Triple("Fat", grams(t.totals.fatG, goals.fatG), fat)
         )
     }
-    BoxWithConstraints(Modifier.fillMaxSize().padding((12f * k).dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding((M.PAD * k).dp)) {
         val w = maxWidth.value
         val h = maxHeight.value
         val labelH = M.LABEL * k * LINE
@@ -345,7 +345,7 @@ private fun CaloriesTile(view: DashCalorieView, t: TodayCalories, cell: DashCell
                 val gw = min((h - labelH) * 1.25f, w * 0.58f).coerceAtLeast(40f)
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     Gauge(segments, gw, t.totals.calories, of)
-                    Spacer(Modifier.width((12f * k).dp))
+                    Spacer(Modifier.width((M.PAD * k).dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy((6f * k).dp)) {
                         for ((label, value, color) in figures) Figure(label, value, color, k, Alignment.Start)
                     }
@@ -411,13 +411,13 @@ private fun GraphTile(w: DashWidget, data: DashboardData, cell: DashCell) {
     }
     val enough = shown.any { it.size >= 2 }
     if (modes.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding((12f * k).dp)) {
+        Column(Modifier.fillMaxSize().padding((M.PAD * k).dp)) {
             Line("Graph", M.NAME, k, weight = FontWeight.SemiBold)
             Line("Pick a variable in edit mode, on Tuning", M.LABEL, k, color = muted())
         }
         return
     }
-    Column(Modifier.fillMaxSize().padding((12f * k).dp)) {
+    Column(Modifier.fillMaxSize().padding((M.PAD * k).dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             modes.forEachIndexed { i, m ->
                 if (i > 0) Spacer(Modifier.width((10f * k).dp))
@@ -428,7 +428,7 @@ private fun GraphTile(w: DashWidget, data: DashboardData, cell: DashCell) {
         }
         Row(verticalAlignment = Alignment.Bottom) {
             modes.forEachIndexed { i, m ->
-                if (i > 0) Spacer(Modifier.width((12f * k).dp))
+                if (i > 0) Spacer(Modifier.width((M.PAD * k).dp))
                 val last = shown[i].lastOrNull()
                 Line(
                     if (last == null) "–" else "${GraphWindow.formatValue(last.value)} ${m.unit}".trim(),
@@ -500,12 +500,12 @@ private fun MiniChart(modes: List<GraphMode>, shown: List<List<GraphPoint>>, col
 @Composable
 private fun ModelTile(model: DashModel, cell: DashCell) {
     val k = min(cell.w / 180f, cell.h / 220f).coerceIn(0.85f, 1.3f)
-    val pad = (12f * k).dp
+    val pad = (M.PAD * k).dp
     val wide = cell.w / cell.h.coerceAtLeast(1f) > 0.95f
     if (wide) {
         Row(Modifier.fillMaxSize().padding(pad), verticalAlignment = Alignment.CenterVertically) {
             BodyFigure(Modifier.fillMaxHeight().aspectRatio(0.5f))
-            Spacer(Modifier.width((12f * k).dp))
+            Spacer(Modifier.width((M.PAD * k).dp))
             Column(Modifier.weight(1f)) {
                 Line(model.label, M.NAME, k, weight = FontWeight.SemiBold)
                 Line("3D model coming soon", M.SMALL, k, color = muted())

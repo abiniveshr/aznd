@@ -123,13 +123,13 @@ fun WorkoutHistoryListScreen(
                 )
                 PAGE_CALENDAR -> HistoryOverviewPage(
                     sessions = sessions,
-                    bottomPadding = bottom + Space.lg,
+                    bottomPadding = bottom,
                     onOpenSession = onOpenSession
                 )
                 else -> HistorySessionListPage(
                     sessions = sessions,
                     catalog = catalog,
-                    bottomPadding = bottom + Space.lg,
+                    bottomPadding = bottom,
                     onOpenSession = onOpenSession,
                     onDeleteSession = { viewModel.deleteSession(it) }
                 )
@@ -160,7 +160,7 @@ private fun PresetHistoryPage(
             contentPadding = PaddingValues(
                 start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             items(summaries, key = { it.workoutId }) { summary ->
                 HistoryRow(

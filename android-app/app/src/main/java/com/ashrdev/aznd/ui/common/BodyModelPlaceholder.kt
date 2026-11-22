@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.components.Card
+import com.ashrdev.aznd.ui.theme.Space
 
 /**
  * Stand-in for the 3D body model. A flat figure plus a caption: [title] says what the real model
@@ -38,7 +39,7 @@ fun BodyModelPlaceholder(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(Space.lg),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -50,7 +51,7 @@ fun BodyModelPlaceholder(
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(Space.sm)
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(

@@ -49,7 +49,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             SettingsRow(
                 icon = Icons.Default.Palette,
@@ -96,7 +96,7 @@ private fun SettingsRow(
             Spacer(modifier = Modifier.width(Space.lg))
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(Space.xs)
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(

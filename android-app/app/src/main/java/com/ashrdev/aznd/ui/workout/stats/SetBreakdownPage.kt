@@ -75,7 +75,7 @@ fun SetBreakdownPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "sessions") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {

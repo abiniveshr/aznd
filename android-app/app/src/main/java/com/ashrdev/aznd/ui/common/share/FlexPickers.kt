@@ -192,7 +192,7 @@ internal fun FlexTitlePicker(block: FlexBlock, binding: FlexBinding, onChange: (
                         cal.get(Calendar.DAY_OF_MONTH)
                     ).show()
                 }) {
-                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(Space.sm))
                     Text(formatDayLong(dayKeyOf(shown)))
                 }
@@ -375,7 +375,7 @@ private fun SessionCalendar(sessions: List<FlexSessionInfo>, selectedId: Long?, 
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(1f)
-                            .padding(2.dp)
+                            .padding(Space.xs)
                             .clip(CircleShape)
                             .background(
                                 when {
@@ -427,7 +427,7 @@ private fun SessionCalendar(sessions: List<FlexSessionInfo>, selectedId: Long?, 
 /** The tick list of the exercises of [session]: [names] null = all of them; the last tick cannot be removed. */
 @Composable
 internal fun FlexSessionExercisesPicker(session: FlexSessionInfo?, names: List<String>?, onChange: (List<String>?) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         PickerLabel("Exercises to show")
         val all = session?.exerciseNames ?: emptyList()
         if (all.isEmpty()) {
@@ -445,7 +445,7 @@ internal fun FlexSessionExercisesPicker(session: FlexSessionInfo?, names: List<S
                         val next = if (on) current - name else all.filter { it in current || it == name }
                         if (next.isNotEmpty()) onChange(if (next.size == all.size) null else next)
                     }
-                    .padding(horizontal = Space.xs, vertical = 2.dp),
+                    .padding(horizontal = Space.xs, vertical = Space.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.padding(Space.sm))
@@ -499,7 +499,7 @@ internal fun FlexLiftsPicker(
                 }
             }
             OutlinedButton(onClick = { browsing = true }) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(Space.sm))
                 Text(if (single && picked.isNotEmpty()) "Change exercise" else "Add exercise")
             }
@@ -732,7 +732,7 @@ internal fun FlexPhotoPicker(photos: List<FlexPhotoInfo>, uri: String?, onPick: 
         PickerLabel("Photo")
         Row(horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { picker.launch() }) {
-                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(Space.sm))
                 Text("Add image")
             }

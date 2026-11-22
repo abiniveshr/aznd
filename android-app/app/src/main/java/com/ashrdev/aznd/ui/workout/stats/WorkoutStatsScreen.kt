@@ -49,7 +49,7 @@ fun WorkoutStatsPages(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = Space.lg, end = Space.xl, top = Space.sm)
+                        .padding(start = Space.lg, end = Space.xl, top = Space.lg)
                 )
                 Box(Modifier.weight(1f)) {
                     if (page == STATS_WORKOUT) {
@@ -108,5 +108,5 @@ internal fun PageDots(count: Int, position: () -> Float, modifier: Modifier = Mo
     }
 }
 
-private val DotSize = 7.dp
-private val DotGap = 6.dp
+private val DotSize = 8.dp
+private val DotGap = 8.dp

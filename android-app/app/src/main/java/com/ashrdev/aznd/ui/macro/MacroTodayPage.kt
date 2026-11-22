@@ -86,7 +86,7 @@ fun MacroTodayPage(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = Space.lg, end = Space.lg, top = Space.sm,
+                start = Space.lg, end = Space.lg, top = Space.lg,
                 // Extra room so the last meal can scroll clear of the floating button.
                 bottom = bottomPadding + if (view == TodayView.EATEN) 72.dp else 0.dp
             ),
@@ -255,7 +255,7 @@ private fun EatenView(totals: MacroTotals, goals: MacroGoals) {
 private fun MacroLegend(label: String, eaten: Double, goal: Int, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(

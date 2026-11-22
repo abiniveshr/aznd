@@ -198,7 +198,7 @@ fun LoggerPager(
                 .weight(1f)
                 .fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Space.lg),
-            pageSpacing = Space.sm,
+            pageSpacing = Space.lg,
             verticalAlignment = Alignment.Top,
             key = { index ->
                 val k: Any = cards.getOrNull(index)?.rows?.firstOrNull()?.id ?: "add-exercise"
@@ -228,7 +228,7 @@ fun LoggerPager(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .verticalScroll(scroll)
-                        .padding(top = Space.xs, bottom = if (hasButtons) 0.dp else bottomPadding)
+                        .padding(top = Space.lg, bottom = if (hasButtons) 0.dp else bottomPadding)
                 ) {
                     if (card != null) {
                         LoggerCard(card, data.depth, data.previousOf, env, actions)
@@ -240,8 +240,8 @@ fun LoggerPager(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = Space.sm, bottom = bottomPadding),
-                        horizontalArrangement = Arrangement.spacedBy(Space.md)
+                            .padding(top = Space.lg, bottom = bottomPadding),
+                        horizontalArrangement = Arrangement.spacedBy(Space.lg)
                     ) {
                         OutlinedButton(
                             onClick = { actions.onAddSet(card.rows.first().id) },
@@ -318,7 +318,7 @@ private fun LoggerCard(
         byRow
     }
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath)
                 Column(modifier = Modifier.weight(1f)) {
@@ -380,7 +380,7 @@ private fun LoggerRow(
     val lineColor = MaterialTheme.colorScheme.outline
     val nested = if (depth > 0 && connector != null) {
         Modifier.treeConnector(
-            lineColor, Indent, connector, gap = 10.dp,
+            lineColor, Indent, connector, gap = 8.dp,
             elbowY = if (row.kind == SetKind.SUPERSET) 28.dp else TouchTarget / 2
         )
     } else {

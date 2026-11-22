@@ -54,8 +54,8 @@ fun AppsPage(
         columns = GridCells.Fixed(2),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        horizontalArrangement = Arrangement.spacedBy(Space.md),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        horizontalArrangement = Arrangement.spacedBy(Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         items(modules) { module ->
             ModuleCard(module = module, onClick = { onNavigate(module.route) })
@@ -83,7 +83,7 @@ private fun ModuleCard(module: ModuleEntry, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp)
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(module.title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     module.subtitle,

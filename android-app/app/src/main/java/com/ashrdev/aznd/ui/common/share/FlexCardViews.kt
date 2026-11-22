@@ -75,6 +75,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -124,9 +125,9 @@ import com.ashrdev.aznd.ui.theme.LocalAzndStyle
 import com.ashrdev.aznd.ui.theme.ResolvedFill
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeColor
-import com.ashrdev.aznd.ui.theme.ThemePresets
+import com.ashrdev.aznd.ui.theme.ThemeKind
+import com.ashrdev.aznd.ui.theme.ThemeLibrary
 import com.ashrdev.aznd.ui.theme.azndFill
-import com.ashrdev.aznd.ui.theme.azndStyleOf
 import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -449,7 +450,7 @@ internal fun LookTab(
     val themeSources = rememberLookThemeSources()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottom + Space.sm),
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
         verticalArrangement = Arrangement.spacedBy(Space.md)
     ) {
         item {
@@ -530,15 +531,35 @@ internal fun LookTab(
             }
         }
         item {
-            FlexFoldSection("Spacing", "Margins ${st.padding} × ${st.paddingV} · gap ${st.spacing}") {
-                LabeledSlider("Side margins", "${st.padding}", st.padding.toFloat(), 24f..160f) { v ->
-                    style { it.copy(padding = v.roundToInt()) }
+            FlexFoldSection(
+                "Spacing",
+                if (st.marginsLinked) "Padding ${st.padding}"
+                else "Margins ${st.padding} × ${st.paddingV} · gap ${st.spacing} · panels ${st.panelPadding}"
+            ) {
+                // One value by default: the edge margin, the gap between tiles and the panels' inner padding (the corner radius is not counted).
+                if (st.marginsLinked) {
+                    LabeledSlider("Padding", "${st.padding}", st.padding.toFloat(), 8f..160f, 37) { v ->
+                        style { it.withPadding(grid4(v).roundToInt()) }
+                    }
+                } else {
+                    LabeledSlider("Side margins", "${st.padding}", st.padding.toFloat(), 8f..160f, 37) { v ->
+                        style { it.copy(padding = grid4(v).roundToInt()) }
+                    }
+                    LabeledSlider("Top and bottom margins", "${st.paddingV}", st.paddingV.toFloat(), 8f..160f, 37) { v ->
+                        style { it.copy(paddingV = grid4(v).roundToInt()) }
+                    }
+                    LabeledSlider("Gap between tiles", "${st.spacing}", st.spacing.toFloat(), 0f..80f, 19) { v ->
+                        style { it.copy(spacing = grid4(v).roundToInt()) }
+                    }
+                    if (st.panel != FlexPanel.NONE) {
+                        LabeledSlider("Panel padding", "${st.panelPadding}", st.panelPadding.toFloat(), 8f..80f, 17) { v ->
+                            style { it.copy(panelPadding = grid4(v).roundToInt()) }
+                        }
+                    }
                 }
-                LabeledSlider("Top and bottom margins", "${st.paddingV}", st.paddingV.toFloat(), 24f..160f) { v ->
-                    style { it.copy(paddingV = v.roundToInt()) }
-                }
-                LabeledSlider("Gap between tiles", "${st.spacing}", st.spacing.toFloat(), 8f..72f) { v ->
-                    style { it.copy(spacing = v.roundToInt()) }
+                SwitchRow("Set margins separately", !st.marginsLinked) { on ->
+                    // Turning it off puts every spacing back to the one Padding value.
+                    style { if (on) it.copy(marginsLinked = false) else it.withPadding(it.padding) }
                 }
             }
         }
@@ -571,6 +592,7 @@ internal fun rememberLookThemeSources(): List<FillCopySource> {
 @Composable
 internal fun LookStarterRows(onStyle: ((FlexStyle) -> FlexStyle) -> Unit) {
     val app = LocalAzndStyle.current
+    val themes by ThemeLibrary.themes.collectAsState()
     LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
         item {
             // The app's own theme: screen fill, card fill, borders, corners and colours carry over.
@@ -587,10 +609,11 @@ internal fun LookStarterRows(onStyle: ((FlexStyle) -> FlexStyle) -> Unit) {
     }
     Text("App theme presets", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-        items(ThemePresets.all) { preset ->
-            val presetStyle = azndStyleOf(preset.settings, dark = true)
-            val look = FlexStyle().withAppTheme(presetStyle)
-            LookChip(preset.name, ResolvedFill(Color(look.bgA), look.backgroundFill()), look.accent) {
+        items(themes.filter { it.kind != ThemeKind.WALLPAPER }) { def ->
+            // The app's own rendering of the theme: the user's base colour and shade for it, in the app's light or dark.
+            val presetStyle = remember(def, app) { appStyleOfTheme(def, app) }
+            val look = remember(presetStyle) { FlexStyle().withAppTheme(presetStyle) }
+            LookChip(def.name, ResolvedFill(Color(look.bgA), look.backgroundFill()), look.accent) {
                 onStyle { it.withAppTheme(presetStyle) }
             }
         }
@@ -617,7 +640,7 @@ internal fun LookChip(label: String, fillOf: ResolvedFill, accent: Int, onClick:
         ) {
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(20.dp)
                     .clip(CircleShape)
                     .background(Color(accent))
             )

@@ -4,6 +4,12 @@ import androidx.compose.ui.graphics.toArgb
 import com.ashrdev.aznd.ui.theme.AzndStyle
 import com.ashrdev.aznd.ui.theme.BorderKind
 import com.ashrdev.aznd.ui.theme.FillBase
+import com.ashrdev.aznd.ui.theme.ThemeDef
+import com.ashrdev.aznd.ui.theme.ThemeDerive
+import com.ashrdev.aznd.ui.theme.ThemeLibrary
+import com.ashrdev.aznd.ui.theme.ThemeMode
+import com.ashrdev.aznd.ui.theme.ThemeSettings
+import com.ashrdev.aznd.ui.theme.azndStyleOf
 import com.ashrdev.aznd.ui.theme.ThemeColor
 import kotlin.math.roundToInt
 
@@ -40,7 +46,7 @@ fun FlexStyle.withAppTheme(app: AzndStyle): FlexStyle {
         gradientAngle = gradient.angle,
         bgGradient = if (isGradient) gradient else null,
         bgPatterns = bg.style.patterns,
-        textColor = app.text.toArgb(),
+        textColor = app.onBackground.toArgb(),
         accent = app.button.toArgb(),
         panel = FlexPanel.FILLED,
         panelColor = card.base.toArgb(),
@@ -55,4 +61,20 @@ fun FlexStyle.withAppTheme(app: AzndStyle): FlexStyle {
         borderKind = if (outerLine) BorderKind.LINE else BorderKind.OUTLINE,
         lineTaper = app.borderTaper
     )
+}
+
+/**
+ * The style the app itself shows for the library theme [def]: its colours worked out with the base colour and shade the user
+ * picked for that theme (the same call the app's Appearance tiles use), in the light or dark the app is in now ([app]), with
+ * the app's card corner. The starter chips and the "App theme presets" cards must use this, not the theme's built-in default
+ * base colour (which only matches while nobody has changed it) and not a forced dark look.
+ */
+fun appStyleOfTheme(def: ThemeDef, app: AzndStyle): AzndStyle {
+    val settings = ThemeDerive.apply(
+        ThemeSettings(mode = if (app.dark) ThemeMode.DARK else ThemeMode.LIGHT, cardCorner = app.cardCorner),
+        def,
+        ThemeLibrary.baseOf(def.id),
+        ThemeLibrary.shadeOf(def.id)
+    )
+    return azndStyleOf(settings, app.dark)
 }

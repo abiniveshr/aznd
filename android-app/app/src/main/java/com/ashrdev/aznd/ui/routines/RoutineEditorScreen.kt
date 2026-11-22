@@ -291,7 +291,7 @@ private fun RoutineDetailsForm(draft: RoutineDraft, workouts: List<WorkoutWithEx
                 IconButton(onClick = { draft.perWeek = (draft.perWeek - 1).coerceAtLeast(1) }, enabled = draft.perWeek > 1) {
                     Icon(Icons.Default.Remove, contentDescription = "Fewer")
                 }
-                Text("${draft.perWeek}× a week", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(110.dp))
+                Text("${draft.perWeek}× a week", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(112.dp))
                 IconButton(onClick = { draft.perWeek = (draft.perWeek + 1).coerceAtMost(MAX_PER_WEEK) }, enabled = draft.perWeek < MAX_PER_WEEK) {
                     Icon(Icons.Default.Add, contentDescription = "More")
                 }

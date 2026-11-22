@@ -69,6 +69,8 @@ internal fun styleToJson(s: FlexStyle): JSONObject =
         .put("padding", s.padding)
         .put("paddingV", s.paddingV)
         .put("spacing", s.spacing)
+        .put("panelPadding", s.panelPadding)
+        .put("marginsLinked", s.marginsLinked)
         .put("panel", s.panel.name)
         .put("panelColor", s.panelColor)
         .put("panelAlpha", s.panelAlpha.toDouble())
@@ -189,6 +191,9 @@ private fun distinctLeaves(n: TileNode?, seen: MutableSet<Int> = HashSet()): Til
 /** The style of a JSON written by [styleToJson]; a missing or unknown field takes its default. */
 internal fun styleFromJson(s: JSONObject): FlexStyle {
     val d = FlexStyle()
+    // A style saved before the linked margins has its own separate numbers (and a 32 px panel padding, the old 30 on the grid): keep it unlinked.
+    val linked = if (s.has("marginsLinked")) s.optBoolean("marginsLinked", true) else !s.has("padding")
+    val padding = s.optInt("padding", d.padding)
     return FlexStyle(
         aspect = enumOr(s.optString("aspect"), d.aspect),
         bgMode = enumOr(s.optString("bgMode"), d.bgMode),
@@ -204,9 +209,11 @@ internal fun styleFromJson(s: JSONObject): FlexStyle {
         accent = s.optInt("accent", d.accent),
         font = enumOr(s.optString("font"), d.font),
         textScale = s.optDouble("textScale", d.textScale.toDouble()).toFloat(),
-        padding = s.optInt("padding", d.padding),
-        paddingV = s.optInt("paddingV", s.optInt("padding", d.paddingV)),
-        spacing = s.optInt("spacing", d.spacing),
+        padding = padding,
+        paddingV = if (linked) padding else s.optInt("paddingV", s.optInt("padding", d.paddingV)),
+        spacing = if (linked) padding else s.optInt("spacing", d.spacing),
+        panelPadding = if (linked) padding else s.optInt("panelPadding", if (s.has("padding")) 32 else d.panelPadding),
+        marginsLinked = linked,
         panel = enumOr(s.optString("panel"), d.panel),
         panelColor = s.optInt("panelColor", d.panelColor),
         panelAlpha = s.optDouble("panelAlpha", d.panelAlpha.toDouble()).toFloat(),

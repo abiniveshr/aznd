@@ -162,8 +162,8 @@ internal fun FlexExportScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = Space.lg, end = Space.lg, top = Space.sm, bottom = padding.calculateBottomPadding() + Space.md),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
+                .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             Box(
                 modifier = Modifier
@@ -237,7 +237,7 @@ internal fun FlexExportScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text("Making the image\u2026", style = MaterialTheme.typography.bodySmall)
                 }
             }

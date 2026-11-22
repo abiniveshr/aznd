@@ -74,9 +74,9 @@ fun ExerciseTutorialPage(exercise: Exercise, bottomPadding: Dp) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding + Space.lg
+            start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding
         ),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         if (loaded.frames.isNotEmpty()) {
             item(key = "frames") { FrameLoop(loaded.frames) }

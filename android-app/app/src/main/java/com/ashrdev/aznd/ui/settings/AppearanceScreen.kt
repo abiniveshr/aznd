@@ -295,16 +295,16 @@ fun AppearanceScreen(
             }
         }
     ) { padding ->
-        val bottom = padding.calculateBottomPadding() + Space.lg
+        val bottom = padding.calculateBottomPadding()
         Column(modifier = Modifier.fillMaxSize()) {
             AzndTheme(previewSettings) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = Space.lg, end = Space.lg, top = Space.sm, bottom = Space.xs)
+                        .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = Space.lg)
                 ) {
                     Column(
-                        modifier = Modifier.padding(Space.md),
+                        modifier = Modifier.padding(Space.lg),
                         verticalArrangement = Arrangement.spacedBy(Space.sm)
                     ) {
                         Row(

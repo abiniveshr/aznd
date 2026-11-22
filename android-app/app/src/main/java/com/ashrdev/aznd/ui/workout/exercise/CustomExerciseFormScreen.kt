@@ -107,7 +107,7 @@ fun CustomExerciseFormScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding() + Space.lg),
+                .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             OutlinedTextField(

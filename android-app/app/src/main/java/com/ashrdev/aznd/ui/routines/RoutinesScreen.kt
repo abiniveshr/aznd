@@ -152,7 +152,7 @@ private fun RoutineListPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         items(routines, key = { it.routine.id }) { item ->
             RoutineCard(
@@ -194,7 +194,7 @@ private fun RoutineCard(
     val done = item.info.state(rememberNowMs()).done
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Space.lg, top = Space.md, bottom = Space.md, end = Space.lg),
+            modifier = Modifier.fillMaxWidth().padding(Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
             StreakLogo(photoUri = r.photoUri, size = 52.dp)
@@ -236,7 +236,7 @@ private fun StreakListPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         items(streaks, key = { it.streak.id }) { item ->
             StreakCard(

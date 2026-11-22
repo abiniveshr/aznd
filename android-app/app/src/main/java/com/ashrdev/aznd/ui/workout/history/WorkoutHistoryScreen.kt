@@ -139,7 +139,7 @@ fun WorkoutHistoryScreen(
                 PAGE_SESSIONS -> HistorySessionListPage(
                     sessions = sessions,
                     catalog = catalog,
-                    bottomPadding = bottom + Space.lg,
+                    bottomPadding = bottom,
                     onOpenSession = onOpenSession,
                     onDeleteSession = { viewModel.deleteSession(it) },
                     showMuscleFilter = freestyle,
@@ -202,14 +202,14 @@ private fun HistoryCalendarPage(
     var graphOpen by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val gridBudget = (maxHeight - Space.sm - bottomPadding - HistoryStatsHeight - HistorySectionGap - HistoryCalendarHeaderHeight)
+        val gridBudget = (maxHeight - Space.lg - bottomPadding - HistoryStatsHeight - HistorySectionGap - HistoryCalendarHeaderHeight)
             .coerceAtLeast(160.dp)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.sm, bottom = bottomPadding),
+                .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.lg, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(HistorySectionGap)
         ) {
             ZoomCalendar(

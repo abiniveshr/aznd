@@ -295,7 +295,7 @@ private fun WorkoutPage(
             contentPadding = PaddingValues(
                 start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom
             ),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             items(view.cards, key = { it.rows.first().id }) { card ->
                 val exercise = card.exerciseId?.let { view.exercises[it] }

@@ -53,8 +53,8 @@ import com.ashrdev.aznd.ui.theme.LocalAzndStyle
 import kotlin.math.roundToInt
 
 internal val WeekdayLabelWidth = 16.dp
-internal val MonthLabelHeight = 14.dp
-internal val BandGap = 10.dp
+internal val MonthLabelHeight = 16.dp
+internal val BandGap = 8.dp
 private val NumberMinCell = 20.dp
 private val BadgeMinCell = 30.dp
 private val InnerRingMinCell = 24.dp

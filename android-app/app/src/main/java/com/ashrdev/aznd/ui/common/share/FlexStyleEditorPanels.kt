@@ -99,7 +99,7 @@ internal fun StyleEdPage(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Space.lg),
-        verticalArrangement = Arrangement.spacedBy(Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.lg),
         content = content
     )
 }

@@ -178,7 +178,7 @@ private fun CalendarPage(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         StreakCalendar(
             startDate = startDate,

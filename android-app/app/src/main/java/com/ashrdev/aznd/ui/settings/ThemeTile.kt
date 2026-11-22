@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.theme.Palette
+import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeColor
 import com.ashrdev.aznd.ui.theme.ThemeDef
 import com.ashrdev.aznd.ui.theme.ThemeKind
@@ -93,7 +94,7 @@ fun ThemeTile(
             .alpha(if (enabled) 1f else 0.4f)
             .clip(MaterialTheme.shapes.small)
             .clickable(enabled = enabled, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(Space.xs)
     ) {
         Box(
             modifier = Modifier
@@ -108,8 +109,8 @@ fun ThemeTile(
                 )
         ) {
             Column(
-                modifier = Modifier.padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.padding(Space.sm),
+                verticalArrangement = Arrangement.spacedBy(Space.sm)
             ) {
                 Column(
                     modifier = Modifier
@@ -118,8 +119,8 @@ fun ThemeTile(
                         .clip(cardShape)
                         .azndFill(pal.resolved(ThemeColor.CARD), cardShape, preview = true)
                         .border(1.dp, pal.outline.copy(alpha = 0.5f), cardShape)
-                        .padding(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(Space.sm),
+                    verticalArrangement = Arrangement.spacedBy(Space.xs)
                 ) {
                     Box(
                         modifier = Modifier
@@ -139,7 +140,7 @@ fun ThemeTile(
                 Box(
                     modifier = Modifier
                         .width(44.dp)
-                        .height(14.dp)
+                        .height(16.dp)
                         .clip(pill)
                         .azndFill(pal.resolved(ThemeColor.BUTTON), pill, preview = true)
                 )
@@ -164,14 +165,14 @@ fun ThemeTile(
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.xs)) {
             if (!def.builtIn) {
                 Icon(
                     Icons.Default.Person,
                     contentDescription = "Custom theme",
                     modifier = Modifier.size(12.dp)
                 )
-                Box(modifier = Modifier.width(2.dp))
+                Box(modifier = Modifier.width(Space.xs))
             }
             Text(
                 def.name,
@@ -186,7 +187,7 @@ fun ThemeTile(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 2.dp)
+                modifier = Modifier.padding(horizontal = Space.xs)
             )
         }
     }
@@ -199,7 +200,7 @@ internal fun AddThemeTile(onClick: () -> Unit) {
             .size(width = TileWidth, height = TileHeight)
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(Space.xs)
     ) {
         Box(
             modifier = Modifier
@@ -216,7 +217,7 @@ internal fun AddThemeTile(onClick: () -> Unit) {
             "Add custom theme",
             style = MaterialTheme.typography.labelSmall,
             maxLines = 2,
-            modifier = Modifier.padding(horizontal = 2.dp)
+            modifier = Modifier.padding(horizontal = Space.xs)
         )
     }
 }

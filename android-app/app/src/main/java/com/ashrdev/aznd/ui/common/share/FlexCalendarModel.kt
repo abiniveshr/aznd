@@ -97,7 +97,7 @@ object FlexCalendarShape {
     /** The column of weekday letters, a month name's line, and the gap between two bands of months. */
     const val WEEKDAY_W = 24f
     const val LABEL_H = 28f
-    const val BAND_GAP = 18f
+    const val BAND_GAP = 16f
 
     /** A day cell wider than this has its number written in it (below, it is a plain shape). */
     const val NUMBER_MIN = 32f

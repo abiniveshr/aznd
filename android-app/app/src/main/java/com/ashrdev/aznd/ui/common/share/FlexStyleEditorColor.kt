@@ -162,7 +162,7 @@ private fun RuleSwatch(rule: FlexColorRule, preview: StyleEdRulePreview, onDark:
         ) {
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(20.dp)
                     .clip(CircleShape)
                     .background(Color(preview.picked(rule, onDark)))
             )

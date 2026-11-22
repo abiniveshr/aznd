@@ -515,7 +515,7 @@ private fun GradientSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(Color(if (grayscale) greyOf(stop.color) else stop.color))
                         .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
@@ -683,7 +683,7 @@ private fun PatternLayerCard(
                     onChange { it.copy(seed = it.seed + 1) }
                 }
                 // Material's switch is 52 dp wide; a smaller one keeps the header on one line on narrow phones.
-                Box(modifier = Modifier.size(width = 44.dp, height = 30.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(width = 44.dp, height = 32.dp), contentAlignment = Alignment.Center) {
                     Switch(
                         checked = spec.enabled,
                         onCheckedChange = { on -> onChange { it.copy(enabled = on) } },
@@ -696,7 +696,7 @@ private fun PatternLayerCard(
                     Icons.Default.ExpandMore,
                     contentDescription = if (expanded) "Collapse" else "Expand",
                     modifier = Modifier
-                        .padding(start = 2.dp)
+                        .padding(start = Space.xs)
                         .size(20.dp)
                         .rotate(if (expanded) 180f else 0f)
                 )
@@ -734,13 +734,13 @@ private fun PatternLayerCard(
     }
 }
 
-/** A compact icon-only button (34 dp) for the pattern card header. */
+/** A compact icon-only button (32 dp) for the pattern card header. */
 @Composable
 private fun MiniIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     val tint = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.38f)
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center

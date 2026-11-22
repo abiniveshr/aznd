@@ -124,8 +124,6 @@ private val EditorPages = listOf(
 )
 
 private const val PANEL_MS = 220
-private const val EDITOR_PREFS = "flex_style_editor"
-private const val HINT_SEEN = "hint_seen"
 
 /** The height of the panel's handle and header row when it is closed up. */
 private val HANDLE_HEIGHT = 24.dp
@@ -158,7 +156,6 @@ internal fun FlexStyleEditor(
     val appContext = remember(context) { context.applicationContext }
     remember(context) { FlexFonts.attach(context) }
     val scope = rememberCoroutineScope()
-    val prefs = remember(context) { context.getSharedPreferences(EDITOR_PREFS, Context.MODE_PRIVATE) }
 
     val pagerState = rememberPagerState(initialPage = PAGE_TEXT) { EditorPages.size }
     val themeScroll = rememberScrollState()
@@ -180,7 +177,6 @@ internal fun FlexStyleEditor(
     var dragging by remember { mutableStateOf(false) }
     var askDiscard by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var banner by remember { mutableStateOf(!prefs.getBoolean(HINT_SEEN, false)) }
 
     fun edit(next: FlexPosterStyle, continuous: Boolean, slow: Boolean) {
         val now = draft
@@ -392,11 +388,6 @@ internal fun FlexStyleEditor(
                         onExportSize = { exportSize = !exportSize },
                         types = types,
                         onTypes = { typeOverride = it },
-                        banner = banner,
-                        onBannerDismiss = {
-                            banner = false
-                            prefs.edit().putBoolean(HINT_SEEN, true).apply()
-                        },
                         selTile = selTile,
                         selElement = selElement,
                         selBlockId = selBlockId,
@@ -510,8 +501,6 @@ private fun EditorPreviewArea(
     onExportSize: () -> Unit,
     types: Set<FlexBlockType>,
     onTypes: (Set<FlexBlockType>) -> Unit,
-    banner: Boolean,
-    onBannerDismiss: () -> Unit,
     selTile: FlexBlockType?,
     selElement: FlexElement?,
     selBlockId: Int?,
@@ -576,25 +565,6 @@ private fun EditorPreviewArea(
                     },
                     label = { Text(t.label) }
                 )
-            }
-        }
-        if (banner) {
-            Card(modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Space.lg, vertical = Space.xs)) {
-                Row(
-                    modifier = Modifier.padding(start = Space.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
-                ) {
-                    Icon(Icons.Default.Info, contentDescription = null)
-                    Text(
-                        "Tap a tile or a decoration on the poster to edit it. Everything you can drag also has sliders below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = onBannerDismiss) { Icon(Icons.Default.Close, contentDescription = "Dismiss the tip") }
-                }
             }
         }
 

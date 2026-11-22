@@ -59,8 +59,8 @@ internal val HistorySidePadding: Dp get() = Space.lg
 
 // The stat tiles have a fixed height so the page's total height is known up front: the month
 // calendar is then sized to exactly the space left, and nothing needs scrolling.
-internal val HistoryTileHeight = 88.dp
-internal val HistoryTileGap: Dp get() = Space.md
+internal val HistoryTileHeight = 96.dp
+internal val HistoryTileGap: Dp get() = Space.lg
 internal val HistoryStatsHeight: Dp get() = HistoryTileHeight * 2 + HistoryTileGap
 
 // Gap between the calendar and the tiles.
@@ -93,14 +93,14 @@ internal fun HistoryOverviewPage(
     var graphOpen by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val gridBudget = (maxHeight - Space.sm - bottomPadding - HistoryStatsHeight - HistorySectionGap - HistoryCalendarHeaderHeight)
+        val gridBudget = (maxHeight - Space.lg - bottomPadding - HistoryStatsHeight - HistorySectionGap - HistoryCalendarHeaderHeight)
             .coerceAtLeast(160.dp)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.sm, bottom = bottomPadding),
+                .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.lg, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(HistorySectionGap)
         ) {
             ZoomCalendar(
@@ -178,7 +178,7 @@ internal fun DayPopup(
             } else {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Space.sm)
+                    verticalArrangement = Arrangement.spacedBy(Space.lg)
                 ) {
                     sessions.forEach { item ->
                         key(item.session.id) {
@@ -198,10 +198,10 @@ private fun DaySessionCard(item: SessionWithSets, onClick: () -> Unit) {
     val exercises = item.sets.map { it.exerciseName }.distinct()
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(Space.md),
+            modifier = Modifier.fillMaxWidth().padding(Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(item.session.workoutName, style = MaterialTheme.typography.titleMedium)
                 Text(
                     "${formatClock(item.session.startedAt)} · ${item.sets.size} sets · ${formatDuration(elapsed)}",

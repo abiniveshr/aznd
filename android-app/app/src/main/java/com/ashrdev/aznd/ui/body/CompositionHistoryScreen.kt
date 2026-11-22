@@ -119,7 +119,7 @@ fun CompositionHistoryScreen(
             }
         }
     ) { padding ->
-        val bottom = padding.calculateBottomPadding() + Space.lg
+        val bottom = padding.calculateBottomPadding()
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             when (page) {
                 PAGE_CALENDAR -> CalendarPage(metric, entries, bottom)

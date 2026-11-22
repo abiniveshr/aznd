@@ -228,7 +228,7 @@ internal fun ColumnScope.CompareBody(
     if (chosen.size > 2) {
         val all = remember(table) { table.matrix() }
         Text("All pairs", style = MaterialTheme.typography.titleSmall)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             for (i in chosen.indices) for (j in i + 1 until chosen.size) {
                 val c = all[i][j]
                 val active = (i == x && j == y) || (i == y && j == x)
@@ -272,7 +272,7 @@ internal fun ColumnScope.CompareBody(
 
 @Composable
 private fun CorrelationSummary(a: GraphMode, b: GraphMode, ca: Color, cb: Color, c: Correlation?, bucket: CompareBucket) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
             Text(a.label, color = ca, style = MaterialTheme.typography.titleSmall)
             Text("×", style = MaterialTheme.typography.titleSmall)

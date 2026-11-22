@@ -19,6 +19,7 @@ import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /*
  * Flex: the card / poster maker used by every "share" button in the app.
@@ -97,6 +98,19 @@ enum class FlexPhotoRatio(val label: String, val ratio: Float) {
 
 /** Under the footer line of the watermark, in card pixels. */
 const val FLEX_FOOTER = 56f
+
+/** The poster's spacing grid, in card pixels: every margin, gap and padding is a multiple of this. */
+const val FLEX_GRID = 4f
+
+/** [v] snapped to the poster's 4 px grid (see [FLEX_GRID]). */
+fun grid4(v: Float): Float = (v / FLEX_GRID).roundToInt() * FLEX_GRID
+
+/**
+ * The one spacing value a poster starts from: the edge margin, the gap between tiles and the panels' inner padding are all this
+ * (the corner radius is not counted in it). 36 keeps about the density of the old 72 / 28 / 30 margins: the smaller edge gives the
+ * room back that the wider gaps and panel padding take, over a typical stack of tiles.
+ */
+const val FLEX_PADDING_DEFAULT = 36
 
 /**
  * How big a photo may be: at most half of the card. Of the two halves (top or bottom; left or right) the one
@@ -266,9 +280,14 @@ data class FlexStyle(
     val accent: Int = FlexPalettes.Midnight.accent,
     val font: FlexFont = FlexFont.SANS,
     val textScale: Float = 1f,
-    val padding: Int = 72,
-    val paddingV: Int = 72,
-    val spacing: Int = 28,
+    /** The master spacing: the side margins, and (while [marginsLinked]) the top and bottom margins, the gap between tiles and [panelPadding] too. */
+    val padding: Int = FLEX_PADDING_DEFAULT,
+    val paddingV: Int = FLEX_PADDING_DEFAULT,
+    val spacing: Int = FLEX_PADDING_DEFAULT,
+    /** The padding inside every panel (0 is drawn when there are no panels). */
+    val panelPadding: Int = FLEX_PADDING_DEFAULT,
+    /** True: [paddingV], [spacing] and [panelPadding] follow [padding] (the Look page shows one Padding slider); false: each is set on its own. */
+    val marginsLinked: Boolean = true,
     val panel: FlexPanel = FlexPanel.FILLED,
     val panelColor: Int = FlexPalettes.Midnight.panel,
     val panelAlpha: Float = 0.12f,
@@ -303,7 +322,10 @@ data class FlexStyle(
      * The air a title keeps above it when it is the first tile at the top edge: about half the card padding,
      * at least 24 px. It counts in the title's tile height, and gives way before the title would shrink below 0.92.
      */
-    val titleInset: Float get() = max(24f, paddingV / 2f)
+    val titleInset: Float get() = grid4(max(24f, paddingV / 2f))
+
+    /** This style with every margin, the gap and the panel padding set to [v] (linked margins). */
+    fun withPadding(v: Int): FlexStyle = copy(padding = v, paddingV = v, spacing = v, panelPadding = v)
 
     fun withPalette(p: FlexPalette): FlexStyle = copy(
         bgA = p.bgA, bgB = p.bgB, textColor = p.text, accent = p.accent,

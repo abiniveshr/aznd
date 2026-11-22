@@ -85,7 +85,7 @@ fun MacroEditPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         if (section == null) {
             items(EditSection.entries.toList(), key = { it.name }) { s ->
@@ -153,7 +153,7 @@ private fun GoalSection(targets: MacroTargetsStore, body: BodyInputs?, onSaved: 
         BodyStats.goalWeightKg(weightKg, bodyFat, goalFatValue)
     } else null
 
-    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 CalorieGoal.entries.forEach { g ->
@@ -251,7 +251,7 @@ private fun GoalSection(targets: MacroTargetsStore, body: BodyInputs?, onSaved: 
 
 @Composable
 private fun MealsSection(onLogMeal: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
         PlaceholderCard("Presets", "Ready-made meals you can log in one tap. Coming soon.")
         PlaceholderCard("Custom meal", "Build and save your own meals from ingredients. Coming soon.")
         OutlinedButton(onClick = onLogMeal, modifier = Modifier.fillMaxWidth()) { Text("Log a meal now") }

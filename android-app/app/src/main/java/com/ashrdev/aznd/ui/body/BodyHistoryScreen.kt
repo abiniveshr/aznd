@@ -88,7 +88,7 @@ fun BodyHistoryScreen(
         onOpenSettings = onOpenSettings,
         subPages = subPages
     ) { padding ->
-        val bottom = padding.calculateBottomPadding() + Space.lg
+        val bottom = padding.calculateBottomPadding()
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             when (page) {
                 HISTORY_MEASURE -> HistoryPlaceholderPage("Measurements history is coming soon.")
@@ -128,7 +128,7 @@ private fun CompositionHistoryPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "weight") {
             MetricCard(
@@ -158,7 +158,7 @@ private fun MetricCard(icon: ImageVector, title: String, subtitle: String, onCli
         ) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(Space.lg))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     subtitle,

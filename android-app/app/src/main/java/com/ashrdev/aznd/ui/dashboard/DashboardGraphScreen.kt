@@ -50,7 +50,7 @@ fun DashboardGraphScreen(
     ) { padding ->
         val modifier = Modifier
             .fillMaxSize()
-            .padding(start = Space.lg, end = Space.lg, top = Space.md, bottom = padding.calculateBottomPadding() + Space.md)
+            .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding())
         when {
             shown.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
                 Text(

@@ -110,8 +110,8 @@ fun BodyScreen(
         onOpenSettings = onOpenSettings,
         subPages = subPages
     ) { padding ->
-        val bottom = padding.calculateBottomPadding() + Space.lg
-        val modelPageBottom = padding.calculateBottomPadding() + 16.dp
+        val bottom = padding.calculateBottomPadding()
+        val modelPageBottom = padding.calculateBottomPadding()
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             when (page) {
                 PAGE_MEASURE -> MeasurePage(
@@ -153,8 +153,8 @@ private fun StrengthPage(bottomPadding: Dp, onOpenMuscle: (Muscle) -> Unit) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "model") {
             BodyModelPlaceholder(
@@ -216,8 +216,8 @@ private fun MeasurePage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "model") {
             BodyModelPlaceholder(
@@ -268,7 +268,7 @@ private fun LazyListScope.measurementSection(
     item(key = "m-cards-${site.name}") {
         val shown = GraphWindow.select(ascending, range, System.currentTimeMillis()) { it.measuredAt }
         val change = if (shown.size >= 2) shown.last().valueCm - shown.first().valueCm else 0.0
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.md), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.lg), modifier = Modifier.fillMaxWidth()) {
             StatTile("Latest", "${GraphWindow.formatValue(mine.first().valueCm)} ${site.unit}", Modifier.weight(1f))
             StatTile("Change in range", "${BodyStats.signed(change)} ${site.unit}", Modifier.weight(1f))
         }

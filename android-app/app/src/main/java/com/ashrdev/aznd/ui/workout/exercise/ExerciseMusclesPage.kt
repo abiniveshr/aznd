@@ -31,9 +31,9 @@ fun ExerciseMusclesPage(item: Exercise, bottomPadding: Dp) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding + 16.dp
+            start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "model") {
             BodyModelPlaceholder(

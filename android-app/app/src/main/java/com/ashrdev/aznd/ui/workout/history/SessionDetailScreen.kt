@@ -88,7 +88,7 @@ fun SessionDetailScreen(
             contentPadding = PaddingValues(
                 start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()
             ),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             item {
                 Column {

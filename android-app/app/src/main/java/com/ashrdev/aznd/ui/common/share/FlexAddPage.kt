@@ -107,8 +107,8 @@ internal fun FlexAddPage(
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = padding.calculateBottomPadding() + Space.md),
-            verticalArrangement = Arrangement.spacedBy(Space.sm)
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             if (screens.isNotEmpty()) {
                 item(key = "limit") {
@@ -146,7 +146,7 @@ internal fun FlexAddPage(
                     item(key = type.name) {
                         Card(modifier = Modifier.fillMaxWidth().clickable { picked = type }) {
                             Row(
-                                modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.md),
+                                modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.lg),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(addIconOf(type), contentDescription = null, modifier = Modifier.size(28.dp))
@@ -260,14 +260,14 @@ private fun AddCardDialog(
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = Space.sm)
+                modifier = Modifier.padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = Space.lg)
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Space.md)
+                    .padding(horizontal = Space.lg)
             ) {
                 FlexCardConfig(
                     blockId = shown,
@@ -285,8 +285,8 @@ private fun AddCardDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(Space.md),
-                horizontalArrangement = Arrangement.spacedBy(Space.md)
+                    .padding(Space.lg),
+                horizontalArrangement = Arrangement.spacedBy(Space.lg)
             ) {
                 OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancel") }
                 Button(onClick = { onAdd(draft, shown) }, modifier = Modifier.weight(1f)) { Text("Add") }

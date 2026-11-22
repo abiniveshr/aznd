@@ -96,7 +96,7 @@ fun LogsViewer(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "range-selector") {
             DateRangeSelector(state = state, availableMonths = availableMonths)
@@ -179,7 +179,7 @@ fun LogsViewerScreen(
     ) { padding ->
         LogsViewer(
             logs = logs,
-            bottomPadding = padding.calculateBottomPadding() + Space.lg,
+            bottomPadding = padding.calculateBottomPadding(),
             emptyText = emptyText,
             summary = summary
         )

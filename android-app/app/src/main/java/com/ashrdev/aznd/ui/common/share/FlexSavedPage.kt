@@ -107,7 +107,7 @@ internal fun FlexSavedPage(bottom: Dp, refreshKey: Int) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Space.md, end = Space.md, top = Space.sm, bottom = bottom + Space.lg),
+            contentPadding = PaddingValues(start = Space.md, end = Space.md, top = Space.lg, bottom = bottom),
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
             verticalArrangement = Arrangement.spacedBy(Space.sm)
         ) {

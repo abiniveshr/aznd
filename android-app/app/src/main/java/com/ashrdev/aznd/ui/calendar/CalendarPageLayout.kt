@@ -47,9 +47,9 @@ fun BottomAnchoredPage(
                 .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.md), content = top)
+            Column(verticalArrangement = Arrangement.spacedBy(Space.lg), content = top)
             Spacer(modifier = Modifier.height(Space.lg))
-            Column(verticalArrangement = Arrangement.spacedBy(Space.md), content = bottom)
+            Column(verticalArrangement = Arrangement.spacedBy(Space.lg), content = bottom)
         }
     }
 }

@@ -24,7 +24,7 @@ fun DisciplinePage(bottomPadding: Dp) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = Space.xl, end = Space.xl, bottom = bottomPadding),
+            .padding(start = Space.xl, end = Space.xl, top = Space.lg, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(Space.md, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

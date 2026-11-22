@@ -203,7 +203,7 @@ internal fun FreestyleExerciseStatsPage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = Space.lg, end = Space.xl, top = Space.sm)
+                        .padding(start = Space.lg, end = Space.xl, top = Space.lg)
                 )
                 if (page == PAGE_LIST) {
                     Column(Modifier.weight(1f)) {
@@ -240,9 +240,9 @@ internal fun FreestyleExerciseStatsPage(
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
-                                    start = Space.lg, end = Space.lg, top = Space.md, bottom = bottomPadding
+                                    start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(Space.md)
+                                verticalArrangement = Arrangement.spacedBy(Space.lg)
                             ) {
                                 items(shown, key = { it.exercise.id }) { item ->
                                     ExerciseSummaryCard(item) {
@@ -302,12 +302,12 @@ private fun EmptyText(text: String) {
 private fun ExerciseSummaryCard(item: ExerciseSummary, onClick: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(Space.md),
+            modifier = Modifier.fillMaxWidth().padding(Space.lg),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.md)
         ) {
             MuscleBadge(item.exercise.primaryMuscle, item.exercise.photoPath)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(
                     item.exercise.name,
                     style = MaterialTheme.typography.titleMedium,

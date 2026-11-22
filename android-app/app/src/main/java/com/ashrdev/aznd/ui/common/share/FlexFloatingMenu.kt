@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.ui.theme.Space
 import kotlin.math.roundToInt
 
 internal class FlexMenuAction(
@@ -83,7 +84,7 @@ internal fun FlexFloatingMenu(
                 } else {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(vertical = 2.dp)
+                        modifier = Modifier.padding(vertical = Space.xs)
                     ) {
                         val toggle: @Composable () -> Unit = {
                             IconButton(onClick = { open = false }, modifier = Modifier.size(48.dp)) {

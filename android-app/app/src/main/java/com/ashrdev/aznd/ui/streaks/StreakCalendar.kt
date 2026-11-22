@@ -22,6 +22,7 @@ import com.ashrdev.aznd.ui.calendar.currentMonth
 import com.ashrdev.aznd.ui.calendar.monthKeyOf
 import com.ashrdev.aznd.ui.calendar.monthRange
 import com.ashrdev.aznd.ui.calendar.todayDayKey
+import com.ashrdev.aznd.ui.theme.Space
 
 // Thin adapter: turns a streak's data into day decorations for the common ZoomCalendar.
 //   streak days          -> outlined
@@ -94,7 +95,7 @@ fun StreakCalendarLegend(modifier: Modifier = Modifier) {
             "\u25CF red dot: break    filled day: saved",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(top = Space.xs)
         )
     }
 }

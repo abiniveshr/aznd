@@ -347,7 +347,7 @@ private fun SummaryPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(Space.md)
+                        horizontalArrangement = Arrangement.spacedBy(Space.lg)
                     ) {
                         pair.forEach { total ->
                             TotalTile(total, Modifier.weight(1f).fillMaxHeight())
@@ -496,7 +496,7 @@ private fun ComparePage(
                     modifier = Modifier.weight(1f),
                     enabled = picks.isNotEmpty()
                 ) {
-                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(Space.sm))
                     Text(
                         "Compare with: " + (inForce?.let { formatCompareDate(it) } ?: LAST_TIME),
@@ -548,8 +548,8 @@ private fun ComparePage(
         }
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(top = Space.md, bottom = bottomPadding + Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
+            contentPadding = PaddingValues(top = Space.md, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             if (exercise == null) {
                 items(data.exercises, key = { it.name }) { item ->
@@ -640,7 +640,7 @@ private fun TotalTile(total: SummaryTotal, modifier: Modifier = Modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Space.lg, vertical = Space.md)
+                .padding(horizontal = Space.lg, vertical = Space.lg)
         ) {
             Text(
                 total.label,
@@ -659,7 +659,7 @@ private fun AspectShape(aspect: FlexAspect) {
     val boxWidth: Dp
     val boxHeight: Dp
     if (dashed) {
-        boxWidth = 22.dp
+        boxWidth = 24.dp
         boxHeight = 32.dp
     } else {
         val ratio = aspect.width.toFloat() / aspect.height.toFloat()

@@ -50,7 +50,7 @@ fun MuscleStatsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding() + Space.lg
+                start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()
             ),
             verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
@@ -70,7 +70,7 @@ fun MuscleStatsScreen(
                         val now = System.currentTimeMillis()
                         val shown = GraphWindow.select(list, range, now) { it.finishedAt }
                         val weeks = GraphWindow.windowWeeks(list, range, now) { it.finishedAt }
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.md), modifier = Modifier.fillMaxWidth()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.lg), modifier = Modifier.fillMaxWidth()) {
                             StatTile("Sets per week", GraphWindow.formatValue(shown.sumOf { it.sets } / weeks), Modifier.weight(1f))
                             StatTile("Total volume", "${GraphWindow.formatValue(shown.sumOf { it.volumeKg })} kg", Modifier.weight(1f))
                         }

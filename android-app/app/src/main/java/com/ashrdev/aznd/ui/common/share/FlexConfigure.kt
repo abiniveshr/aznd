@@ -191,8 +191,8 @@ internal fun FlexConfigureDialog(
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = Space.lg, vertical = Space.md),
-                    verticalArrangement = Arrangement.spacedBy(Space.md)
+                        .padding(horizontal = Space.lg, vertical = Space.lg),
+                    verticalArrangement = Arrangement.spacedBy(Space.lg)
                 ) {
                     Text(
                         "Card ${index + 1} of ${steps.size} · ${stepName(block)}",
@@ -251,7 +251,7 @@ internal fun FlexConfigureDialog(
 private fun PreviewArea(shot: PreviewShot?, currentId: Int, failed: Boolean) {
     val primary = MaterialTheme.colorScheme.primary
     Box(
-        modifier = Modifier.fillMaxWidth().height(230.dp).padding(horizontal = Space.lg, vertical = Space.xs),
+        modifier = Modifier.fillMaxWidth().height(232.dp).padding(horizontal = Space.lg, vertical = Space.xs),
         contentAlignment = Alignment.Center
     ) {
         if (shot == null) {

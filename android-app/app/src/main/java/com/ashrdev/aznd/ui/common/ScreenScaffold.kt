@@ -54,7 +54,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private val PrimaryButtonHeight = 64.dp
-private val PrimaryButtonGap: Dp get() = Space.md
+private val PrimaryButtonGap: Dp get() = Space.lg
 
 // Every screen except the Home pager sits inside this: top bar with a title and a Back button on
 // its left, content, and the persistent bottom bar (optional actions, pull up for Home /
@@ -274,7 +274,7 @@ private fun PrimaryButtonRow(actions: List<PrimaryAction>) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Space.lg),
-        horizontalArrangement = Arrangement.spacedBy(Space.md)
+        horizontalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         for (action in actions) {
             Button(

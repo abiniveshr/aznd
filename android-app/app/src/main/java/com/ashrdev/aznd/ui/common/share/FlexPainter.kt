@@ -708,6 +708,8 @@ object FlexPainter {
         val textScale: Float,
         val moduleScale: Float,
         val panel: Boolean,
+        /** The panels' inner padding: it changes how tall a panelled block is. */
+        val panelPad: Int,
         val content: Int,
         val width: Long,
         /** The poster style the text is drawn in (identity of its prepared form; 0 for Plain). */
@@ -725,7 +727,7 @@ object FlexPainter {
             val st = c.st
             val key = MeasureKey(
                 b.type, b.variant, b.keys, b.limit, b.text, b.flag, b.size, st.font, st.textScale, st.moduleScale,
-                st.panel != FlexPanel.NONE, System.identityHashCode(ct.forBlock(b.id)), (w * 100).roundToLong(),
+                st.panel != FlexPanel.NONE, if (st.panel == FlexPanel.NONE) 0 else st.panelPadding, System.identityHashCode(ct.forBlock(b.id)), (w * 100).roundToLong(),
                 System.identityHashCode(c.runtime)
             )
             measures[key]?.let { return it }
@@ -1431,7 +1433,7 @@ object FlexPainter {
     private const val CHART_PLOT_H = 120f
     private const val CHART_AXIS_W = 84f
     private const val CHART_DATES_H = 40f
-    private const val GRAPH_SWATCH = 30f
+    private const val GRAPH_SWATCH = 32f
 
     private fun photoBitmap(c: Ctx, b: FlexBlock, ct: FlexContent): Bitmap? = when (b.type) {
         FlexBlockType.MODEL -> ct.modelUri?.let { c.assets.images[it] }
@@ -2061,7 +2063,7 @@ object FlexPainter {
             return h
         }
 
-        fun panelPad(): Float = if (st.panel == FlexPanel.NONE) 0f else 30f
+        fun panelPad(): Float = if (st.panel == FlexPanel.NONE) 0f else st.panelPadding.toFloat()
 
         /** The blank tile of a photo card without a picture: the text colour at a low strength, [w] by [h] with round corners. */
         fun blankRect(w: Float, h: Float, radius: Float) {
@@ -2296,7 +2298,7 @@ object FlexPainter {
             val pad = st.padding.toFloat()
             c.tile = null
             val p = c.ink(26f, true, st.textColor, 0.5f, 0.1f, FlexTextRole.WATERMARK)
-            val baseline = h - max(st.paddingV * 0.55f, 40f) - insetBottomOf(st)
+            val baseline = h - grid4(max(st.paddingV * 0.55f, 40f)) - insetBottomOf(st)
             val align = when (st.watermarkAlign) {
                 FlexAlign.START -> Paint.Align.LEFT
                 FlexAlign.CENTER -> Paint.Align.CENTER
@@ -2412,8 +2414,8 @@ object FlexPainter {
     private fun calendarHead(c: Ctx, b: FlexBlock, ct: FlexContent): Float {
         val src = ct.calendars.sourceFor(b.cal.source) ?: return 0f
         var h = 0f
-        if (src.label.isNotBlank()) h += c.lineH(c.kicker(FlexTextRole.CALENDAR_LABEL)) + 10f
-        h += c.lineH(c.ink(44f, true, c.st.textColor, role = FlexTextRole.CALENDAR_LABEL)) + 14f
+        if (src.label.isNotBlank()) h += c.lineH(c.kicker(FlexTextRole.CALENDAR_LABEL)) + 12f
+        h += c.lineH(c.ink(44f, true, c.st.textColor, role = FlexTextRole.CALENDAR_LABEL)) + 16f
         return h
     }
 
@@ -2438,8 +2440,8 @@ object FlexPainter {
         val ix = pad
         val iw = w - 2 * pad
         var top = pad
-        if (src.label.isNotBlank()) top += aligned(c, c.text(FlexTextRole.CALENDAR_LABEL, src.label.uppercase()), c.kicker(FlexTextRole.CALENDAR_LABEL), ix, iw, top) + 10f
-        top += aligned(c, c.text(FlexTextRole.CALENDAR_LABEL, view.title()), c.ink(44f, true, st.textColor, role = FlexTextRole.CALENDAR_LABEL), ix, iw, top) + 14f
+        if (src.label.isNotBlank()) top += aligned(c, c.text(FlexTextRole.CALENDAR_LABEL, src.label.uppercase()), c.kicker(FlexTextRole.CALENDAR_LABEL), ix, iw, top) + 12f
+        top += aligned(c, c.text(FlexTextRole.CALENDAR_LABEL, view.title()), c.ink(44f, true, st.textColor, role = FlexTextRole.CALENDAR_LABEL), ix, iw, top) + 16f
 
         val weekdayW = if (b.flag) FlexCalendarShape.WEEKDAY_W else 0f
         val labelH = FlexCalendarShape.LABEL_H
@@ -2448,7 +2450,7 @@ object FlexPainter {
         val widest = plan.weekCounts.maxOrNull() ?: view.columns
         val gridX = c.alignBox(ix, iw, weekdayW + widest * cell)
         val daysX = gridX + weekdayW
-        val gap = (cell * 0.06f).coerceIn(2f, 6f)
+        val gap = if (cell * 0.06f < 3f) 2f else 4f
         // The cells' corners follow the card's panels, from square to round (the menu's follow the buttons').
         val corner = (st.panelRadius / 48f).coerceIn(0f, 0.5f) * (cell - 2 * gap)
         val bandH = labelH + 7 * cell
@@ -2679,7 +2681,7 @@ object FlexPainter {
         val cells: List<StatCell>,
         val designed: Int,
         val heading: StatCell? = null,
-        val headGap: Float = 14f,
+        val headGap: Float = 16f,
         val gapX: Float = 16f,
         val gapY: Float = 16f,
         val cellPanels: Boolean = true,
@@ -2859,20 +2861,20 @@ object FlexPainter {
         val sub = if (b.flag && s.longest > 0) c.text(FlexTextRole.LIST_DETAIL, "Longest run: ${s.longest} days") else null
         val rightW = max(max(numP.measureText(num), numP.measureText("000")), unitP.measureText(unit))
         val textW = max(nameP.measureText(nameT.toString()), sub?.let { subP.measureText(it.toString()) } ?: 0f)
-        val textH = c.lineH(nameP) + (if (sub != null) c.lineH(subP) + 6f else 0f)
-        val rightH = c.lineH(numP) + c.lineH(unitP) - 10f
+        val textH = c.lineH(nameP) + (if (sub != null) c.lineH(subP) + 8f else 0f)
+        val rightH = c.lineH(numP) + c.lineH(unitP) - 8f
         return StatCell(avatar + gapX + textW + 28f + rightW, max(max(textH, avatar), rightH)) { x, y, w, h ->
             val tx = x + avatar + gapX
             val ty = y + (h - textH) / 2f
             c.line(nameT, nameP, tx, ty, Paint.Align.LEFT)
-            if (sub != null) c.line(sub, subP, tx, ty + c.lineH(nameP) + 6f, Paint.Align.LEFT)
+            if (sub != null) c.line(sub, subP, tx, ty + c.lineH(nameP) + 8f, Paint.Align.LEFT)
             if (logo != null) {
                 val top = y + (h - avatar) / 2f
                 c.image(logo, RectF(x, top, x + avatar, top + avatar), avatar / 2f)
             }
             val rTop = y + (h - rightH) / 2f
             c.line(num, numP, x + w, rTop, Paint.Align.RIGHT)
-            c.line(unit, unitP, x + w, rTop + c.lineH(numP) - 10f, Paint.Align.RIGHT)
+            c.line(unit, unitP, x + w, rTop + c.lineH(numP) - 8f, Paint.Align.RIGHT)
         }
     }
 
@@ -2886,12 +2888,12 @@ object FlexPainter {
         val nameT = c.text(FlexTextRole.LIST_TITLE, s.name)
         val longest = if (b.flag && s.longest > 0) c.text(FlexTextRole.LIST_DETAIL, "Longest ${s.longest}") else null
         val minW = maxOf(nameP.measureText(nameT.toString()), numberUnitWidth(c, num, unit, 110f, "000"), longest?.let { longP.measureText(it.toString()) } ?: 0f)
-        val h = c.lineH(nameP) + 8f + c.lineH(numP) + (if (longest != null) 6f + c.lineH(longP) else 0f)
+        val h = c.lineH(nameP) + 8f + c.lineH(numP) + (if (longest != null) 8f + c.lineH(longP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
             cy += aligned(c, nameT, nameP, x, w, cy) + 8f
             cy += numberWithUnit(c, x, w, cy, num, unit, 110f)
-            if (longest != null) aligned(c, longest, longP, x, w, cy + 6f)
+            if (longest != null) aligned(c, longest, longP, x, w, cy + 8f)
         }
     }
 
@@ -2909,13 +2911,13 @@ object FlexPainter {
             nameP.measureText(name.toString()), max(numP.measureText(num), numP.measureText("000")),
             daysP.measureText(days.toString()), longest?.let { longP.measureText(it.toString()) } ?: 0f
         )
-        val h = c.lineH(nameP) + 4f + c.lineH(numP) + c.lineH(daysP) + (if (longest != null) 10f + c.lineH(longP) else 0f)
+        val h = c.lineH(nameP) + 4f + c.lineH(numP) + c.lineH(daysP) + (if (longest != null) 12f + c.lineH(longP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
             cy += aligned(c, name, nameP, x, w, cy) + 4f
             cy += aligned(c, num, numP, x, w, cy)
             cy += aligned(c, days, daysP, x, w, cy)
-            if (longest != null) aligned(c, longest, longP, x, w, cy + 10f)
+            if (longest != null) aligned(c, longest, longP, x, w, cy + 12f)
         }
     }
 
@@ -2945,11 +2947,11 @@ object FlexPainter {
             kickerP.measureText(kickerT.toString()), nameP.measureText(nameT.toString()),
             max(bigP.measureText(big), bigP.measureText("000.0 kg × 00")), meta?.let { metaP.measureText(it.toString()) } ?: 0f
         )
-        val h = c.lineH(kickerP) + 8f + c.lineH(nameP) + 6f + c.lineH(bigP) + (if (meta != null) 8f + c.lineH(metaP) else 0f)
+        val h = c.lineH(kickerP) + 8f + c.lineH(nameP) + 8f + c.lineH(bigP) + (if (meta != null) 8f + c.lineH(metaP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
             cy += aligned(c, kickerT, kickerP, x, w, cy) + 8f
-            cy += aligned(c, nameT, nameP, x, w, cy) + 6f
+            cy += aligned(c, nameT, nameP, x, w, cy) + 8f
             cy += aligned(c, big, bigP, x, w, cy)
             if (meta != null) aligned(c, meta, metaP, x, w, cy + 8f)
         }
@@ -2983,14 +2985,14 @@ object FlexPainter {
             kickerP.measureText(kickerT.toString()), numberUnitWidth(c, num, "kg", 260f, "000.0"),
             nameP.measureText(nameT.toString()), calc?.let { calcP.measureText(it.toString()) } ?: 0f
         )
-        val h = c.lineH(kickerP) + 6f + c.lineH(c.ink(260f, true, st.accent)) + 6f + c.lineH(nameP) +
-            (if (calc != null) 6f + c.lineH(calcP) else 0f)
+        val h = c.lineH(kickerP) + 8f + c.lineH(c.ink(260f, true, st.accent)) + 8f + c.lineH(nameP) +
+            (if (calc != null) 8f + c.lineH(calcP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
-            cy += aligned(c, kickerT, kickerP, x, w, cy) + 6f
-            cy += numberWithUnit(c, x, w, cy, num, "kg", 260f) + 6f
+            cy += aligned(c, kickerT, kickerP, x, w, cy) + 8f
+            cy += numberWithUnit(c, x, w, cy, num, "kg", 260f) + 8f
             cy += aligned(c, nameT, nameP, x, w, cy)
-            if (calc != null) aligned(c, calc, calcP, x, w, cy + 6f)
+            if (calc != null) aligned(c, calc, calcP, x, w, cy + 8f)
         }
     }
 
@@ -3003,12 +3005,12 @@ object FlexPainter {
         // "Calculated from" and the set it came from are two labels, each on its own line: neither ever wraps.
         val calc = if (b.flag) listOf(c.text(FlexTextRole.LIST_DETAIL, "Calculated from"), c.text(FlexTextRole.LIST_DETAIL, calcSet(l))) else emptyList()
         val minW = maxOf(nameP.measureText(nameT.toString()), numberUnitWidth(c, num, "kg", 100f, "000.0"), calc.maxOfOrNull { calcP.measureText(it.toString()) } ?: 0f)
-        val h = c.lineH(nameP) + 8f + c.lineH(c.ink(100f, true, st.accent)) + (if (calc.isNotEmpty()) 6f + calc.size * c.lineH(calcP) else 0f)
+        val h = c.lineH(nameP) + 8f + c.lineH(c.ink(100f, true, st.accent)) + (if (calc.isNotEmpty()) 8f + calc.size * c.lineH(calcP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
             cy += aligned(c, nameT, nameP, x, w, cy) + 8f
             cy += numberWithUnit(c, x, w, cy, num, "kg", 100f)
-            if (calc.isNotEmpty()) cy += 6f
+            if (calc.isNotEmpty()) cy += 8f
             for (line in calc) cy += aligned(c, line, calcP, x, w, cy)
         }
     }
@@ -3061,7 +3063,7 @@ object FlexPainter {
         var h = 0f
         if (ct.kicker.isNotBlank()) {
             h += c.para(c.text(FlexTextRole.KICKER, ct.kicker.uppercase()), c.ink(30f, true, st.accent, 1f, 0.12f, FlexTextRole.KICKER), x, y + h, w)
-            h += 14f
+            h += 16f
         }
         if (title.isNotBlank()) {
             val size = when (b.variant) {
@@ -3093,7 +3095,7 @@ object FlexPainter {
         return c.panel(x, y, w) { ix, iy, iw ->
             var h = 0f
             items.forEachIndexed { i, ex ->
-                if (i > 0) h += 22f
+                if (i > 0) h += 24f
                 val best = ex.sets.getOrNull(ex.bestIndex)
                 when (b.variant) {
                     1 -> {
@@ -3122,7 +3124,7 @@ object FlexPainter {
                     }
                     else -> {
                         h += c.para(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(40f, true, st.textColor, role = FlexTextRole.LIST_TITLE), ix, iy + h, iw)
-                        h += 6f
+                        h += 8f
                         val shown = ex.sets.take(8)
                         val setP = c.ink(30f, false, st.textColor, 0.8f, role = FlexTextRole.LIST_DETAIL)
                         shown.forEachIndexed { n, set ->
@@ -3159,11 +3161,11 @@ object FlexPainter {
                 c.needs(rightW + 20f + 100f, iw)
                 val nameL = c.layout(c.text(FlexTextRole.LIST_TITLE, r.name), c.ink(if (compact) 32f else 38f, true, st.textColor, role = FlexTextRole.LIST_TITLE), (iw - rightW - 20f).coerceAtLeast(100f), false)
                 val tagL = if (!compact && !r.tag.isNullOrBlank()) c.layout(c.text(FlexTextRole.LIST_DETAIL, r.tag), c.ink(26f, false, st.textColor, 0.6f, role = FlexTextRole.LIST_DETAIL), iw, false) else null
-                val textH = nameL.height + (tagL?.let { it.height + 2f } ?: 0f)
+                val textH = nameL.height + (tagL?.let { it.height + 4f } ?: 0f)
                 val rowH = max(textH, c.lineH(rightP))
                 val ty = iy + h + (rowH - textH) / 2f
                 c.drawLayout(nameL, ix, ty)
-                if (tagL != null) c.drawLayout(tagL, ix, ty + nameL.height + 2f)
+                if (tagL != null) c.drawLayout(tagL, ix, ty + nameL.height + 4f)
                 c.line(rightT, rightP, ix + iw, iy + h + (rowH - c.lineH(rightP)) / 2f, Paint.Align.RIGHT)
                 h += rowH
             }
@@ -3210,8 +3212,8 @@ object FlexPainter {
     /** The height of the graph's heading: its one title, or a line for each of two series (a legend). 0 when nothing is plotted. */
     private fun graphHeadH(c: Ctx, n: Int): Float = when (n) {
         0 -> 0f
-        1 -> c.lineH(c.kicker(FlexTextRole.CHART_LABEL)) + 14f
-        else -> n * (c.lineH(c.kicker(FlexTextRole.CHART_LABEL)) + 4f) + 10f
+        1 -> c.lineH(c.kicker(FlexTextRole.CHART_LABEL)) + 16f
+        else -> n * (c.lineH(c.kicker(FlexTextRole.CHART_LABEL)) + 4f) + 12f
     }
 
     private fun graphHeadW(c: Ctx, g: GraphData): Float {
@@ -3235,7 +3237,7 @@ object FlexPainter {
         val colors = graphColors(c.st)
         var top = pad
         if (g.series.size == 1) {
-            top += aligned(c, c.text(FlexTextRole.CHART_LABEL, graphTitle(g.series[0])), c.kicker(FlexTextRole.CHART_LABEL), ix, iw, top) + 14f
+            top += aligned(c, c.text(FlexTextRole.CHART_LABEL, graphTitle(g.series[0])), c.kicker(FlexTextRole.CHART_LABEL), ix, iw, top) + 16f
         } else {
             val swatch = Paint(Paint.ANTI_ALIAS_FLAG)
             g.series.forEachIndexed { i, s ->
@@ -3246,7 +3248,7 @@ object FlexPainter {
                 c.line(c.text(FlexTextRole.CHART_LABEL, graphTitle(s)), p, ix + GRAPH_SWATCH + 12f, top, Paint.Align.LEFT)
                 top += c.lineH(p) + 4f
             }
-            top += 10f
+            top += 12f
         }
         val two = g.series.size > 1
         val axisW = if (b.flag) CHART_AXIS_W else 0f
@@ -3310,7 +3312,7 @@ object FlexPainter {
                 if (d > 0L) gap = min(gap, d)
             }
         }
-        val ip0 = 14f
+        val ip0 = 16f
         fun barTotal(inner: Float): Float =
             if (gap == Long.MAX_VALUE || span <= 0.0) 40f else (inner * gap / span.toFloat() * 0.7f).coerceIn(4f, 70f)
         val ip = ip0 + if (barSeries.isEmpty()) 0f else barTotal(width - 2 * ip0) / 2f
@@ -3417,7 +3419,7 @@ object FlexPainter {
             }
             val p = c.ink(24f, false, st.textColor, 0.65f, role = FlexTextRole.CHART_LABEL)
             val long = span > 300 * 86_400_000.0
-            val dateTop = top + height + 10f
+            val dateTop = top + height + 12f
             c.line(graphDate(t0, long), p, left, dateTop, Paint.Align.LEFT)
             if (t1 > t0) c.line(graphDate(t1, long), p, left + width, dateTop, Paint.Align.RIGHT)
         }
@@ -3447,7 +3449,7 @@ object FlexPainter {
             h += c.lineH(markP) * 0.55f
             h += c.para(c.text(FlexTextRole.BODY, note), c.ink(46f, false, st.textColor, role = FlexTextRole.BODY), ix, iy + h, iw)
             if (date.isNotBlank()) {
-                h += 14f
+                h += 16f
                 h += c.para(c.join("", "— ", c.text(FlexTextRole.DATE, date)), c.ink(28f, false, st.textColor, 0.6f, role = FlexTextRole.DATE), ix, iy + h, iw)
             }
             h
@@ -3461,7 +3463,7 @@ object FlexPainter {
         return when (b.variant) {
             1 -> {
                 val bar = 8f
-                val gap = 26f
+                val gap = 24f
                 val l = c.layout(c.text(FlexTextRole.BODY, s), c.ink(48f, false, st.textColor, role = FlexTextRole.BODY), w - bar - gap, false)
                 if (!c.dry) {
                     c.fill.color = st.accent

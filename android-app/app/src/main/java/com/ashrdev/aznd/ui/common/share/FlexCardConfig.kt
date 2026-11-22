@@ -144,7 +144,7 @@ internal fun FlexCardConfig(
 
     // The folds' open state is kept per card: another card starts with its folds as new.
     key(blockId) {
-        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             if (block == null) {
                 ConfigHint("This card is no longer on the poster.")
             } else {
@@ -241,7 +241,7 @@ internal fun FlexCardConfig(
                             ConfigLabel("Align")
                             FlexAlignPad(block.hAlign, block.vAlign) { h, v -> edit { it.copy(hAlign = h, vAlign = v) } }
                         }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                             LabeledSlider(
                                 label = "Size",
                                 valueText = "${(block.size * 100).roundToInt()}%",
@@ -260,7 +260,7 @@ internal fun FlexCardConfig(
                                 onClick = { addAfter { from, id -> from.copy(id = id) } },
                                 contentPadding = PaddingValues(horizontal = Space.sm)
                             ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(Space.sm))
                                 Text("Duplicate")
                             }
@@ -272,7 +272,7 @@ internal fun FlexCardConfig(
                                     Icons.Default.Delete,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(Space.sm))
                                 Text("Delete", color = MaterialTheme.colorScheme.error)
@@ -416,7 +416,7 @@ private fun WorkoutStatsOptions(
             }
         }
         OutlinedButton(onClick = { next?.let(onAddStat) }, enabled = next != null) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(Space.sm))
             Text("Add another")
         }
@@ -609,7 +609,7 @@ private fun CalendarOptions(
     var menu by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { menu = true }, enabled = choices.isNotEmpty()) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(Space.sm))
             Text("Add another ${zoomName(view.zoom).lowercase()}")
         }
@@ -641,7 +641,7 @@ private fun PhotoPick(block: FlexBlock, edit: (continuous: Boolean, (FlexBlock) 
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(onClick = { picker.launch() }) {
-            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(Space.sm))
             Text("Choose photo")
         }

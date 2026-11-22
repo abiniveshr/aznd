@@ -214,7 +214,7 @@ internal fun HistorySessionListPage(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, top = Space.sm),
+            modifier = Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, top = Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -234,8 +234,8 @@ internal fun HistorySessionListPage(
             shown.isEmpty() -> EmptyNote("No sessions match these filters.")
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.md, bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(Space.md)
+                contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(Space.lg)
             ) {
                 items(shown, key = { it.session.id }) { item ->
                     SessionListCard(
@@ -274,10 +274,10 @@ private fun SessionListCard(
     val exerciseCount = item.sets.map { it.exerciseName }.distinct().size
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Space.lg, top = Space.sm, bottom = Space.sm, end = Space.xs),
+            modifier = Modifier.fillMaxWidth().padding(start = Space.lg, top = Space.lg, bottom = Space.lg, end = Space.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(
                     if (showWorkoutName) item.session.workoutName else formatTimestamp(item.session.startedAt),
                     style = MaterialTheme.typography.titleMedium,
@@ -511,7 +511,7 @@ internal fun CheckRow(label: String, checked: Boolean, onToggle: () -> Unit) {
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onToggle)
-            .padding(vertical = 2.dp),
+            .padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(Space.md))

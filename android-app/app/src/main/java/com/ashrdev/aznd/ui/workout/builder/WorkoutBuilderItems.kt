@@ -138,7 +138,7 @@ private fun ExerciseCard(
     var collapsed by rememberSaveable(first.id) { mutableStateOf(false) }
     val chevron by animateFloatAsState(if (collapsed) 0f else 180f, label = "exerciseChevron")
     Card(modifier = Modifier.fillMaxWidth().then(dragModifier)) {
-        Column(modifier = Modifier.padding(Space.md)) {
+        Column(modifier = Modifier.padding(Space.lg)) {
             Row(
                 modifier = Modifier.clickable(enabled = card.exerciseId != null) { collapsed = !collapsed },
                 verticalAlignment = Alignment.CenterVertically,

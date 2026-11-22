@@ -71,8 +71,8 @@ internal fun WidgetTuningList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.md, bottom = bottom + Space.lg),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "intro") {
             Text(
@@ -144,7 +144,7 @@ internal fun WidgetRow(
 ) {
     Card(modifier = Modifier.fillMaxWidth(), highlight = expanded) {
         Row(
-            modifier = dragModifier.padding(horizontal = Space.xs, vertical = 2.dp),
+            modifier = dragModifier.padding(horizontal = Space.xs, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -330,7 +330,7 @@ internal fun AddWidgetPage(pageName: String, full: Boolean, bottom: Dp, onPick: 
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = Space.lg, end = Space.lg, top = Space.md, bottom = bottom + Space.lg)
+            .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom)
     ) {
         Text(
             if (full) "$pageName is full" else "Add to $pageName",

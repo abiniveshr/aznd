@@ -369,5 +369,5 @@ fun DashPageDots(count: Int, position: () -> Float, modifier: Modifier = Modifie
     }
 }
 
-private val DotSize = 7.dp
-private val DotGap = 6.dp
+private val DotSize = 8.dp
+private val DotGap = 8.dp

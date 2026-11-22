@@ -104,7 +104,7 @@ fun AdvancedColorPickerDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(170.dp)
+                        .height(168.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .pointerInput(Unit) {
                             detectTapGestures { o ->
@@ -135,8 +135,8 @@ fun AdvancedColorPickerDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(13.dp))
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .pointerInput(Unit) {
                             detectTapGestures { o -> setHsv((o.x / size.width).coerceIn(0f, 1f) * 360f, sat, value) }
                         }
@@ -199,7 +199,7 @@ fun AdvancedColorPickerDialog(
                     items(all) { c ->
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(32.dp)
                                 .clip(CircleShape)
                                 .background(Color(c))
                                 .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)

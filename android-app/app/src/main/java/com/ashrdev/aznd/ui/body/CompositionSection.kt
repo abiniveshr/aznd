@@ -76,12 +76,12 @@ fun LazyListScope.compositionSection(
             val change = if (shown.size >= 2) shown.last().weightKg - shown.first().weightKg else 0.0
             val weight = weightList.first().weightKg
             val bodyFat = fatList.firstOrNull()?.valueCm
-            Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.md), modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.lg), modifier = Modifier.fillMaxWidth()) {
                     StatTile("Weight", "${GraphWindow.formatValue(weight)} kg", Modifier.weight(1f))
                     StatTile("Change in range", "${BodyStats.signed(change)} kg", Modifier.weight(1f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.md), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.lg), modifier = Modifier.fillMaxWidth()) {
                     StatTile("Body fat", bodyFat?.let { "${GraphWindow.formatValue(it)} %" } ?: "—", Modifier.weight(1f))
                     StatTile(
                         "Lean mass",
@@ -100,7 +100,7 @@ fun LazyListScope.compositionSection(
     }
 
     item(key = "history-buttons") {
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.md), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.lg), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = { onOpenHistory(CompositionMetric.WEIGHT) },
                 modifier = Modifier.weight(1f)

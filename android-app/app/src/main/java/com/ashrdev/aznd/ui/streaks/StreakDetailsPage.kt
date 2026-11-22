@@ -64,7 +64,7 @@ fun StreakDetailsPage(
                 .fillMaxSize()
                 .then(if (roomy) Modifier else Modifier.verticalScroll(scroll))
                 .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             StreakBannerCard(bannerUri = streak.bannerUri, onPick = onPickBanner)
             StreakIdentityCard(
@@ -83,7 +83,7 @@ fun StreakDetailsPage(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Space.md)
+                    horizontalArrangement = Arrangement.spacedBy(Space.lg)
                 ) {
                     StatTile(
                         label = "Times broken",

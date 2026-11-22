@@ -66,8 +66,8 @@ fun DashLookPage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottom + Space.sm),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item {
             Text(
@@ -109,13 +109,13 @@ fun DashLookPage(
         item {
             FlexFoldSection("Spacing", "Margins ${look.side.roundToInt()} × ${look.top.roundToInt()} · gap ${look.gap.roundToInt()}") {
                 LabeledSlider("Side margins", "${look.side.roundToInt()}", look.side, 0f..LOOK_MARGIN_MAX) { v ->
-                    style { it.copy(side = v.roundToInt().toFloat()) }
+                    style { it.copy(side = (v / 4f).roundToInt() * 4f) }
                 }
                 LabeledSlider("Top margin", "${look.top.roundToInt()}", look.top, 0f..LOOK_MARGIN_MAX) { v ->
-                    style { it.copy(top = v.roundToInt().toFloat()) }
+                    style { it.copy(top = (v / 4f).roundToInt() * 4f) }
                 }
                 LabeledSlider("Gap between tiles", "${look.gap.roundToInt()}", look.gap, LOOK_GAP_MIN..LOOK_GAP_MAX) { v ->
-                    style { it.copy(gap = v.roundToInt().toFloat()) }
+                    style { it.copy(gap = (v / 4f).roundToInt() * 4f) }
                 }
             }
         }

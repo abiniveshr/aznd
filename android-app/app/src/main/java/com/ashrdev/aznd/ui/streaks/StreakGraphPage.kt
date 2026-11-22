@@ -34,7 +34,7 @@ fun StreakGraphPage(stats: StreakStats, milestones: List<Int>, bottomPadding: Dp
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         StatsGraph(
             modes = modes,

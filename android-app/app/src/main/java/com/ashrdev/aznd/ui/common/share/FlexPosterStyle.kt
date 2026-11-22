@@ -392,7 +392,7 @@ object FlexPosterStyles {
             elements = listOf(
                 FlexElement.Text(
                     id = "doctype", text = "<!DOCTYPE html>", sizePx = 24f, color = tagBlue,
-                    anchor = FlexAnchor.Poster, x = 0.0f, y = 22f, w = 1f, h = 36f,
+                    anchor = FlexAnchor.Poster, x = 0.0f, y = 24f, w = 1f, h = 36f,
                     xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS, align = FlexAlign.CENTER,
                     opacity = 0.8f, layer = FlexLayer.ABOVE_TILES
                 )
@@ -409,7 +409,7 @@ object FlexPosterStyles {
         val green = 0xFF28C840.toInt()
         fun light(id: String, x: Float, color: Int) = FlexElement.Shape(
             id = id, kind = FlexShapeKind.CIRCLE, fill = FlexColorRule.Fixed(color), stroke = null,
-            x = x, y = 39f, w = 18f, h = 18f, xUnit = FlexUnit.PIXELS, yUnit = FlexUnit.PIXELS, layer = FlexLayer.ABOVE_TILES
+            x = x, y = 38f, w = 20f, h = 20f, xUnit = FlexUnit.PIXELS, yUnit = FlexUnit.PIXELS, layer = FlexLayer.ABOVE_TILES
         )
         return FlexPosterStyle(
             id = shippedId("terminal"), name = "Terminal", shippedKey = "terminal", font = FlexFont.SPACE_MONO,
@@ -430,16 +430,16 @@ object FlexPosterStyles {
             elements = listOf(
                 FlexElement.Shape(
                     id = "bar", kind = FlexShapeKind.ROUND_RECT, fill = FlexColorRule.Theme(FlexThemeColor.PANEL, 0.16f), stroke = null,
-                    corner = 14f, x = 0.035f, y = 24f, w = 0.93f, h = 48f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
+                    corner = 14f, x = 0.0333f, y = 24f, w = 0.9333f, h = 48f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
                     layer = FlexLayer.ABOVE_TILES
                 ),
-                light("light_red", 58f, red),
-                light("light_yellow", 90f, yellow),
-                light("light_green", 122f, green),
+                light("light_red", 56f, red),
+                light("light_yellow", 88f, yellow),
+                light("light_green", 120f, green),
                 FlexElement.Text(
                     id = "bar_title", text = "aznd — bash", sizePx = 24f,
                     color = FlexColorRule.Theme(FlexThemeColor.TEXT, 0.65f), align = FlexAlign.CENTER,
-                    x = 0.035f, y = 24f, w = 0.93f, h = 48f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
+                    x = 0.0333f, y = 24f, w = 0.9333f, h = 48f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
                     layer = FlexLayer.ABOVE_TILES
                 )
             ),

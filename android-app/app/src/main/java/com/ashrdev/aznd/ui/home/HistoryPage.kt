@@ -61,7 +61,7 @@ fun HistoryPage(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "workout-history") {
             HistoryEntryCard(
@@ -112,7 +112,7 @@ private fun HistoryEntryCard(
             Spacer(modifier = Modifier.width(Space.lg))
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(Space.xs)
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(

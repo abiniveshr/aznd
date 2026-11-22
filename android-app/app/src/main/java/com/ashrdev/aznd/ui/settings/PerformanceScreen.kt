@@ -72,10 +72,10 @@ fun PerformanceScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding() + Space.lg),
+                .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(Space.xl)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
                 Text("Theme patterns", style = MaterialTheme.typography.titleMedium)
                 ChoiceRow(
                     options = PATTERN_LABELS,
@@ -108,7 +108,7 @@ fun PerformanceScreen(
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
                 Text("Body model", style = MaterialTheme.typography.titleMedium)
                 ChoiceRow(
                     options = BODY_LABELS,

@@ -305,7 +305,7 @@ private fun FilterSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(role = Role.Button, onClick = onToggle)
-                    .padding(horizontal = Space.lg, vertical = Space.md),
+                    .padding(horizontal = Space.lg, vertical = Space.lg),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -430,7 +430,7 @@ private fun CheckRow(
         modifier = Modifier
             .fillMaxWidth()
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
-            .padding(vertical = 2.dp),
+            .padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(Space.md))

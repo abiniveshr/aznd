@@ -9,8 +9,8 @@ interface DashMeasure {
 }
 
 object DashMetrics {
-    const val PAD = 14f
-    const val GAP = 12f
+    const val PAD = 16f
+    const val GAP = 16f
     const val ICON = 22f
     const val SHORTCUT_ICON = 26f
     const val LABEL = 12f
@@ -21,7 +21,7 @@ object DashMetrics {
     const val ROW = 15f
     const val NAME_MAX = 170f
     const val WORKOUT_NAME_MAX = 210f
-    const val FIGURE_GAP = 14f
+    const val FIGURE_GAP = 16f
     const val SIDE_GAP = 16f
 
     const val STREAK_ROW = 2

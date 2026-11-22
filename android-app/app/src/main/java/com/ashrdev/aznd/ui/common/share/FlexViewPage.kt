@@ -463,12 +463,6 @@ internal fun FlexViewPage(
     ) {
         if (panelId == null) {
             FlexWarning(spec, plan, Modifier.padding(top = Space.xs))
-            FlexTipBanner(
-                key = "poster_tip",
-                text = "Tap a card to change it. Touch and hold a card, then drag to move it, or drag the bars on its edges to resize it. " +
-                    "Every drag also has buttons in the card's settings.",
-                modifier = Modifier.padding(top = Space.xs)
-            )
         }
         BoxWithConstraints(
             modifier = Modifier
@@ -607,8 +601,8 @@ internal fun FlexViewPage(
                                     )
                                     if (mode != FlexLayoutMode.FREE) {
                                         val thin = 4.dp.toPx()
-                                        val grip = Size(7.dp.toPx(), 30.dp.toPx())
-                                        val inset = 10.dp.toPx()
+                                        val grip = Size(8.dp.toPx(), 32.dp.toPx())
+                                        val inset = 12.dp.toPx()
                                         for (e in plan.edgesOf(sel.id).filter { it.side in barSides }) {
                                             val across = e.side == FlexSide.TOP || e.side == FlexSide.BOTTOM
                                             val a = Offset(e.x0 * k, e.y0 * k)
@@ -886,10 +880,10 @@ private class DropGhost(val spot: DropSpot, val base: FlexSpec, val card: FlexSp
 /** A drop aimed where it can't go (no room): Flex and the dashboard's edit mode. */
 internal val NO_ROOM_RED = Color(0xFFE5484D)
 
-private val HANDLE_REACH = 30.dp
-private val HANDLE_INSET = 14.dp
+private val HANDLE_REACH = 32.dp
+private val HANDLE_INSET = 16.dp
 
-private val BAR_REACH = 18.dp
+private val BAR_REACH = 20.dp
 
 private val DROP_BAR = 6.dp
 

@@ -243,8 +243,6 @@ internal fun FlexStyleChip(label: String, posterStyle: FlexPosterStyle?, selecte
     }
 }
 
-private const val UI_PREFS = "flex_styles_ui"
-private const val KEY_NOTE_DISMISSED = "note_dismissed"
 
 /**
  * The Styles page (poster styles, FlexPosterStyle): the built-in styles and the person's own, each with a picture of a sample poster in it, its name, a
@@ -258,11 +256,9 @@ internal fun FlexStylesPage(bottom: Dp, refreshKey: Int, onEdit: (FlexPosterStyl
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { FlexPosterStyleStore(context) }
-    val prefs = remember { context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE) }
     var posterStyles by remember { mutableStateOf<List<FlexPosterStyle>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    var noteShown by remember { mutableStateOf(!prefs.getBoolean(KEY_NOTE_DISMISSED, false)) }
     var renaming by remember { mutableStateOf<FlexPosterStyle?>(null) }
     var deleting by remember { mutableStateOf<FlexPosterStyle?>(null) }
     var resetting by remember { mutableStateOf<FlexPosterStyle?>(null) }
@@ -295,40 +291,9 @@ internal fun FlexStylesPage(bottom: Dp, refreshKey: Int, onEdit: (FlexPosterStyl
     } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.sm, bottom = bottom + Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
-            if (noteShown) {
-                item(key = "note") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(start = Space.md, top = Space.xs, bottom = Space.xs),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(Space.md))
-                            Text(
-                                "Styles are for advanced users. A style changes text, font, decorations and, if you give it a theme, " +
-                                    "colours; it never moves tiles. Duplicate a built-in to start your own.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = {
-                                noteShown = false
-                                prefs.edit().putBoolean(KEY_NOTE_DISMISSED, true).apply()
-                            }) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss note")
-                            }
-                        }
-                    }
-                }
-            }
             items(list, key = { it.id }) { posterStyle ->
                 StyleRow(
                     posterStyle = posterStyle,
@@ -453,7 +418,7 @@ private fun StyleRow(
     var menu by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(Space.md),
+            modifier = Modifier.fillMaxWidth().padding(Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FlexStyleThumb(

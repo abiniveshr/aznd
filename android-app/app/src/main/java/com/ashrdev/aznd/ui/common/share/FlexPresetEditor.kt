@@ -170,7 +170,7 @@ private fun fitKeyOf(spec: FlexSpec): Any {
     val st = spec.style
     val blocks = spec.blocks.sortedBy { it.id }.map { fitBlockOf(it) }
     return listOf(
-        blocks, st.aspect, st.moduleScale, st.textScale, st.font, st.padding, st.paddingV, st.spacing, st.panel,
+        blocks, st.aspect, st.moduleScale, st.textScale, st.font, st.padding, st.paddingV, st.spacing, st.panelPadding, st.panel,
         st.watermark && st.watermarkText.isNotBlank(), st.posterStyleId, FlexPosterStyles.stamp(st.posterStyleId)
     )
 }

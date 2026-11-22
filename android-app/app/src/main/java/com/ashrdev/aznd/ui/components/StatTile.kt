@@ -72,7 +72,7 @@ fun StatTile(
     }
     if (container) {
         Card(modifier = merged) {
-            content(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = Space.lg, vertical = Space.md))
+            content(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = Space.lg, vertical = Space.lg))
         }
     } else {
         content(merged)

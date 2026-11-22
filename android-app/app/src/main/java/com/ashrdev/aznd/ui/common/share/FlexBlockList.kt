@@ -82,12 +82,7 @@ internal fun FlexCardsPage(
             .fillMaxSize()
             .padding(horizontal = Space.lg)
     ) {
-        FlexTipBanner(
-            key = "cards_tip",
-            text = "Touch and hold a card, then drag to reorder it, or use its three dots menu to move it up or down. Tap a card to change it on the poster.",
-            modifier = Modifier.padding(top = Space.sm)
-        )
-        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().padding(top = Space.sm, bottom = Space.xs)) {
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().padding(top = Space.lg)) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(modifier = Modifier.width(Space.sm))
             Text("Add a card")
@@ -173,8 +168,8 @@ internal fun BlockListPanel(
     LazyColumn(
         state = listState,
         modifier = modifier,
-        contentPadding = PaddingValues(top = Space.xs, bottom = Space.sm),
-        verticalArrangement = Arrangement.spacedBy(Space.sm)
+        contentPadding = PaddingValues(vertical = Space.lg),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         if (spec.blocks.isEmpty()) {
             item(key = "empty") {
@@ -238,7 +233,7 @@ private fun BlockRow(
     var menu by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth(), highlight = selected) {
         Row(
-            modifier = dragModifier.padding(horizontal = Space.xs, vertical = 2.dp),
+            modifier = dragModifier.padding(horizontal = Space.xs, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(

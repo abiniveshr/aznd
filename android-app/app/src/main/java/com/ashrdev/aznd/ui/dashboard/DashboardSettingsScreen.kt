@@ -246,8 +246,8 @@ private fun PresetList(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.md, bottom = bottom + Space.lg),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "intro") {
             Text(
@@ -335,8 +335,8 @@ private fun ActivePagesList(store: DashboardStore, bottom: Dp, onChange: (Int) -
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.md, bottom = bottom + Space.lg),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "intro") {
             Text(
@@ -351,7 +351,7 @@ private fun ActivePagesList(store: DashboardStore, bottom: Dp, onChange: (Int) -
             ReorderableItem(reorder, id) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.dragReorderOnLongPress(reorder, id).padding(horizontal = Space.xs, vertical = 2.dp),
+                        modifier = Modifier.dragReorderOnLongPress(reorder, id).padding(horizontal = Space.xs, vertical = Space.xs),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -409,7 +409,7 @@ private fun PresetPickerDialog(
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(Space.xs)
             ) {
                 // Adding a page only offers presets that aren't shown yet.
                 val choices = presets.filter { if (current == null) it.id !in active else it.id != current }
