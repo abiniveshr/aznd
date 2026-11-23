@@ -39,9 +39,10 @@ object FlexExport {
         content: FlexContent,
         assets: FlexAssets,
         short: Int = FLEX_CARD_SHORT,
-        opaque: Boolean = false
+        opaque: Boolean = false,
+        /** The layout when the caller already has it (a playing video redraws the same layout for every frame). */
+        plan: FlexPlan = FlexPainter.plan(spec, content, assets)
     ): Bitmap {
-        val plan = FlexPainter.plan(spec, content, assets)
         val k = short / minOf(plan.width, plan.height).coerceAtLeast(1f)
         val width = (plan.width * k).roundToInt().coerceAtLeast(1)
         val height = (plan.height * k).roundToInt().coerceAtLeast(1)
@@ -69,6 +70,19 @@ object FlexExport {
         file
     }.getOrNull()
 
+    /** A new, unused file in the cache's shared folder (old ones are cleared as in [write]), or null. */
+    fun newFile(context: Context, extension: String): File? = runCatching {
+        val dir = File(context.cacheDir, DIR).apply { mkdirs() }
+        val now = System.currentTimeMillis()
+        dir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("flex_") && now - f.lastModified() > MAX_AGE_MS) f.delete()
+        }
+        var file = File(dir, "flex_$now.$extension")
+        var n = 1
+        while (file.exists()) file = File(dir, "flex_${now}_${n++}.$extension")
+        file
+    }.getOrNull()
+
     /** A FileProvider uri for a file made by [write]. */
     fun uriOf(context: Context, file: File): Uri = FileProvider.getUriForFile(context, PhotoStore.authority(context), file)
 
@@ -77,7 +91,8 @@ object FlexExport {
 
     fun share(context: Context, uri: Uri) {
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = context.contentResolver.getType(uri) ?: "image/png"
+            type = context.contentResolver.getType(uri)
+                ?: if (uri.toString().endsWith(".mp4")) "video/mp4" else "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

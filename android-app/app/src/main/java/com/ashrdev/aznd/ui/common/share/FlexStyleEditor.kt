@@ -10,9 +10,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -126,7 +129,7 @@ private val EditorPages = listOf(
 private const val PANEL_MS = 220
 
 /** The height of the panel's handle and header row when it is closed up. */
-private val HANDLE_HEIGHT = 24.dp
+private val HANDLE_HEIGHT = 32.dp
 private val HEADER_HEIGHT = 52.dp
 
 private fun aspectLabel(a: FlexAspect): String = when (a) {
@@ -313,6 +316,39 @@ internal fun FlexStyleEditor(
     val level = remember { Animatable(1f) }
     var posterOn by remember { mutableStateOf(true) }
     var bodyOn by remember { mutableStateOf(true) }
+    // While the pull tab is held the panel follows the finger: its level (0 closed up, 1 half, 2 full) comes from here.
+    var dragLevel by remember { mutableStateOf<Float?>(null) }
+    // The panel's heights in px at levels 0, 1 and 2, from the last layout (the drag converts finger moves with them).
+    val heights = remember { IntArray(3) }
+    fun heightAt(l: Float): Float {
+        val (c, hf, t) = Triple(heights[0].toFloat(), heights[1].toFloat(), heights[2].toFloat())
+        return if (l <= 1f) c + (hf - c) * l else hf + (t - hf) * (l - 1f)
+    }
+    fun levelAt(h: Float): Float {
+        val (c, hf, t) = Triple(heights[0].toFloat(), heights[1].toFloat(), heights[2].toFloat())
+        return when {
+            h <= hf -> if (hf > c) ((h - c) / (hf - c)).coerceIn(0f, 1f) else 1f
+            else -> if (t > hf) (1f + (h - hf) / (t - hf)).coerceIn(1f, 2f) else 1f
+        }
+    }
+    val flingPx = with(LocalDensity.current) { 800.dp.toPx() }
+    /** Let go at [dragLevel] with [velocity] (px/s, down positive): a fling goes one step its way, else the nearest level. */
+    fun settlePanel(velocity: Float) {
+        val l = dragLevel ?: return
+        val target = when {
+            velocity > flingPx -> if (l > 1f) PanelMode.HALF else PanelMode.COLLAPSED
+            velocity < -flingPx -> if (l < 1f) PanelMode.HALF else PanelMode.FULL
+            else -> PanelMode.entries.minBy { kotlin.math.abs(it.level - l) }
+        }
+        scope.launch {
+            level.snapTo(l)
+            dragLevel = null
+            panel = target
+            level.animateTo(target.level, tween(PANEL_MS))
+            posterOn = target != PanelMode.FULL
+            bodyOn = target != PanelMode.COLLAPSED
+        }
+    }
     LaunchedEffect(panel) {
         if (panel != PanelMode.FULL) posterOn = true
         if (panel != PanelMode.COLLAPSED) bodyOn = true
@@ -420,7 +456,10 @@ internal fun FlexStyleEditor(
                         val total = (constraints.maxHeight - bottomPx).coerceAtLeast(0)
                         val collapsed = minOf((HANDLE_HEIGHT + HEADER_HEIGHT).roundToPx(), total)
                         val half = max(collapsed, total / 2)
-                        val l = level.value
+                        heights[0] = collapsed
+                        heights[1] = half
+                        heights[2] = total
+                        val l = dragLevel ?: level.value
                         val h = if (l <= 1f) collapsed + ((half - collapsed) * l).roundToInt()
                         else half + ((total - half) * (l - 1f)).roundToInt()
                         val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
@@ -436,8 +475,16 @@ internal fun FlexStyleEditor(
                         else -> "Text and style settings"
                     },
                     hasSelection = hasSel,
-                    panel = panel,
-                    onPanel = { panel = it },
+                    onDragStart = {
+                        posterOn = true
+                        bodyOn = true
+                        dragLevel = level.value
+                    },
+                    onDrag = { dy ->
+                        val from = dragLevel ?: level.value
+                        dragLevel = levelAt(heightAt(from) - dy)
+                    },
+                    onRelease = { v -> settlePanel(v) },
                     onDeselect = { clearSelection() }
                 )
                 if (bodyOn) {
@@ -656,95 +703,63 @@ private fun EditorPreviewArea(
 // Panel header
 // ---------------------------------------------------------------------------------------------
 
-/** The panel's drag handle (drag up for more, down for less, tap to switch half / full) and its header row. */
+/**
+ * The panel's pull tab and its header row. The panel follows the finger while the tab is held ([onDrag] gets each move
+ * in px, down positive) and settles on closed up, half or full when let go ([onRelease] gets the fling speed).
+ */
 @Composable
 private fun PanelHeader(
     title: String,
     hasSelection: Boolean,
-    panel: PanelMode,
-    onPanel: (PanelMode) -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onRelease: (velocity: Float) -> Unit,
     onDeselect: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(HANDLE_HEIGHT)
-            .pointerInput(panel) {
-                val reach = 24.dp.toPx()
-                var total = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
-                    onDragEnd = {
-                        if (total < -reach) {
-                            onPanel(if (panel == PanelMode.COLLAPSED) PanelMode.HALF else PanelMode.FULL)
-                        } else if (total > reach) {
-                            onPanel(if (panel == PanelMode.FULL) PanelMode.HALF else PanelMode.COLLAPSED)
-                        }
-                    },
-                    onDragCancel = { total = 0f },
-                    onVerticalDrag = { change, amount ->
-                        change.consume()
-                        total += amount
-                    }
+    val latestDrag by rememberUpdatedState(onDrag)
+    val pull = rememberDraggableState { dy -> latestDrag(dy) }
+    Column {
+        // Only the tab drags, so the header's button keeps plain taps.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HANDLE_HEIGHT)
+                .draggable(
+                    state = pull,
+                    orientation = Orientation.Vertical,
+                    startDragImmediately = true,
+                    onDragStarted = { onDragStart() },
+                    onDragStopped = { velocity -> onRelease(velocity) }
                 )
-            }
-            .pointerInput(panel) {
-                detectTapGestures {
-                    onPanel(
-                        when (panel) {
-                            PanelMode.COLLAPSED -> PanelMode.HALF
-                            PanelMode.HALF -> PanelMode.FULL
-                            PanelMode.FULL -> PanelMode.HALF
-                        }
-                    )
-                }
-            }
-            .semantics { contentDescription = "Resize the settings panel" },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
+                .semantics { contentDescription = "Pull to resize the settings panel" },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f))
+            )
+        }
+        Row(
             modifier = Modifier
-                .width(36.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f))
-        )
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(HEADER_HEIGHT),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clickable { onPanel(if (panel == PanelMode.COLLAPSED) PanelMode.HALF else PanelMode.COLLAPSED) },
-            contentAlignment = Alignment.CenterStart
+                .fillMaxWidth()
+                .height(HEADER_HEIGHT),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = Space.lg)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = Space.lg)
             )
-        }
-        if (hasSelection) {
-            IconButton(onClick = onDeselect) { Icon(Icons.Default.Close, contentDescription = "Deselect") }
-        }
-        IconButton(onClick = { onPanel(if (panel == PanelMode.FULL) PanelMode.HALF else PanelMode.FULL) }) {
-            Icon(
-                if (panel == PanelMode.FULL) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-                contentDescription = if (panel == PanelMode.FULL) "Show the poster" else "Full screen"
-            )
-        }
-        IconButton(onClick = { onPanel(if (panel == PanelMode.COLLAPSED) PanelMode.HALF else PanelMode.COLLAPSED) }) {
-            Icon(
-                if (panel == PanelMode.COLLAPSED) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = if (panel == PanelMode.COLLAPSED) "Open settings" else "Close up settings"
-            )
+            if (hasSelection) {
+                IconButton(onClick = onDeselect) { Icon(Icons.Default.Close, contentDescription = "Deselect") }
+            }
         }
     }
 }

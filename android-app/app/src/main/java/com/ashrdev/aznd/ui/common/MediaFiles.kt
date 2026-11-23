@@ -51,6 +51,23 @@ object MediaFiles {
     fun pickedIsVideo(context: Context, uri: Uri): Boolean =
         context.contentResolver.getType(uri)?.startsWith("video/") == true
 
+    /** [videoFrame] for a file on disk (the Flex Saved page's exported videos). */
+    fun videoFrameOfFile(file: File, maxDimension: Int): Bitmap? = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return@runCatching null
+            val largest = maxOf(frame.width, frame.height)
+            if (largest <= maxDimension) frame
+            else {
+                val scale = maxDimension.toFloat() / largest
+                Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true)
+            }
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }.getOrNull()
+
     /** A frame from the start of a video, scaled so its longer side is at most [maxDimension]. Blocking. */
     fun videoFrame(context: Context, uri: Uri, maxDimension: Int): Bitmap? = runCatching {
         val retriever = MediaMetadataRetriever()

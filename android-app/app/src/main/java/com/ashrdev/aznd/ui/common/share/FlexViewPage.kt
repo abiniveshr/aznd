@@ -22,6 +22,12 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -450,6 +456,8 @@ internal fun FlexViewPage(
     val targetShare = if (panelId == null) 1f else if (full) 0f else 0.5f
     val share = remember { Animatable(targetShare) }
     var posterOn by remember { mutableStateOf(targetShare > 0.01f) }
+    // While the pull tab is held the poster's share follows the finger (0 = panel full, 0.5 = half, 1 = closed).
+    var dragShare by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(targetShare) {
         if (targetShare > 0.01f) posterOn = true
         share.animateTo(targetShare, tween(PANEL_MS))
@@ -469,13 +477,47 @@ internal fun FlexViewPage(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+            val areaPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+            val flingPx = with(LocalDensity.current) { 800.dp.toPx() }
+
+            /**
+             * The pull tab was let go at [dragShare] with [velocity] (px/s, down positive): a fling goes one step in its
+             * direction, otherwise the nearest of full and half wins, and pulling well past half closes the settings.
+             */
+            fun settlePanel(velocity: Float) {
+                val f = dragShare ?: return
+                val fling = flingPx
+                val target = when {
+                    velocity > fling -> if (f < 0.5f) 0.5f else 1f
+                    velocity < -fling -> if (f > 0.5f) 0.5f else 0f
+                    f > 0.75f -> 1f
+                    f < 0.25f -> 0f
+                    else -> 0.5f
+                }
+                scope.launch {
+                    share.snapTo(f)
+                    dragShare = null
+                    when (target) {
+                        1f -> {
+                            full = false
+                            selectNow(null)
+                        }
+                        0f -> if (!full) full = true else {
+                            share.animateTo(0f, tween(PANEL_MS))
+                            posterOn = false
+                        }
+                        else -> if (full) full = false else share.animateTo(0.5f, tween(PANEL_MS))
+                    }
+                }
+            }
+
             Column(modifier = Modifier.fillMaxSize()) {
                 // Not composed while the panel is full (no poster to draw or touch, and a box of no height to avoid).
-                if (posterOn || targetShare > 0.01f) BoxWithConstraints(
+                if (posterOn || targetShare > 0.01f || dragShare != null) BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .layout { measurable, constraints ->
-                            val h = (constraints.maxHeight * share.value).roundToInt().coerceIn(0, constraints.maxHeight)
+                            val h = (constraints.maxHeight * (dragShare ?: share.value)).roundToInt().coerceIn(0, constraints.maxHeight)
                             val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                         }
@@ -660,28 +702,27 @@ internal fun FlexViewPage(
                                 .weight(1f)
                                 .fillMaxWidth()
                         ) {
-                            // The handle: drag it up for the full panel, down for the half one, or tap it to switch. Only
-                            // the handle drags, so the header's buttons keep plain taps.
+                            // The pull tab: the panel follows the finger, then settles on full, half, or closed (pulled
+                            // well down). Only the tab drags, so the header and settings keep plain taps and scrolling.
+                            val pull = rememberDraggableState { dy ->
+                                val from = dragShare ?: share.value
+                                dragShare = (from + dy / areaPx).coerceIn(0f, 1f)
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
-                                    .pointerInput(full) {
-                                        val reach = 24.dp.toPx()
-                                        var total = 0f
-                                        detectVerticalDragGestures(
-                                            onDragStart = { total = 0f },
-                                            onDragEnd = {
-                                                if (total < -reach) full = true else if (total > reach) full = false
-                                            },
-                                            onDragCancel = { total = 0f },
-                                            onVerticalDrag = { change, amount ->
-                                                change.consume()
-                                                total += amount
-                                            }
-                                        )
-                                    }
-                                    .pointerInput(Unit) { detectTapGestures { full = !full } },
+                                    .draggable(
+                                        state = pull,
+                                        orientation = Orientation.Vertical,
+                                        startDragImmediately = true,
+                                        onDragStarted = {
+                                            posterOn = true
+                                            dragShare = share.value
+                                        },
+                                        onDragStopped = { velocity -> settlePanel(velocity) }
+                                    )
+                                    .semantics { contentDescription = "Pull to resize the settings; pull down to close them" },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(
@@ -712,15 +753,6 @@ internal fun FlexViewPage(
                                     IconButton(onClick = { onLayer(block.id, true) }, enabled = position < plan.boxes.size) {
                                         Icon(Icons.Default.FlipToFront, contentDescription = "Bring to front")
                                     }
-                                }
-                                IconButton(onClick = { full = !full }) {
-                                    Icon(
-                                        if (full) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-                                        contentDescription = if (full) "Show the poster" else "Full screen"
-                                    )
-                                }
-                                IconButton(onClick = { selectNow(null) }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Deselect")
                                 }
                             }
                             Column(

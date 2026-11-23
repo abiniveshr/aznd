@@ -246,7 +246,9 @@ private fun SavedViewer(file: File, onDismiss: () -> Unit, onDeleted: () -> Unit
 }
 
 /** Decodes [file] with its longer side at most about [maxSide] pixels (power-of-two subsampling, cheap on memory). */
-private fun decodeScaled(file: File, maxSide: Int): Bitmap? = runCatching {
+private fun decodeScaled(file: File, maxSide: Int): Bitmap? = if (file.name.endsWith(".mp4")) {
+    com.ashrdev.aznd.ui.common.MediaFiles.videoFrameOfFile(file, maxSide)
+} else runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
     var sample = 1

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.ashrdev.aznd.ui.common.MediaFiles
 import com.ashrdev.aznd.ui.common.PhotoStore
 import java.io.File
 import java.io.FileOutputStream
@@ -38,7 +39,7 @@ object FlexSavedImages {
         file
     }.getOrNull()
 
-    /** Keeps a copy of [source] (a PNG or JPG file) under its own extension; null when it could not be copied. Call off the main thread. */
+    /** Keeps a copy of [source] (a PNG, JPG or MP4 file) under its own extension; null when it could not be copied. Call off the main thread. */
     fun keepFile(context: Context, source: File): File? = runCatching {
         val folder = dir(context)
         val ext = source.extension.ifEmpty { "png" }
@@ -51,7 +52,7 @@ object FlexSavedImages {
 
     /** The kept cards, newest first. */
     fun list(context: Context): List<File> =
-        dir(context).listFiles { f -> f.isFile && (f.name.endsWith(".png") || f.name.endsWith(".jpg")) }
+        dir(context).listFiles { f -> f.isFile && (f.name.endsWith(".png") || f.name.endsWith(".jpg") || f.name.endsWith(".mp4")) }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
 
@@ -67,7 +68,9 @@ object FlexSavedImages {
      * [file] decoded with its longer side at most about [maxSide] pixels (it is subsampled by powers of two, so it can
      * be up to twice that), for the grid. Null when it cannot be read. Call off the main thread.
      */
-    fun thumbnail(file: File, maxSide: Int): Bitmap? = runCatching {
+    fun thumbnail(file: File, maxSide: Int): Bitmap? = if (file.name.endsWith(".mp4")) {
+        MediaFiles.videoFrameOfFile(file, maxSide)
+    } else runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         val largest = maxOf(bounds.outWidth, bounds.outHeight)
