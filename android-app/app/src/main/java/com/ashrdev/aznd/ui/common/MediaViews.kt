@@ -212,11 +212,17 @@ fun VideoPlayer(uri: String, modifier: Modifier = Modifier) {
 
 // ---------------------------------------------------------------- thumbnails and viewers
 
-/** A square thumbnail of a photo or video (videos get a small play badge). */
+/** A square thumbnail of a photo or video (videos get a small play badge). [shape] defaults to 8 dp rounding. */
 @Composable
-fun MediaThumb(uri: String, size: Dp, modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit) {
+fun MediaThumb(
+    uri: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(8.dp),
+    onClick: () -> Unit
+) {
     val bitmap = rememberPhotoLoad(uri, maxDimension = 320).bitmap
-    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = modifier
             .size(size)

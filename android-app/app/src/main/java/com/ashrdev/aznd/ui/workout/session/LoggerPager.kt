@@ -1,6 +1,27 @@
 package com.ashrdev.aznd.ui.workout.session
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.rotate
+import com.ashrdev.aznd.ui.theme.LocalAzndStyle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -283,12 +304,13 @@ fun LoggerPager(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(scroll)
                     .padding(top = Space.lg, bottom = bottomPadding)
             ) {
                 if (card != null) {
                     LoggerCard(
                         card = card,
+                        scroll = scroll,
+                        modifier = Modifier.fillMaxSize(),
                         depth = data.depth,
                         previousOf = data.previousOf,
                         focused = data.focused,
@@ -337,6 +359,8 @@ private fun UndoStrip(onUndo: () -> Unit) {
 @Composable
 private fun LoggerCard(
     card: SetCard,
+    scroll: androidx.compose.foundation.ScrollState,
+    modifier: Modifier,
     depth: Map<Long, Int>,
     previousOf: Map<Long, SetRow>,
     focused: Long?,
@@ -370,8 +394,10 @@ private fun LoggerCard(
         }
         byRow
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+    // The card takes the whole page: the exercise on top, the sets scrolling in the middle, Add set and Delete
+    // exercise pinned to the card's bottom.
+    Card(modifier = modifier) {
+        Column(modifier = Modifier.fillMaxSize().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath)
                 ExercisePicker(
@@ -388,6 +414,13 @@ private fun LoggerCard(
             }
             if (card.exerciseId != null) {
                 val labels = setLabels(card)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(Space.md)
+                ) {
                 card.rows.forEach { row ->
                     key(row.id) {
                         val rowCompletion = completion[row.id] ?: SetCompletion.EMPTY
@@ -426,10 +459,9 @@ private fun LoggerCard(
                         )
                     }
                 }
+                }
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = Space.sm),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Space.md)
                 ) {
                     OutlinedButton(onClick = { actions.onAddSet(first.id) }, modifier = Modifier.weight(1f)) {
@@ -524,30 +556,7 @@ private fun OpenSetContent(
             )
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        CompletionIcon(completion)
-        Spacer(modifier = Modifier.width(Space.sm))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
-            topSetSubtext(row)?.let { TopSetSubtext(it) }
-        }
-        // Only the open set has a camera: photos / videos go to this set (and the workout's pool).
-        IconButton(onClick = onCamera, modifier = Modifier.size(TouchTarget)) {
-            Icon(Icons.Default.AddAPhoto, contentDescription = "Add photo or video to this set")
-        }
-        IconButton(onClick = { actions.onDuplicate(row.id) }, modifier = Modifier.size(TouchTarget)) {
-            Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate")
-        }
-        IconButton(onClick = { actions.onDelete(row.id) }, modifier = Modifier.size(TouchTarget)) {
-            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
-        }
-        LoggerMenu(
-            row = row,
-            onSuperset = { actions.onSuperset(row.id) },
-            onDrop = { actions.onDrop(row.id) },
-            onTag = { actions.onTag(row.id, it) }
-        )
-    }
+    SetHeader(row, completion, label, media.lastOrNull(), actions, onCamera)
     if (exercise != null) {
         LoggerFields(row, exercise, projection, previous, suggestion, focus, env, actions)
         val prev = previous?.let { formatPreviousSet(exercise.type, it, env.showRpe) }
@@ -841,19 +850,191 @@ private fun LogInput(
     )
 }
 
+/**
+ * The open set's header: completion icon and caption, the camera (always there), the tick, then the tools — split (Superset /
+ * Drop set), flag (Warm-up / Top set) and the hamburger menu (Duplicate / Delete) — behind a sideways arrow. The tools
+ * start hidden.
+ *
+ * While they are hidden a tick sits at the end: hollow while the set is unchanged since it opened, filled once it was
+ * changed and holds data (an edit also slides the tools away). Tapping either moves on to the next unfinished set.
+ * Opening the tools with the arrow hides the tick.
+ */
 @Composable
-private fun LoggerMenu(row: SetRow, onSuperset: () -> Unit, onDrop: () -> Unit, onTag: (SetTag?) -> Unit) {
+private fun SetHeader(
+    row: SetRow,
+    completion: SetCompletion,
+    label: String,
+    latestMedia: SetMedia?,
+    actions: LoggerActions,
+    onCamera: () -> Unit
+) {
+    // What the set held when it opened; a change is any difference from it.
+    val atOpen = remember(row.id) { listOf(row.weightKg, row.reps, row.durationSec, row.rpe) }
+    val now = listOf(row.weightKg, row.reps, row.durationSec, row.rpe)
+    val changed = now != atOpen
+    val hasData = completion != SetCompletion.EMPTY
+    var toolsOpen by remember(row.id) { mutableStateOf(false) }
+    LaunchedEffect(now) {
+        if (changed && hasData) toolsOpen = false
+    }
+    val filledTick = changed && hasData
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CompletionIcon(completion)
+        Spacer(modifier = Modifier.width(Space.sm))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            topSetSubtext(row)?.let { TopSetSubtext(it) }
+        }
+        // Only the open set has a camera: photos / videos go to this set (and the workout's pool).
+        CameraButton(latestMedia?.uri, onCamera)
+        // The tick sits between the camera and the tools' arrow (shown only while the tools are hidden).
+        // Its width grows and shrinks with it, so the camera glides aside instead of jumping when the tick goes.
+        AnimatedVisibility(
+            visible = !toolsOpen,
+            enter = expandHorizontally(expandFrom = Alignment.Start) + scaleIn() + fadeIn(),
+            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + scaleOut() + fadeOut()
+        ) {
+            IconButton(onClick = { actions.onNext(row.id) }, modifier = Modifier.size(TouchTarget)) {
+                val primary = MaterialTheme.colorScheme.primary
+                Crossfade(targetState = filledTick, label = "setTick") { filled ->
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = if (filled) "Done, next set" else "Next set",
+                        tint = if (filled) MaterialTheme.colorScheme.onPrimary else primary,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .then(
+                                if (filled) Modifier.background(primary, CircleShape)
+                                else Modifier.border(2.dp, primary, CircleShape)
+                            )
+                            .padding(4.dp)
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = toolsOpen,
+            enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
+            exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SplitMenu(
+                    onSuperset = { actions.onSuperset(row.id) },
+                    onDrop = { actions.onDrop(row.id) }
+                )
+                // Drop sets belong to the set above them and carry no flag of their own.
+                if (row.kind != SetKind.DROP) FlagMenu(current = row.tag, onTag = { actions.onTag(row.id, it) })
+                SetMenu(
+                    onDuplicate = { actions.onDuplicate(row.id) },
+                    onDelete = { actions.onDelete(row.id) }
+                )
+            }
+        }
+        IconButton(onClick = { toolsOpen = !toolsOpen }, modifier = Modifier.size(TouchTarget)) {
+            Icon(
+                if (toolsOpen) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = if (toolsOpen) "Hide set tools" else "Show set tools"
+            )
+        }
+    }
+}
+
+/**
+ * The open set's camera. With no media yet it is a plain camera button. Once the set has a photo or video, the newest
+ * one shows as a small square thumbnail (rounded like the theme's buttons) with the camera tilted sideways, peeking
+ * out from behind its corner. Either way a tap adds another photo or video.
+ */
+@Composable
+private fun CameraButton(latestUri: String?, onCamera: () -> Unit) {
+    if (latestUri == null) {
+        IconButton(onClick = onCamera, modifier = Modifier.size(TouchTarget)) {
+            Icon(Icons.Default.AddAPhoto, contentDescription = "Add photo or video to this set")
+        }
+        return
+    }
+    val shape = LocalAzndStyle.current.buttonShape
+    Box(
+        modifier = Modifier
+            .size(TouchTarget)
+            .clickable(onClickLabel = "Add photo or video to this set", role = Role.Button, onClick = onCamera),
+        contentAlignment = Alignment.Center
+    ) {
+        // Behind: the camera, turned on its side, its top edge showing past the thumbnail's top-right corner.
+        Icon(
+            Icons.Default.PhotoCamera,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .size(22.dp)
+                .offset(x = 11.dp, y = (-10).dp)
+                .rotate(-30f)
+        )
+        // In front: the newest photo / video of the set (a video shows its first frame with a small play mark).
+        Box(modifier = Modifier.offset(x = (-3).dp, y = 3.dp)) {
+            MediaThumb(
+                uri = latestUri,
+                size = 30.dp,
+                shape = shape,
+                onClick = onCamera,
+                modifier = Modifier.semantics { contentDescription = "Add photo or video to this set" }
+            )
+        }
+    }
+}
+
+/** Tree-split button: turn the set into a superset pair, or add a drop set under it. */
+@Composable
+private fun SplitMenu(onSuperset: () -> Unit, onDrop: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(TouchTarget)) {
-            Icon(Icons.Default.MoreVert, contentDescription = "More")
+            Icon(Icons.Default.AccountTree, contentDescription = "Superset or drop set")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Superset") }, onClick = { open = false; onSuperset() })
             DropdownMenuItem(text = { Text("Drop set") }, onClick = { open = false; onDrop() })
-            if (row.kind != SetKind.DROP) {
-                SetTagMenuItems(current = row.tag, onTag = { open = false; onTag(it) })
-            }
+        }
+    }
+}
+
+/** Flag button: Warm-up or Top set (filled and tinted while the set carries one). */
+@Composable
+private fun FlagMenu(current: SetTag?, onTag: (SetTag?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(TouchTarget)) {
+            Icon(
+                if (current != null) Icons.Default.Flag else Icons.Outlined.Flag,
+                contentDescription = current?.let { "Flag: ${it.label}" } ?: "Flag as warm-up or top set",
+                tint = if (current != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            SetTagMenuItems(current = current, divider = false, onTag = { open = false; onTag(it) })
+        }
+    }
+}
+
+/** Hamburger menu: Duplicate and Delete. */
+@Composable
+private fun SetMenu(onDuplicate: () -> Unit, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(TouchTarget)) {
+            Icon(Icons.Default.Menu, contentDescription = "More")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Duplicate") },
+                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                onClick = { open = false; onDuplicate() }
+            )
+            DropdownMenuItem(
+                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                onClick = { open = false; onDelete() }
+            )
         }
     }
 }

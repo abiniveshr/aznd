@@ -15,8 +15,8 @@ import com.ashrdev.aznd.domain.workout.SetTag
  * (a set is a warm-up OR a top set, never both).
  */
 @Composable
-fun SetTagMenuItems(current: SetTag?, onTag: (SetTag?) -> Unit) {
-    HorizontalDivider()
+fun SetTagMenuItems(current: SetTag?, onTag: (SetTag?) -> Unit, divider: Boolean = true) {
+    if (divider) HorizontalDivider()
     SetTag.entries.forEach { tag ->
         val on = current == tag
         DropdownMenuItem(

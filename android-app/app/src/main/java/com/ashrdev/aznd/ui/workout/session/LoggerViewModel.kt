@@ -102,6 +102,8 @@ class LoggerActions(
     val onOpen: (rowId: Long) -> Unit = {},
     /** The keyboard's Done on the open set's last box: once that set is complete, the next unfinished one opens. */
     val onAdvance: (rowId: Long) -> Unit = {},
+    /** The open set's tick: on to the next unfinished set even if this one is only partly entered. */
+    val onNext: (rowId: Long) -> Unit = {},
     /** A photo / video taken with the open set's camera button. */
     val onSetMedia: (rowId: Long, uri: String, isVideo: Boolean) -> Unit = { _, _, _ -> },
     val onDeleteMedia: (mediaId: Long) -> Unit = {}
@@ -429,7 +431,8 @@ class LoggerViewModel(
         // The flag is part of the row, not a typed value: a full row sync writes it.
         onTag = { row, tag -> structural { it.setTag(row, tag) } },
         onOpen = { row -> _focused.value = row },
-        onAdvance = ::advance,
+        onAdvance = { row -> advance(row) },
+        onNext = { row -> advance(row, force = true) },
         onSetMedia = ::addSetMedia,
         onDeleteMedia = { id -> viewModelScope.launch { repository.deleteSetMedia(id) } }
     )
@@ -440,10 +443,13 @@ class LoggerViewModel(
         return completionOf(row, type, settings.value.trackRpe) == SetCompletion.COMPLETE
     }
 
-    /** Moves the open set on to the next unfinished set of the same card, but only once [rowId] is complete. */
-    private fun advance(rowId: Long) {
+    /**
+     * Moves the open set on to the next unfinished set of the same card: only once [rowId] is complete, unless
+     * [force] (the tick, which the user taps knowing the set may be partial).
+     */
+    private fun advance(rowId: Long, force: Boolean = false) {
         val row = _state.value.rows.firstOrNull { it.id == rowId } ?: return
-        if (!isComplete(row)) return
+        if (!force && !isComplete(row)) return
         val card = SetTree.cards(_state.value.rows).firstOrNull { c -> c.rows.any { it.id == rowId } } ?: return
         // Null when the card is finished: every set then shows collapsed.
         _focused.value = nextOpenAfter(card.rows, rowId, ::isComplete)
