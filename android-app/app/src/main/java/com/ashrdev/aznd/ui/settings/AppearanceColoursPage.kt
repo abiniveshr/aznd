@@ -82,6 +82,17 @@ fun AppearanceColoursPage(bottomPadding: Dp) {
             )
             ThemeKind.TEMPLATE -> TemplateColours(def, shown, fillOpen) { fillOpen = it }
         }
+        // Themes made from a base colour or the wallpaper still have their own inner cards.
+        if (def.kind != ThemeKind.TEMPLATE) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(Space.lg)) {
+                    InnerCardBlock(
+                        open = fillOpen == INNER_CARDS,
+                        onToggle = { fillOpen = if (fillOpen == INNER_CARDS) null else INNER_CARDS }
+                    )
+                }
+            }
+        }
         // The column's own spacing already adds one gap above this spacer.
         Spacer(Modifier.height((bottomPadding - Space.lg).coerceAtLeast(0.dp)))
     }
@@ -111,9 +122,16 @@ private fun TemplateColours(def: ThemeDef, shown: Palette, fillOpen: String?, on
                     onToggle = { onFillOpen(if (fillOpen == element.name) null else element.name) }
                 )
             }
+            InnerCardBlock(
+                open = fillOpen == INNER_CARDS,
+                onToggle = { onFillOpen(if (fillOpen == INNER_CARDS) null else INNER_CARDS) }
+            )
         }
     }
 }
+
+/** The open-row key of the Inner cards row (the others use their [ThemeColor] name). */
+private const val INNER_CARDS = "INNER_CARDS"
 
 @Composable
 private fun InfoCard(title: String, text: String) {

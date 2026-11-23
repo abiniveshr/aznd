@@ -63,7 +63,9 @@ data class AzndStyle(
     val highlight: Color,
     val dark: Boolean,
     /** The palette's gradients / patterns; empty while wallpaper colours are on. */
-    val fills: Map<ThemeColor, FillStyle>
+    val fills: Map<ThemeColor, FillStyle>,
+    /** Cards inside cards: see [InnerCardStyle]. */
+    val innerCard: InnerCardStyle = InnerCardStyle()
 ) {
     /** The base colour of [element] with its fill. */
     fun fill(element: ThemeColor): ResolvedFill {
@@ -162,7 +164,8 @@ fun azndStyleOf(settings: ThemeSettings, dark: Boolean): AzndStyle {
         button = flat.button,
         highlight = flat.highlight,
         dark = dark,
-        fills = ThemeColor.entries.filter { it.fillable }.associateWith { palette.fillOf(it) }
+        fills = ThemeColor.entries.filter { it.fillable }.associateWith { palette.fillOf(it) },
+        innerCard = settings.innerCard
     )
 }
 
@@ -231,7 +234,8 @@ fun AzndTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
             highlight = colorScheme.primaryContainer,
             dark = dark,
             // Wallpaper colours replace the palette entirely, so its fills are off too.
-            fills = if (useDynamic) emptyMap() else ThemeColor.entries.filter { it.fillable }.associateWith { palette.fillOf(it) }
+            fills = if (useDynamic) emptyMap() else ThemeColor.entries.filter { it.fillable }.associateWith { palette.fillOf(it) },
+            innerCard = settings.innerCard
         )
     }
     val shapes = remember(settings.cardCorner) { shapesFor(settings.cardCorner) }

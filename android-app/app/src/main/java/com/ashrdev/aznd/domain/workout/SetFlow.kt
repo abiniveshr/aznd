@@ -59,15 +59,14 @@ fun displayOf(row: SetRow, openId: Long?, completion: SetCompletion): SetDisplay
 }
 
 /**
- * Where the open set moves once [rowId] is finished (the keyboard's Done on its last box): the
- * next set of the card (depth-first, the logging order) that is not complete, wrapping round to
- * earlier skipped sets. Null when the whole card is complete.
+ * Where the open set moves once [rowId] is done: the next set AFTER it in the card (depth-first, the logging order)
+ * that is not complete. It never wraps back to earlier sets (one left partly filled, e.g. without RPE, must not pull
+ * you back): null after the card's last set, which means the exercise is done and the logger moves on to the next.
  */
 fun nextOpenAfter(rows: List<SetRow>, rowId: Long, isComplete: (SetRow) -> Boolean): Long? {
     val at = rows.indexOfFirst { it.id == rowId }
     if (at < 0) return null
-    val order = rows.subList(at + 1, rows.size) + rows.subList(0, at)
-    return order.firstOrNull { it.exerciseId != null && !isComplete(it) }?.id
+    return rows.subList(at + 1, rows.size).firstOrNull { it.exerciseId != null && !isComplete(it) }?.id
 }
 
 // ---------------------------------------------------------------- projection

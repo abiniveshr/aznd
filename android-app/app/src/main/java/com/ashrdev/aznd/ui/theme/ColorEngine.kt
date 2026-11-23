@@ -24,6 +24,9 @@ object ColorEngine {
     const val NEUTRAL_CHROMA = 0.0015
     const val SAME_AS_BASE = 0.02
     const val EXACT = 0.002
+
+    /** In [ContrastShade.SATURATION], how far (in OKLab lightness) from the base's a shade turns fully grey. */
+    private const val SATURATION_REACH = 0.35
     const val ACCENT_CONTRAST = 3.0
     const val TEXT_CONTRAST = 4.5
     const val MONO_HIGHLIGHT = 0.32
@@ -153,6 +156,47 @@ object ColorEngine {
         return fromOklch(c[0], chroma, c[2] + (b[2] - r[2]), alpha)
     }
 
+    /**
+     * [recolor] in one of the [ContrastShade] ways. [ContrastShade.TONE] is [recolor] itself. The others take the
+     * brightness [recolor] would give (so the theme's light/dark layout stays) and make the colour from the base
+     * alone: [ContrastShade.ALPHA] the base at the opacity over black (or white, above the base's brightness) that
+     * gives that brightness; [ContrastShade.SATURATION] the base hue, greyer the further that brightness is from
+     * the base's. Greys the theme keeps grey stay grey; a grey base gives the same as [recolor].
+     */
+    fun shadeOf(color: Int, base: Int, ref: Int, tintGreys: Boolean, mode: ContrastShade): Int {
+        val toned = recolor(color, base, ref, tintGreys)
+        if (mode == ContrastShade.TONE) return toned
+        val alpha = alphaOf(color)
+        val t = toOklch(toned)
+        val b = toOklch(base)
+        if (t[1] < NEUTRAL_CHROMA || b[1] < NEUTRAL_CHROMA) return toned
+        val l = t[0]
+        return when (mode) {
+            ContrastShade.ALPHA -> opacityShade(base, l, alpha)
+            else -> {
+                val share = (1.0 - abs(l - b[0]) / SATURATION_REACH).coerceIn(0.0, 1.0)
+                fromOklch(l, b[1] * share, b[2], alpha)
+            }
+        }
+    }
+
+    /** The base colour mixed with black (or white, for [l] above the base's brightness) to brightness [l]. */
+    private fun opacityShade(base: Int, l: Double, alpha: Int): Int {
+        val opaque = withAlpha(base, 255)
+        val lb = lightness(opaque)
+        val over = if (l <= lb) BLACK else WHITE
+        // lightness(mix(over, base, k)) runs monotonically from over's to the base's as k goes 0 -> 1.
+        var lo = 0.0
+        var hi = 1.0
+        repeat(20) {
+            val mid = (lo + hi) / 2
+            val at = lightness(mixToward(over, opaque, mid))
+            val towardBase = if (over == BLACK) at < l else at > l
+            if (towardBase) lo = mid else hi = mid
+        }
+        return withAlpha(mixToward(over, opaque, (lo + hi) / 2), alpha)
+    }
+
     fun unrecolor(shown: Int, base: Int, ref: Int, tintGreys: Boolean): Int {
         val alpha = alphaOf(shown)
         if (tintGreys) return smartGrey(lightness(withAlpha(shown, 255)), alpha)
@@ -231,8 +275,15 @@ object ColorEngine {
         return out
     }
 
-    fun recolorPalette(design: IntArray, follow: BooleanArray, base: Int, ref: Int, tintGreys: Boolean): IntArray {
-        val out = IntArray(SIZE) { i -> if (follow[i]) recolor(design[i], base, ref, tintGreys) else design[i] }
+    fun recolorPalette(
+        design: IntArray,
+        follow: BooleanArray,
+        base: Int,
+        ref: Int,
+        tintGreys: Boolean,
+        mode: ContrastShade = ContrastShade.TONE
+    ): IntArray {
+        val out = IntArray(SIZE) { i -> if (follow[i]) shadeOf(design[i], base, ref, tintGreys, mode) else design[i] }
         if (follow.any { it }) {
             out[BUTTON] = ensureContrast(out[BUTTON], out[BACKGROUND], ACCENT_CONTRAST)
             out[OUTLINE] = ensureContrast(out[OUTLINE], out[BACKGROUND], ACCENT_CONTRAST)

@@ -223,7 +223,7 @@ fun AppearanceThemePage(bottomPadding: Dp, onCreated: () -> Unit) {
                     Box(modifier = Modifier.weight(1f)) {
                         DropdownField(
                             label = "Shades by",
-                            options = ContrastShade.entries.toList(),
+                            options = ContrastShade.mono,
                             selected = shade,
                             optionLabel = { it.label },
                             onSelect = { ThemeLibrary.setShade(it) }
@@ -244,6 +244,29 @@ fun AppearanceThemePage(bottomPadding: Dp, onCreated: () -> Unit) {
                                 .background(HighContrast.shade(base, shade, k))
                         )
                     }
+                }
+            }
+
+            if (working.kind == ThemeKind.TEMPLATE && working.variable) {
+                val mode = working.look.templateShade
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        DropdownField(
+                            label = "Shades by",
+                            options = ContrastShade.entries.toList(),
+                            selected = mode,
+                            optionLabel = { it.label },
+                            onSelect = { picked -> ThemeLibrary.editLook { it.copy(templateShade = picked) } }
+                        )
+                    }
+                    InfoButton(
+                        when (mode) {
+                            ContrastShade.TONE -> "Each colour keeps the brightness, saturation and hue offset it was designed with, turned to the base colour."
+                            ContrastShade.ALPHA -> "Each colour is the base colour at less opacity over black (or white, when lighter than the base), at the brightness it was designed with."
+                            ContrastShade.SATURATION -> "Each colour is the base hue at the brightness it was designed with, greyer the further that is from the base's brightness."
+                        } + " Applies to colours that follow the base colour, their gradients and pattern colours.",
+                        title = "Shades by"
+                    )
                 }
             }
 

@@ -104,8 +104,10 @@ class LoggerActions(
     val onOpen: (rowId: Long) -> Unit = {},
     /** The keyboard's Done on the open set's last box: once that set is complete, the next unfinished one opens. */
     val onAdvance: (rowId: Long) -> Unit = {},
-    /** The open set's tick: on to the next unfinished set even if this one is only partly entered. */
+    /** The open set's Done: on to the next unfinished set (and the rest starts). */
     val onNext: (rowId: Long) -> Unit = {},
+    /** The open set's Skip (it has partial or no data): on to the next set without a rest. */
+    val onSkipSet: (rowId: Long) -> Unit = {},
     /** The rest after a set: seconds, null = back to the default, 0 = delete it. */
     val onRest: (rowId: Long, sec: Int?) -> Unit = { _, _ -> },
     /** −15 s / +15 s on the running rest. */
@@ -381,6 +383,7 @@ class LoggerViewModel(
                     _state.update { it.remapIds(idMap) }
                     _focused.update { f -> f?.let { idMap[it] ?: it } }
                     realIds.putAll(idMap)
+                    _rest.update { r -> r?.copy(rowId = idMap[r.rowId] ?: r.rowId, nextHeadId = r.nextHeadId?.let { idMap[it] ?: it }) }
                     _deleted.update { it?.remap(idMap) }
                 } else {
                     val ids = dirtyValues.toList()
@@ -444,6 +447,7 @@ class LoggerViewModel(
         },
         onAdvance = { row -> advance(row) },
         onNext = { row -> advance(row, force = true) },
+        onSkipSet = { row -> advance(row, force = true, rest = false) },
         onRest = { row, sec -> structural { it.setRest(row, sec) } },
         onRestAdjust = { d -> adjustRest(d) },
         onRestSkip = { skipRest() },
@@ -461,7 +465,7 @@ class LoggerViewModel(
      * Moves the open set on to the next unfinished set of the same card: only once [rowId] is complete, unless
      * [force] (the tick, which the user taps knowing the set may be partial).
      */
-    private fun advance(rowId: Long, force: Boolean = false) {
+    private fun advance(rowId: Long, force: Boolean = false, rest: Boolean = true) {
         val row = _state.value.rows.firstOrNull { it.id == rowId } ?: return
         if (!force && !isComplete(row)) return
         val cards = SetTree.cards(_state.value.rows)
@@ -472,10 +476,12 @@ class LoggerViewModel(
         _focused.value = next
         // Done starts the rest after this set (only the last set of a group has one, see hasRestSlot).
         val index = card.rows.indexOfFirst { it.id == rowId }
-        val rest = if (hasRestSlot(card.rows, index)) restSecOf(row, settings.value.defaultRestSec) else 0
+        val restSec = if (rest && hasRestSlot(card.rows, index)) restSecOf(row, settings.value.defaultRestSec) else 0
         val cardFinished = next == null
-        if (rest > 0) startRest(rowId, rest, fullscreen = cardFinished)
-        // The exercise is done: on to the next one (the screen swipes; a full-screen rest covers it meanwhile).
+        // After an exercise's last set the rest is shown at the top of the next exercise's card instead.
+        val nextHead = if (cardFinished) cards.getOrNull(cardIndex + 1)?.rows?.firstOrNull()?.id else null
+        if (restSec > 0) startRest(rowId, restSec, nextHead)
+        // The exercise is done: on to the next one (the screen swipes there; the rest counts down above its first set).
         if (cardFinished && cardIndex < cards.size - 1) _exerciseDone.value = ExerciseDone(cardIndex, _exerciseDone.value.seq + 1)
     }
 
@@ -497,9 +503,9 @@ class LoggerViewModel(
     /** Bumped when the last set of card [ExerciseDone.cardIndex] is done; the screen swipes to the next card. */
     val exerciseDone: StateFlow<ExerciseDone> = _exerciseDone.asStateFlow()
 
-    private fun startRest(rowId: Long, sec: Int, fullscreen: Boolean) {
+    private fun startRest(rowId: Long, sec: Int, nextHead: Long?) {
         _restHold.value = true
-        runRest(RestTimer(rowId, System.currentTimeMillis() + sec * 1000L, sec, fullscreen))
+        runRest(RestTimer(rowId, System.currentTimeMillis() + sec * 1000L, sec, fullscreen = false, nextHeadId = nextHead))
     }
 
     private fun runRest(t: RestTimer?) {
@@ -509,7 +515,8 @@ class LoggerViewModel(
         if (t != null) {
             restJob = viewModelScope.launch {
                 delay((t.endsAt - System.currentTimeMillis()).coerceAtLeast(0))
-                if (_rest.value == t) {
+                // Same rest (ids may have been swapped for real ones meanwhile, the end time is not).
+                if (_rest.value?.endsAt == t.endsAt) {
                     _rest.value = null
                     // Rest over: the next set opens.
                     _restHold.value = false
@@ -564,7 +571,12 @@ data class RestTimer(
     val rowId: Long,
     val endsAt: Long,
     val totalSec: Int,
-    val fullscreen: Boolean
+    val fullscreen: Boolean,
+    /**
+     * Set when this rest follows an exercise's last set: the first set (row id) of the next exercise, whose card shows
+     * the countdown above that set. Null: the rest shows in the same card, under the set just done.
+     */
+    val nextHeadId: Long? = null
 )
 
 /** The last set of card [cardIndex] was done; [seq] makes each event distinct. */

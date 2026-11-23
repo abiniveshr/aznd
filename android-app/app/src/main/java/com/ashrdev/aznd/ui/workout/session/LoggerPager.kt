@@ -2,6 +2,8 @@ package com.ashrdev.aznd.ui.workout.session
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.CompositionLocalProvider
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.filled.AutoFixHigh
 import com.ashrdev.aznd.ui.components.Button
 import kotlin.math.roundToInt
 import androidx.compose.animation.expandHorizontally
@@ -52,6 +53,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.layout.layout
+import com.ashrdev.aznd.ui.theme.InnerCard
+import com.ashrdev.aznd.ui.theme.cornerFor
 import com.ashrdev.aznd.ui.theme.LocalAzndStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -244,6 +247,8 @@ fun LoggerPager(
     bottomPadding: Dp,
     onAddExercise: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The bar button on the workout's very last set: opens the Finish summary (as the bottom bar's Finish does). */
+    onFinish: () -> Unit = {},
     undoVisible: Boolean = false
 ) {
     val cards = data.cards
@@ -378,7 +383,9 @@ fun LoggerPager(
                             val list = data.media[m.setId].orEmpty()
                             viewing = m.setId to list.indexOfFirst { it.id == m.id }.coerceAtLeast(0)
                         },
-                        onDeleteExercise = { cardToDelete = card }
+                        onDeleteExercise = { cardToDelete = card },
+                        isLastCard = page == cards.lastIndex,
+                        onFinish = onFinish
                     )
                 } else {
                     OutlinedButton(onClick = onAddExercise, modifier = Modifier.fillMaxWidth()) { Text("Add exercise") }
@@ -428,7 +435,9 @@ private fun LoggerCard(
     actions: LoggerActions,
     onCamera: (rowId: Long) -> Unit,
     onViewMedia: (SetMedia) -> Unit,
-    onDeleteExercise: () -> Unit
+    onDeleteExercise: () -> Unit,
+    isLastCard: Boolean = false,
+    onFinish: () -> Unit = {}
 ) {
     val first = card.rows.first()
     val exercise = card.exerciseId?.let { env.byId[it] }
@@ -436,7 +445,9 @@ private fun LoggerCard(
     val completion = card.rows.associate { it.id to env.completion(it) }
     // The set that is up next. While a rest runs it stays collapsed with all the others, and opens when the rest is over.
     val nextId = openRowId(card, focused) { completion[it.id] == SetCompletion.COMPLETE }
-    val restingHere = restHold && rest != null && card.rows.any { it.id == rest.rowId }
+    // Held collapsed: the rest after one of this card's sets, or the one carried over from the previous exercise.
+    val restingHere = restHold && rest != null &&
+        (card.rows.any { it.id == rest.rowId } || rest.nextHeadId == card.rows.first().id)
     val openId = if (restingHere) null else nextId
     // Connectors only depend on which rows exist, not on typed values.
     val shape = card.rows.map { it.id to it.parentId }
@@ -486,11 +497,27 @@ private fun LoggerCard(
                 // Every set has its own tile; superset partners and drop sets sit indented under their set, joined to it
                 // by a line. The rest goes under the open set's group.
                 val groups = setGroups(card.rows)
-                // The rest shows only under the open set's tile (under the last tile once every set is done).
-                // (Under the set that is up next, even while it is held collapsed by a running rest.)
-                val restGroup = groups.indexOfFirst { g -> g.any { it.value.id == nextId } }.let { if (it < 0) groups.lastIndex else it }
-                // A running rest of this exercise (it belongs to the set just done, usually the tile above).
-                val runningHere = rest?.takeIf { r -> card.rows.any { it.id == r.rowId } }
+                // A running rest of this exercise: it belongs to the set just done (one that follows an exercise's last
+                // set is shown on the next exercise's card instead, see carried).
+                val runningHere = rest?.takeIf { r -> r.nextHeadId == null && card.rows.any { it.id == r.rowId } }
+                // The rest after the previous exercise's last set: counted down here, above this card's first set.
+                val carried = rest?.takeIf { r -> r.nextHeadId != null && r.nextHeadId == card.rows.first().id }
+                if (carried != null) {
+                    RestStrip(
+                        sec = carried.totalSec,
+                        running = carried,
+                        onSave = {},
+                        onAdjust = actions.onRestAdjust,
+                        onSkip = actions.onRestSkip
+                    )
+                }
+                // One rest shows per card. Running: right under the set that was just done, so it sits between that
+                // set and the next one. Idle: under the set that is up next (under the last tile once all are done).
+                val restGroup = if (runningHere != null) {
+                    groups.indexOfFirst { g -> g.any { it.value.id == runningHere.rowId } }
+                } else {
+                    groups.indexOfFirst { g -> g.any { it.value.id == nextId } }
+                }.let { if (it < 0) groups.lastIndex else it }
                 groups.forEachIndexed { groupIndex, group ->
                     val head = group.first().value
                     key(head.id) {
@@ -516,9 +543,18 @@ private fun LoggerCard(
                                     } else {
                                         null
                                     }
+                                    // The bar's main button: Finish on the workout's very last set, Skip on a set with
+                                    // partial or no data, Done otherwise.
+                                    val barAction = when {
+                                        isLastCard && row.id == card.rows.last().id -> BarAction.FINISH
+                                        rowCompletion != SetCompletion.COMPLETE -> BarAction.SKIP
+                                        else -> BarAction.DONE
+                                    }
                                     LoggerRow(
                                         row = row,
                                         display = display,
+                                        barAction = barAction,
+                                        onFinish = onFinish,
                                         completion = rowCompletion,
                                         projection = projection,
                                         depth = depth[row.id] ?: 0,
@@ -538,7 +574,8 @@ private fun LoggerCard(
                                 }
                             }
                         }
-                        if (groupIndex == restGroup) {
+                        // (Not while the carried-over rest counts down at the top: one rest per card.)
+                        if (groupIndex == restGroup && carried == null) {
                             // Idle: the open group's own rest (its last set has the slot, see hasRestSlot), to see or change.
                             val (lastIndex, last) = group.last()
                             val restSec = if (hasRestSlot(card.rows, lastIndex)) restSecOf(last, defaultRestSec) else 0
@@ -578,6 +615,8 @@ private fun LoggerCard(
 private fun LoggerRow(
     row: SetRow,
     display: SetDisplay,
+    barAction: BarAction,
+    onFinish: () -> Unit,
     completion: SetCompletion,
     projection: SetProjection?,
     depth: Int,
@@ -614,7 +653,7 @@ private fun LoggerRow(
             .then(nested)
     ) {
         if (open) {
-            OpenSetContent(row, completion, label, exercise, projection, previous, suggestion, focus, media, env, actions, onCamera, onViewMedia, onAddRest)
+            OpenSetContent(row, completion, label, exercise, projection, previous, suggestion, focus, media, env, actions, onCamera, onViewMedia, onAddRest, barAction, onFinish)
         } else {
             CollapsedSetLine(row, display, projection, label, exercise, media.size, env, onOpen = { actions.onOpen(row.id) })
         }
@@ -640,7 +679,9 @@ private fun OpenSetContent(
     actions: LoggerActions,
     onCamera: () -> Unit,
     onViewMedia: (SetMedia) -> Unit,
-    onAddRest: (() -> Unit)?
+    onAddRest: (() -> Unit)?,
+    barAction: BarAction = BarAction.DONE,
+    onFinish: () -> Unit = {}
 ) {
     if (row.kind == SetKind.SUPERSET) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -699,13 +740,19 @@ private fun OpenSetContent(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clickable(onClickLabel = "Done, next set", role = Role.Button) { actions.onNext(row.id) },
+                    .clickable(onClickLabel = barAction.clickLabel, role = Role.Button) {
+                        when (barAction) {
+                            BarAction.DONE -> actions.onNext(row.id)
+                            BarAction.SKIP -> actions.onSkipSet(row.id)
+                            BarAction.FINISH -> onFinish()
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                Icon(barAction.icon, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(Space.sm))
-                Text("Done", style = MaterialTheme.typography.labelLarge, color = onBar, maxLines = 1)
+                Text(barAction.label, style = MaterialTheme.typography.labelLarge, color = onBar, maxLines = 1)
             }
             BarDivider(onBar)
             val turn by animateFloatAsState(if (chin) 180f else 0f, tween(TILE_MS), label = "chinArrow")
@@ -814,12 +861,11 @@ private val StatusSize = 20.dp
 /**
  * How much of a set is entered, as an 18 dp circle inside a 20 dp box (all three share the same outer edge):
  * filled primary disc = every required value; ring of 10 round primary dots with a 5 dp primary dot in the middle =
- * partly; plain 2 dp outline-coloured ring = not touched yet.
+ * partly; plain 2 dp primary ring = not touched yet.
  */
 @Composable
 private fun CompletionIcon(completion: SetCompletion) {
     val primary = MaterialTheme.colorScheme.primary
-    val outline = MaterialTheme.colorScheme.outline
     val label = when (completion) {
         SetCompletion.COMPLETE -> "Complete"
         SetCompletion.PARTIAL -> "Partly entered"
@@ -850,7 +896,8 @@ private fun CompletionIcon(completion: SetCompletion) {
                             drawCircle(primary, radius = ring, style = dotted)
                             drawCircle(primary, radius = centreDot)
                         }
-                        SetCompletion.EMPTY -> drawCircle(outline, radius = ring, style = solid)
+                        // Same primary colour as the filled and partial circles: only the fill tells them apart.
+                        SetCompletion.EMPTY -> drawCircle(primary, radius = ring, style = solid)
                     }
                 }
             }
@@ -1116,8 +1163,6 @@ private fun LoggerFields(
     val layout = fieldLayout(exercise.type, env.showRpe)
     val target = targetLabel(row, exercise.type, env.showTargets)
     val fillsField = suggestionField(exercise.type)
-    // Hide the hint once the field already holds that value.
-    val hint = suggestion?.takeIf { fillsField != null && fieldText(row, fillsField) != fieldText(applySuggestion(row, exercise, it), fillsField) }
     // What an empty box shows is chosen separately from the projection itself (a future setting).
     fun shown(field: LogField): String? = fieldDisplayText(field, env.emptyFieldDisplay, projection, previous)
 
@@ -1127,33 +1172,14 @@ private fun LoggerFields(
         fields.forEach { f ->
             // Equal widths, same text size and the label always on the border: the boxes line up exactly.
             val share = 1f
-            // The weight suggestion lives inside its box: a small wand that fills it in.
-            val suggest: (@Composable () -> Unit)? = if (hint != null && fillsField == f) {
-                {
-                    IconButton(onClick = { actions.onSuggest(row.id, hint) }) {
-                        Icon(
-                            Icons.Default.AutoFixHigh,
-                            contentDescription = suggestionText(exercise.type, hint.fieldKg),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            } else {
-                null
-            }
+            // No suggest button: the expected value (the suggestion first, see projectSet) shows greyed in the empty box.
             LogInput(
                 row, f, fieldLabelWithTarget(f, target), shown(f) ?: "",
-                big = f == layout.big, actions = actions, focus = focus[f], modifier = Modifier.weight(share),
-                trailing = suggest
+                big = f == layout.big, actions = actions, focus = focus[f], modifier = Modifier.weight(share)
             )
         }
     }
 }
-
-/** What the row would hold after tapping the hint (only used to decide whether to still show it). */
-private fun applySuggestion(row: SetRow, exercise: Exercise, s: Suggestion): SetRow =
-    com.ashrdev.aznd.domain.workout.applySuggestionTo(row, exercise.type, s.fieldKg)
 
 /**
  * One input box. The label ("Weight kg") sits on the border; while the box is empty it shows
@@ -1393,38 +1419,49 @@ private fun setGroups(rows: List<SetRow>): List<List<IndexedValue<SetRow>>> {
  */
 @Composable
 private fun tileCorner(): Dp {
-    val c = LocalAzndStyle.current.cardCorner.toFloat()
-    val r = maxOf(c - 16f, c * 0.33f)
-    return ((r / 4f).roundToInt() * 4).coerceAtLeast(4).dp
+    val az = LocalAzndStyle.current
+    return az.innerCard.cornerFor(az.cardCorner)
 }
 
 /**
- * One set's tile: a light wash of the content colour over the card (so it shows on every theme, patterned or
- * see-through, and draws no pattern of its own). The tile holding the open set is a little darker and edged in the
- * primary colour. It grows and shrinks on the app's glide spring when a set opens or closes.
+ * One set's tile: an [InnerCard] in the theme's inner-card look (by default a light wash of the content colour, so it
+ * shows on every theme). The tile holding the open set is a little stronger and edged in the primary colour. It grows
+ * and shrinks on the app's glide spring when a set opens or closes.
  */
 @Composable
 private fun SetTile(open: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val ink = LocalContentColor.current
-    val wash by animateColorAsState(ink.copy(alpha = if (open) 0.09f else 0.05f), tween(TILE_MS), label = "tileWash")
     val edge by animateColorAsState(
         if (open) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else Color.Transparent,
         tween(TILE_MS),
         label = "tileEdge"
     )
     val shape = RoundedCornerShape(tileCorner())
-    Column(
+    InnerCard(
+        open = open,
+        shape = shape,
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f))
-            .clip(shape)
-            .background(wash)
-            .border(1.dp, edge, shape)
-            .padding(horizontal = Space.md, vertical = if (open) Space.md else 0.dp),
-        verticalArrangement = Arrangement.spacedBy(Space.sm),
-        content = content
-    )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, edge, shape)
+                .padding(horizontal = Space.md, vertical = if (open) Space.md else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.sm),
+            content = content
+        )
+    }
 }
 
 private const val TILE_MS = 220
 
+/**
+ * What the open set's bar does in the middle: DONE (all data in: on to the next set, the rest starts), SKIP (partial or
+ * no data: on to the next set, no rest), FINISH (the workout's very last set: opens the Finish summary).
+ */
+private enum class BarAction(val label: String, val clickLabel: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    DONE("Done", "Done, next set", Icons.Default.Check),
+    SKIP("Skip", "Skip to the next set", Icons.Default.SkipNext),
+    FINISH("Finish", "Finish the workout", Icons.Default.DoneAll)
+}

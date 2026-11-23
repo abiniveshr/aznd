@@ -52,6 +52,20 @@ enum class PatternKind(
     HALFTONE("Halftone", true, 1f, 0.16f, seeded = true)
 }
 
+/**
+ * Where a tinted pattern's colour comes from. [CUSTOM] is the picked [PatternSpec.tint]; the others work it out
+ * from the colour under the pattern (the surface's colour, or its gradient's average) by [PatternSpec.tintAmount]:
+ * lighter / darker, more / less saturated, or the surface's contrast colour (black or white) laid over it at that
+ * opacity. Worked out colours are written into [PatternSpec.tint] whenever the fill or its colour changes
+ * ([FillStyle.withDerivedTints]), so everything that draws patterns just reads [PatternSpec.tint].
+ */
+enum class PatternTintMode(val label: String, val signed: Boolean) {
+    CUSTOM("Custom", false),
+    LIGHTNESS("Lightness", true),
+    SATURATION("Saturation", true),
+    OPACITY("Opacity", false)
+}
+
 /** A colour at a position (0..1) along a gradient. */
 @Immutable
 data class GradientStop(val position: Float, val color: Int)
@@ -143,8 +157,35 @@ data class PatternSpec(
     /** Another number, another random arrangement of the same pattern. */
     val seed: Int = 1,
     /** A switched-off pattern stays in the list (with its settings) but is not drawn. */
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    /** Where [tint] comes from. */
+    val tintMode: PatternTintMode = PatternTintMode.CUSTOM,
+    /** -1..1 for [PatternTintMode.signed] modes, 0..1 otherwise. */
+    val tintAmount: Float = 0.3f
 ) {
+    /** The pattern colour on a surface of colour [under]: [tint] itself when [tintMode] is custom. */
+    fun tintOn(under: Int): Int {
+        val base = under or (0xFF shl 24)
+        val a = tintAmount.coerceIn(-1f, 1f).toDouble()
+        return when (tintMode) {
+            PatternTintMode.CUSTOM -> tint
+            PatternTintMode.LIGHTNESS -> {
+                val c = ColorEngine.toOklch(base)
+                val l = if (a >= 0) c[0] + (1.0 - c[0]) * a else c[0] * (1.0 + a)
+                ColorEngine.fromOklch(l, c[1], c[2])
+            }
+            PatternTintMode.SATURATION -> {
+                val c = ColorEngine.toOklch(base)
+                val chroma = if (a >= 0) c[1] + (MAX_CHROMA - c[1]).coerceAtLeast(0.0) * a else c[1] * (1.0 + a)
+                ColorEngine.fromOklch(c[0], chroma, c[2])
+            }
+            PatternTintMode.OPACITY -> {
+                val contrast = if (ColorEngine.lightness(base) > 0.6) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+                mixArgb(base, contrast, kotlin.math.abs(tintAmount))
+            }
+        }
+    }
+
     /** Whether this pattern puts anything on the surface. */
     val isActive: Boolean get() = enabled && kind != PatternKind.NONE && intensity > 0f
 
@@ -168,6 +209,16 @@ data class FillStyle(
 
     /** Just a flat colour: nothing to draw beyond it. */
     val isPlain: Boolean get() = base == FillBase.SOLID && activePatterns.isEmpty()
+
+    /**
+     * This fill with the colours of its worked-out patterns (any [PatternSpec.tintMode] but custom) made from
+     * [solid], the colour it sits on (its gradient's average when it is a gradient).
+     */
+    fun withDerivedTints(solid: Int): FillStyle {
+        if (patterns.none { it.tintMode != PatternTintMode.CUSTOM }) return this
+        val under = representative(solid)
+        return copy(patterns = patterns.map { if (it.tintMode == PatternTintMode.CUSTOM) it else it.copy(tint = it.tintOn(under)) })
+    }
 
     /** One flat ARGB colour that stands in for the fill (text contrast, dialogs and menus that can only be flat). */
     fun representative(solid: Int): Int = if (base == FillBase.GRADIENT) gradient.meanColor() else solid
@@ -211,6 +262,9 @@ data class ResolvedFill(val base: Color, val style: FillStyle = FillStyle.Plain)
     /** One flat colour standing in for the whole fill. */
     fun representative(): Color = Color(style.representative(base.toArgb()))
 }
+
+/** Roughly the most saturated (OKLCH chroma) a colour in sRGB gets. */
+private const val MAX_CHROMA = 0.32
 
 fun mixArgb(a: Int, b: Int, t: Float): Int {
     val k = t.coerceIn(0f, 1f)
@@ -277,6 +331,10 @@ fun PatternSpec.toJson(): JSONObject = JSONObject().apply {
     put("scale", scale.toDouble())
     put("seed", seed)
     put("enabled", enabled)
+    if (tintMode != PatternTintMode.CUSTOM) {
+        put("tintMode", tintMode.name)
+        put("tintAmount", tintAmount.toDouble())
+    }
 }
 
 fun patternFromJson(o: JSONObject?): PatternSpec {
@@ -288,7 +346,9 @@ fun patternFromJson(o: JSONObject?): PatternSpec {
         intensity = o.optDouble("intensity", d.intensity.toDouble()).toFloat().coerceIn(0f, 1f),
         scale = o.optDouble("scale", d.scale.toDouble()).toFloat().coerceIn(0.25f, 6f),
         seed = o.optInt("seed", d.seed),
-        enabled = o.optBoolean("enabled", d.enabled)
+        enabled = o.optBoolean("enabled", d.enabled),
+        tintMode = enumOrDefault(o.optString("tintMode"), d.tintMode),
+        tintAmount = o.optDouble("tintAmount", d.tintAmount.toDouble()).toFloat().coerceIn(-1f, 1f)
     )
 }
 

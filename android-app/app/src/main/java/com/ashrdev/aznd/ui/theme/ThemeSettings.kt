@@ -85,6 +85,12 @@ fun Palette.withFill(element: ThemeColor, fill: FillStyle): Palette {
     return copy(fills = if (keep) fills + (element to fill) else fills - element)
 }
 
+/** The palette with every worked-out pattern colour made from the colour of the element it sits on. */
+fun Palette.withDerivedTints(): Palette {
+    if (fills.values.none { f -> f.patterns.any { it.tintMode != PatternTintMode.CUSTOM } }) return this
+    return copy(fills = fills.mapValues { (e, f) -> f.withDerivedTints(colorOf(e).toArgb()) })
+}
+
 fun Palette.resolved(element: ThemeColor): ResolvedFill = ResolvedFill(colorOf(element), fillOf(element))
 
 /**
@@ -123,12 +129,23 @@ val DefaultDarkPalette = Palette(
     outline = Color(0xFF938F99)
 )
 
-/** How the Mono theme makes its shades from its base colour (see [HighContrast]). */
+/**
+ * How a theme makes its shades (cards, bars, highlight, outlines, gradient and pattern colours) from its base colour.
+ * Mono uses [ALPHA] or [SATURATION] (see [HighContrast]); themes that follow a base colour use any of the three
+ * (see [ColorEngine.shadeOf]), [TONE] being how they always worked.
+ */
 enum class ContrastShade(val label: String) {
-    /** The base colour at less and less opacity over black: darker shades of the same colour. */
+    /** The base colour at less and less opacity over black (or over white, for shades lighter than it). */
     ALPHA("Opacity"),
-    /** The base colour with less and less saturation: paler, greyer shades at the same brightness. */
-    SATURATION("Saturation")
+    /** The base colour with less and less saturation: greyer the further a shade's brightness is from the base's. */
+    SATURATION("Saturation"),
+    /** Each designed colour keeps its brightness and its own saturation and hue offset, turned to the base hue. */
+    TONE("Tone");
+
+    companion object {
+        /** The ones Mono can use. */
+        val mono: List<ContrastShade> get() = listOf(ALPHA, SATURATION)
+    }
 }
 
 /** Largest border width the Appearance sliders offer, in dp. */
@@ -156,6 +173,10 @@ data class ThemeSettings(
     val outlinedButtonBorderLine: Boolean = false,
     val filledButtonBorderLine: Boolean = false,
     val borderTaper: TaperLine = TaperLine(),
+    /** Cards inside cards (the workout's set tiles): see [InnerCardStyle]. */
+    val innerCard: InnerCardStyle = InnerCardStyle(),
+    /** How a theme that follows a base colour makes its shades from it (Mono uses [shade]). */
+    val templateShade: ContrastShade = ContrastShade.TONE,
     val light: Palette = DefaultLightPalette,
     val dark: Palette = DefaultDarkPalette,
     val themeId: String = "carbon",
@@ -235,6 +256,8 @@ fun ThemeSettings.toJson(): String = JSONObject().apply {
     put("outlinedButtonBorderLine", outlinedButtonBorderLine)
     put("filledButtonBorderLine", filledButtonBorderLine)
     put("borderTaper", borderTaper.toJson())
+    put("innerCard", innerCard.toJson())
+    put("templateShade", templateShade.name)
     put("light", light.toJson())
     put("dark", dark.toJson())
     appFont?.let { put("appFont", it.name) }
@@ -279,6 +302,8 @@ fun themeFromJson(text: String): ThemeSettings {
         outlinedButtonBorderLine = o.optBoolean("outlinedButtonBorderLine", d.outlinedButtonBorderLine),
         filledButtonBorderLine = o.optBoolean("filledButtonBorderLine", d.filledButtonBorderLine),
         borderTaper = taperLineFromJson(o.optJSONObject("borderTaper")),
+        innerCard = innerCardFromJson(o.optJSONObject("innerCard")),
+        templateShade = ContrastShade.entries.firstOrNull { it.name == o.optString("templateShade") } ?: d.templateShade,
         light = paletteFrom(o.optJSONObject("light"), d.light),
         dark = paletteFrom(o.optJSONObject("dark"), d.dark),
         appFont = FlexFont.entries.firstOrNull { it.name == o.optString("appFont") },

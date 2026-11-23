@@ -30,7 +30,10 @@ data class ThemeLook(
     val fieldBorderLine: Boolean,
     val outlinedButtonBorderLine: Boolean,
     val filledButtonBorderLine: Boolean,
-    val borderTaper: TaperLine
+    val borderTaper: TaperLine,
+    val innerCard: InnerCardStyle = InnerCardStyle(),
+    /** How the theme makes its shades from the base colour, when it follows one. */
+    val templateShade: ContrastShade = ContrastShade.TONE
 )
 
 data class ThemeDef(
@@ -536,6 +539,8 @@ object ThemeLibrary {
         put("outlinedButtonBorderLine", outlinedButtonBorderLine)
         put("filledButtonBorderLine", filledButtonBorderLine)
         put("borderTaper", borderTaper.toJson())
+        put("innerCard", innerCard.toJson())
+        put("templateShade", templateShade.name)
     }
 
     private fun lookFromJson(o: JSONObject?, fb: ThemeLook): ThemeLook {
@@ -554,7 +559,9 @@ object ThemeLibrary {
             fieldBorderLine = o.optBoolean("fieldBorderLine", fb.fieldBorderLine),
             outlinedButtonBorderLine = o.optBoolean("outlinedButtonBorderLine", fb.outlinedButtonBorderLine),
             filledButtonBorderLine = o.optBoolean("filledButtonBorderLine", fb.filledButtonBorderLine),
-            borderTaper = if (o.has("borderTaper")) taperLineFromJson(o.optJSONObject("borderTaper")) else fb.borderTaper
+            borderTaper = if (o.has("borderTaper")) taperLineFromJson(o.optJSONObject("borderTaper")) else fb.borderTaper,
+            innerCard = if (o.has("innerCard")) innerCardFromJson(o.optJSONObject("innerCard")) else fb.innerCard,
+            templateShade = ContrastShade.entries.firstOrNull { it.name == o.optString("templateShade") } ?: fb.templateShade
         )
     }
 

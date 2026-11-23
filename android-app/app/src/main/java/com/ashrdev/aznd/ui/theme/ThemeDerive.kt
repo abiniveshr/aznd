@@ -40,8 +40,9 @@ object ThemeDerive {
         val follow = BooleanArray(ColorEngine.SIZE) { def.variable && elements[it] !in def.excluded }
         val bottomOnCards = design.bottomBar == Color.Unspecified &&
             follow[ColorEngine.BOTTOM_BAR] == follow[ColorEngine.CARD]
-        val out = ColorEngine.recolorPalette(designColors, follow, base, ref, tint)
-        val before = if (follow[ColorEngine.BUTTON]) ColorEngine.recolor(designColors[ColorEngine.BUTTON], base, ref, tint)
+        val mode = def.look.templateShade
+        val out = ColorEngine.recolorPalette(designColors, follow, base, ref, tint, mode)
+        val before = if (follow[ColorEngine.BUTTON]) ColorEngine.shadeOf(designColors[ColorEngine.BUTTON], base, ref, tint, mode)
         else designColors[ColorEngine.BUTTON]
         val shift = ColorEngine.lightness(out[ColorEngine.BUTTON]) - ColorEngine.lightness(before)
         val fills = LinkedHashMap<ThemeColor, FillStyle>()
@@ -50,11 +51,11 @@ object ThemeDerive {
             val source = design.fills[e]
                 ?: if (e == ThemeColor.BOTTOM_BAR && design.bottomBar == Color.Unspecified && !bottomOnCards) design.fills[ThemeColor.CARD] else null
             if (source == null) continue
-            var fill = if (follow[e.ordinal]) mapFill(source) { ColorEngine.recolor(it, base, ref, tint) } else source
+            var fill = if (follow[e.ordinal]) mapFill(source) { ColorEngine.shadeOf(it, base, ref, tint, mode) } else source
             if (e == ThemeColor.BUTTON && shift != 0.0) fill = mapFill(fill) { ColorEngine.shiftLightness(it, shift) }
             fills[e] = fill
         }
-        return paletteOf(out, bottomOnCards, fills)
+        return paletteOf(out, bottomOnCards, fills).withDerivedTints()
     }
 
     fun light(dark: Palette): Palette {
@@ -65,7 +66,7 @@ object ThemeDerive {
         for ((e, fill) in dark.fills) {
             fills[e] = if (e == ThemeColor.BUTTON) mapFill(fill) { ColorEngine.shiftLightness(it, shift) } else lightFill(fill)
         }
-        return paletteOf(l, dark.bottomBar == Color.Unspecified, fills)
+        return paletteOf(l, dark.bottomBar == Color.Unspecified, fills).withDerivedTints()
     }
 
     private fun lightFill(fill: FillStyle): FillStyle {
@@ -101,7 +102,9 @@ object ThemeDerive {
         fieldBorderLine = s.fieldBorderLine,
         outlinedButtonBorderLine = s.outlinedButtonBorderLine,
         filledButtonBorderLine = s.filledButtonBorderLine,
-        borderTaper = s.borderTaper
+        borderTaper = s.borderTaper,
+        innerCard = s.innerCard,
+        templateShade = s.templateShade
     )
 
     fun withLook(s: ThemeSettings, look: ThemeLook): ThemeSettings = s.copy(
@@ -117,7 +120,9 @@ object ThemeDerive {
         fieldBorderLine = look.fieldBorderLine,
         outlinedButtonBorderLine = look.outlinedButtonBorderLine,
         filledButtonBorderLine = look.filledButtonBorderLine,
-        borderTaper = look.borderTaper
+        borderTaper = look.borderTaper,
+        innerCard = look.innerCard,
+        templateShade = look.templateShade
     )
 
     fun apply(current: ThemeSettings, def: ThemeDef, base: Int, shade: ContrastShade): ThemeSettings {

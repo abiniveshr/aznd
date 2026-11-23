@@ -105,6 +105,11 @@ fun WorkoutSessionScreen(
     }
     var confirmDiscard by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<FinishSummary?>(null) }
+    // Finish (bottom bar, or the bar on the workout's last set): the summary first, which then finishes.
+    fun openFinish() {
+        val sess = session ?: return
+        summary = buildFinishSummary(sess, state.rows, exercises, System.currentTimeMillis())
+    }
     var showAddPicker by remember { mutableStateOf(false) }
     var showPhoto by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState { state.cards.size + 1 }
@@ -211,12 +216,7 @@ fun WorkoutSessionScreen(
             ThirdAction(
                 icon = Icons.Default.Check,
                 label = "Finish",
-                onClick = {
-                    val sess = session
-                    if (sess != null) {
-                        summary = buildFinishSummary(sess, state.rows, exercises, System.currentTimeMillis())
-                    }
-                }
+                onClick = { openFinish() }
             )
         )
     } else {
@@ -251,7 +251,8 @@ fun WorkoutSessionScreen(
         )
     }
 
-    // After an exercise's last set: the rest covers the whole screen until it ends, is skipped or hidden.
+    // (Kept for a rest marked full-screen; the logger now shows the rest after an exercise's last set at the top of
+    // the next exercise's card instead, so this no longer appears.)
     rest?.takeIf { it.fullscreen && phase == LoggerPhase.Active }?.let { r ->
         RestFullscreen(
             timer = r,
@@ -298,6 +299,7 @@ fun WorkoutSessionScreen(
                     pagerState = pagerState,
                     bottomPadding = padding.calculateBottomPadding(),
                     onAddExercise = { showAddPicker = true },
+                    onFinish = { openFinish() },
                     modifier = Modifier.fillMaxSize(),
                     undoVisible = deleted != null
                 )

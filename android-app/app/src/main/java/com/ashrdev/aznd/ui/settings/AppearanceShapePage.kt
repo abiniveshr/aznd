@@ -129,5 +129,6 @@ fun AppearanceShapePage(bottomPadding: Dp) {
                 }
             }
         }
+
     }
 }

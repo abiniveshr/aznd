@@ -22,14 +22,14 @@ sealed interface DayFill {
     /** Nothing. */
     object None : DayFill
 
-    /** The theme's highlight colour (follows Appearance settings). */
+    /** The calendar's base colour (the theme's accent, at full opacity) at [CalendarColors.HIGHLIGHT_ALPHA]. */
     object Highlight : DayFill
 
     /** Any colour you like, e.g. a score colour on the Dashboard. Text colour adapts. */
     data class Custom(val color: Color) : DayFill
 
     /**
-     * The theme's highlight colour at a strength from 0 to 1. The strength *is* the colour's
+     * The calendar's base colour at a strength from 0 to 1. The strength *is* the colour's
      * opacity: 1 is solid (the brightest) and smaller values fade toward the background.
      * Any non-zero [fraction] is kept at or above [minAlpha] so a tiny value never vanishes.
      * Build it from raw numbers with [intensityFill], which does the normalising.
@@ -87,7 +87,7 @@ fun scoreFill(score: Float, low: Color, high: Color): DayFill =
     DayFill.Custom(lerp(low, high, score.coerceIn(0f, 1f)))
 
 /**
- * Highlight a day in proportion to [value] / [max], as opacity of the highlight colour.
+ * Highlight a day in proportion to [value] / [max], as opacity of the calendar's base colour.
  * [max] is the value that should look brightest, e.g. the heaviest lift in the range being
  * shown, so every day is judged against the same ceiling:
  *
@@ -118,20 +118,31 @@ internal class CalendarColors(
     val onSurfaceVariant: Color,
     val onPrimary: Color
 ) {
+    /**
+     * The calendar's base colour: the theme's accent at full opacity, whatever opacity the theme gives it. The
+     * calendar sets the opacity itself: [HIGHLIGHT_ALPHA] for a marked day, a day's strength for [DayFill.Intensity]
+     * (later: progress, score or intensity per day).
+     */
+    val base: Color = primary.copy(alpha = 1f)
+
     /** The colour a fill paints (transparent for none). Intensity keeps its opacity here. */
     fun fillColor(fill: DayFill): Color = when (fill) {
         DayFill.None -> Color.Transparent
-        DayFill.Highlight -> primaryContainer
+        DayFill.Highlight -> base.copy(alpha = HIGHLIGHT_ALPHA)
         is DayFill.Custom -> fill.color
-        is DayFill.Intensity -> primaryContainer.copy(alpha = fill.alpha)
+        is DayFill.Intensity -> base.copy(alpha = fill.alpha)
     }
 
-    /** Readable text colour for a day with this fill. Faded fills are judged as they look on screen. */
+    /** Readable text colour for a day with this fill. See-through fills are judged as they look on screen. */
     fun fillTextColor(fill: DayFill): Color = when (fill) {
         DayFill.None -> onSurface
-        DayFill.Highlight -> onPrimaryContainer
-        is DayFill.Custom -> readableOn(fill.color)
-        is DayFill.Intensity -> readableOn(fillColor(fill).compositeOver(background))
+        is DayFill.Custom -> readableOn(fill.color.compositeOver(background))
+        else -> readableOn(fillColor(fill).compositeOver(background))
+    }
+
+    companion object {
+        /** How strongly a marked ([DayFill.Highlight]) day shows the base colour. */
+        const val HIGHLIGHT_ALPHA = 0.6f
     }
 }
 

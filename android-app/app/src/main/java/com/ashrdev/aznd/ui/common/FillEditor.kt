@@ -73,6 +73,7 @@ import com.ashrdev.aznd.ui.theme.GradientSpec
 import com.ashrdev.aznd.ui.theme.GradientStop
 import com.ashrdev.aznd.ui.theme.PatternKind
 import com.ashrdev.aznd.ui.theme.PatternSpec
+import com.ashrdev.aznd.ui.theme.PatternTintMode
 import com.ashrdev.aznd.ui.theme.ResolvedFill
 import com.ashrdev.aznd.ui.theme.ThemeDerive
 import com.ashrdev.aznd.ui.theme.azndFill
@@ -166,7 +167,8 @@ fun FillEditor(
     val layerIds = if (ids.size == patterns.size) ids else List(patterns.size) { -1 - it }
 
     fun emit(c: Int = color, f: FillStyle = fill) {
-        if (grayscale) onChange(greyOf(c), greyFill(f)) else onChange(c, f)
+        // Worked-out pattern colours follow the colour (or gradient) they sit on.
+        if (grayscale) onChange(greyOf(c), greyFill(f).withDerivedTints(greyOf(c))) else onChange(c, f.withDerivedTints(c))
     }
 
     fun gradient(change: (GradientSpec) -> GradientSpec) {
@@ -712,7 +714,22 @@ private fun PatternLayerCard(
                     LabeledSlider("Size", "${(spec.scale * 100).roundToInt()}%", spec.scale, 0.5f..4f) { v ->
                         onChange { it.copy(scale = v) }
                     }
-                    if (spec.kind.tinted && grayscale) {
+                    if (spec.kind.tinted) {
+                        Text("Pattern colour", style = MaterialTheme.typography.bodyMedium)
+                        ChipChoice(PatternTintMode.entries, spec.tintMode, { it.label }) { picked ->
+                            onChange {
+                                val amount = if (!picked.signed) kotlin.math.abs(it.tintAmount) else it.tintAmount
+                                it.copy(tintMode = picked, tintAmount = amount)
+                            }
+                        }
+                    }
+                    if (spec.kind.tinted && spec.tintMode != PatternTintMode.CUSTOM) {
+                        val range = if (spec.tintMode.signed) -1f..1f else 0f..1f
+                        val pct = (spec.tintAmount * 100).roundToInt()
+                        LabeledSlider(spec.tintMode.label, if (spec.tintMode.signed && pct > 0) "+$pct%" else "$pct%", spec.tintAmount, range) { v ->
+                            onChange { it.copy(tintAmount = v) }
+                        }
+                    } else if (spec.kind.tinted && grayscale) {
                         BrightnessSlider(spec.tint) { grey -> onChange { it.copy(tint = grey) } }
                     } else if (spec.kind.tinted) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
