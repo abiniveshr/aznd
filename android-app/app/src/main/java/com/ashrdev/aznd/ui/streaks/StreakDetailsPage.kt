@@ -2,6 +2,7 @@ package com.ashrdev.aznd.ui.streaks
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
@@ -75,14 +76,22 @@ fun StreakDetailsPage(
             )
 
             if (missed != null) {
+                // Intrinsic height: StatTile fills the height it is given, and on a roomy (non-scrolling) page that
+                // would be all the space left, squeezing the milestone card below to nothing.
                 StatTile(
                     label = "Times missed",
                     value = if (missed == 1) "1 time" else "$missed times",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
                 )
             } else {
+                // Intrinsic height (see above): the two tiles match each other's height and leave the rest of
+                // the page to the milestone card.
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(Space.lg)
                 ) {
                     StatTile(
