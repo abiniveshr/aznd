@@ -68,6 +68,7 @@ import com.ashrdev.aznd.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- picker
 
@@ -228,7 +229,7 @@ fun MediaThumb(
             .size(size)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .then(if (selected) Modifier.border(4.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -240,8 +241,9 @@ fun MediaThumb(
                 Icons.Default.PlayArrow,
                 contentDescription = "Video",
                 tint = Color.White,
+                // About 40 % of the thumbnail, snapped to the 4 dp grid.
                 modifier = Modifier
-                    .size(size / 2.5f)
+                    .size((((size.value * 0.4f) / 4f).roundToInt().coerceAtLeast(3) * 4).dp)
                     .background(Color.Black.copy(alpha = 0.5f), CircleShape)
             )
         }
@@ -393,6 +395,81 @@ fun WorkoutMediaDialog(
                         pool.forEach { uri ->
                             MediaThumb(uri, size = 72.dp, selected = uri == current, onClick = { onAssign(uri) })
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A set's photos and videos, full screen and swipeable (a video starts paused), opening on [start]. Save to device,
+ * Delete (the one showing), Add (another photo or video, through the picker) and Close. "2 / 3" shows when there are
+ * several. Tapping outside the media closes it.
+ */
+@Composable
+fun MediaGalleryDialog(
+    uris: List<String>,
+    start: Int,
+    onDismiss: () -> Unit,
+    onDelete: (index: Int) -> Unit,
+    onAdd: () -> Unit
+) {
+    if (uris.isEmpty()) return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = start.coerceIn(0, uris.lastIndex)) { uris.size }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PhotoBackdrop()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.padding(vertical = Space.xxl),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.weight(1f, fill = false),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.xl),
+                    pageSpacing = Space.lg
+                ) { page ->
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+                        MediaView(uris[page])
+                    }
+                }
+                if (uris.size > 1) {
+                    Spacer(modifier = Modifier.height(Space.md))
+                    Text(
+                        "${pager.currentPage + 1} / ${uris.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.9f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(Space.xl))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    FilledTonalButton(onClick = onAdd) {
+                        Icon(Icons.Default.AddAPhoto, contentDescription = "Add photo or video")
+                    }
+                    FilledTonalButton(onClick = {
+                        uris.getOrNull(pager.currentPage)?.let { u -> scope.launch { saveMediaToDevice(context, u.toUri()) } }
+                    }) {
+                        Icon(Icons.Default.Download, contentDescription = "Save to device")
+                    }
+                    FilledTonalButton(
+                        onClick = { onDelete(pager.currentPage) },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete")
+                    }
+                    FilledTonalButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
                     }
                 }
             }

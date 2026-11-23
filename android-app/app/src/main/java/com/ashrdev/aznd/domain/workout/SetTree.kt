@@ -29,7 +29,12 @@ data class SetRow(
     val durationSec: Int? = null,
     val rpe: Double? = null,
     /** Warm-up / top-set flag (null = ordinary set). Never set on DROP rows. */
-    val tag: SetTag? = null
+    val tag: SetTag? = null,
+    /**
+     * Logger only: the rest after this set, in seconds. Null = the default rest (WorkoutSettings.defaultRestSec);
+     * 0 = the rest timer was deleted for this set. Only the last set of a group has a rest slot (see [hasRestSlot]).
+     */
+    val restSec: Int? = null
 ) {
     fun toEntry(): SetEntry = SetEntry(kind, weightKg, reps, durationSec, rpe, tag)
 

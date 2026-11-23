@@ -110,6 +110,11 @@ data class BuilderState(
     fun setField(rowId: Long, field: LogField, text: String): BuilderState =
         updateRow(rowId) { applyFieldText(it, field, text) }
 
+    /** Logger: the rest after a set (seconds; null = default, 0 = deleted). */
+    fun setRest(rowId: Long, sec: Int?): BuilderState = updateRow(rowId) { r ->
+        if (r.restSec == sec) null else r.copy(restSec = sec)
+    }
+
     /** Tapping the "Previous:" line: fills the row's EMPTY weight / reps / seconds from [prev] (never RPE). */
     fun fillFromPrevious(rowId: Long, prev: SetRow): BuilderState = updateRow(rowId) { r ->
         val weight = prev.weightKg?.takeIf { it != 0.0 }

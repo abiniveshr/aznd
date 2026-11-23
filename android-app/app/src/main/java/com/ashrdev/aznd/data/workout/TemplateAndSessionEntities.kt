@@ -87,7 +87,9 @@ data class LoggedSet(
      * Unused since version 25: a set now counts as completed once all its data is entered (see
      * completionOf). The column stays so the table needn't be rebuilt; always written false.
      */
-    @ColumnInfo(defaultValue = "0") val done: Boolean = false
+    @ColumnInfo(defaultValue = "0") val done: Boolean = false,
+    /** Rest after this set in seconds: null = the default rest, 0 = deleted. Added in version 26. */
+    val restSec: Int? = null
 )
 
 fun TemplateSet.toRow(): SetRow = SetRow(
@@ -98,7 +100,7 @@ fun TemplateSet.toRow(): SetRow = SetRow(
 fun LoggedSet.toRow(): SetRow = SetRow(
     id = id, position = position, exerciseId = exerciseId, kind = kind, parentId = parentSetId,
     targetMin = targetMin, targetMax = targetMax,
-    weightKg = weightKg, reps = reps, durationSec = durationSec, rpe = rpe, tag = tag
+    weightKg = weightKg, reps = reps, durationSec = durationSec, rpe = rpe, tag = tag, restSec = restSec
 )
 
 internal fun SetRow.toLoggedSet(sessionId: Long, exerciseId: Long, parentSetId: Long?, id: Long = 0): LoggedSet =
@@ -106,5 +108,6 @@ internal fun SetRow.toLoggedSet(sessionId: Long, exerciseId: Long, parentSetId: 
         id = id, sessionId = sessionId, position = position, exerciseId = exerciseId, kind = kind,
         parentSetId = parentSetId, targetMin = targetMin, targetMax = targetMax,
         weightKg = weightKg, reps = reps, durationSec = durationSec, rpe = rpe,
-        tag = tag.takeIf { kind != SetKind.DROP }
+        tag = tag.takeIf { kind != SetKind.DROP },
+        restSec = restSec
     )

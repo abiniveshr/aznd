@@ -183,7 +183,9 @@ fun OutlinedTextField(
      * label always sits on the border, so label and display value are both visible. It is never
      * part of [value].
      */
-    displayWhenEmpty: String? = null
+    displayWhenEmpty: String? = null,
+    /** A small control inside the box at its end (e.g. the running workout's weight suggestion). */
+    trailingIcon: @Composable (() -> Unit)? = null
 ) {
     val style = LocalAzndStyle.current
     val width = style.fieldBorder
@@ -206,7 +208,8 @@ fun OutlinedTextField(
             shape = shape,
             borderWidth = if (underline) 0.dp else width,
             keyboardActions = keyboardActions,
-            displayWhenEmpty = displayWhenEmpty
+            displayWhenEmpty = displayWhenEmpty,
+            trailingIcon = trailingIcon
         )
         return
     }
@@ -232,6 +235,7 @@ fun OutlinedTextField(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         textStyle = textStyle,
+        trailingIcon = trailingIcon,
         colors = colors
     )
 }
@@ -253,7 +257,8 @@ private fun CustomOutlinedField(
     shape: Shape,
     borderWidth: Dp,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    displayWhenEmpty: String? = null
+    displayWhenEmpty: String? = null,
+    trailingIcon: @Composable (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
@@ -304,6 +309,7 @@ private fun CustomOutlinedField(
                 visualTransformation = VisualTransformation.None,
                 interactionSource = interactionSource,
                 label = label,
+                trailingIcon = trailingIcon,
                 colors = colors,
                 container = {
                     if (fill != null) Box(Modifier.fillMaxSize().azndFill(fill, shape))

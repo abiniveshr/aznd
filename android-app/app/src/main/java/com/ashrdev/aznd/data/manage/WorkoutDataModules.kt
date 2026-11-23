@@ -180,6 +180,7 @@ class WorkoutHistoryModule(
                         .put("durationSec", set.durationSec)
                         .put("rpe", set.rpe)
                         .put("tag", set.tag?.name)
+                        .put("restSec", set.restSec)
                 )
             }
             JSONObject()
@@ -307,7 +308,8 @@ class WorkoutHistoryModule(
                             reps = set.intOrNull("reps"),
                             durationSec = set.intOrNull("durationSec"),
                             rpe = set.doubleOrNull("rpe"),
-                            tag = enumOrNull<SetTag>(set.stringOrNull("tag"))
+                            tag = enumOrNull<SetTag>(set.stringOrNull("tag")),
+                            restSec = set.intOrNull("restSec")
                         )
                     )
                     idMap[set.getLong("id")] = newId

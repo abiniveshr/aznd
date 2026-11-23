@@ -18,6 +18,8 @@ import com.ashrdev.aznd.domain.workout.SetRow
 import com.ashrdev.aznd.domain.workout.SetTag
 import com.ashrdev.aznd.domain.workout.SetTree
 import com.ashrdev.aznd.domain.workout.nextOpenAfter
+import com.ashrdev.aznd.domain.workout.hasRestSlot
+import com.ashrdev.aznd.domain.workout.restSecOf
 import com.ashrdev.aznd.domain.workout.SetCompletion
 import com.ashrdev.aznd.domain.workout.completionOf
 import com.ashrdev.aznd.data.workout.SetMedia
@@ -104,6 +106,12 @@ class LoggerActions(
     val onAdvance: (rowId: Long) -> Unit = {},
     /** The open set's tick: on to the next unfinished set even if this one is only partly entered. */
     val onNext: (rowId: Long) -> Unit = {},
+    /** The rest after a set: seconds, null = back to the default, 0 = delete it. */
+    val onRest: (rowId: Long, sec: Int?) -> Unit = { _, _ -> },
+    /** −15 s / +15 s on the running rest. */
+    val onRestAdjust: (deltaSec: Int) -> Unit = {},
+    /** Ends the running rest now. */
+    val onRestSkip: () -> Unit = {},
     /** A photo / video taken with the open set's camera button. */
     val onSetMedia: (rowId: Long, uri: String, isVideo: Boolean) -> Unit = { _, _, _ -> },
     val onDeleteMedia: (mediaId: Long) -> Unit = {}
@@ -430,9 +438,15 @@ class LoggerViewModel(
         onDeleteCard = { ids -> structural { it.deleteRows(ids) } },
         // The flag is part of the row, not a typed value: a full row sync writes it.
         onTag = { row, tag -> structural { it.setTag(row, tag) } },
-        onOpen = { row -> _focused.value = row },
+        onOpen = { row ->
+            _focused.value = row
+            _restHold.value = false
+        },
         onAdvance = { row -> advance(row) },
         onNext = { row -> advance(row, force = true) },
+        onRest = { row, sec -> structural { it.setRest(row, sec) } },
+        onRestAdjust = { d -> adjustRest(d) },
+        onRestSkip = { skipRest() },
         onSetMedia = ::addSetMedia,
         onDeleteMedia = { id -> viewModelScope.launch { repository.deleteSetMedia(id) } }
     )
@@ -450,9 +464,75 @@ class LoggerViewModel(
     private fun advance(rowId: Long, force: Boolean = false) {
         val row = _state.value.rows.firstOrNull { it.id == rowId } ?: return
         if (!force && !isComplete(row)) return
-        val card = SetTree.cards(_state.value.rows).firstOrNull { c -> c.rows.any { it.id == rowId } } ?: return
+        val cards = SetTree.cards(_state.value.rows)
+        val cardIndex = cards.indexOfFirst { c -> c.rows.any { it.id == rowId } }
+        val card = cards.getOrNull(cardIndex) ?: return
         // Null when the card is finished: every set then shows collapsed.
-        _focused.value = nextOpenAfter(card.rows, rowId, ::isComplete)
+        val next = nextOpenAfter(card.rows, rowId, ::isComplete)
+        _focused.value = next
+        // Done starts the rest after this set (only the last set of a group has one, see hasRestSlot).
+        val index = card.rows.indexOfFirst { it.id == rowId }
+        val rest = if (hasRestSlot(card.rows, index)) restSecOf(row, settings.value.defaultRestSec) else 0
+        val cardFinished = next == null
+        if (rest > 0) startRest(rowId, rest, fullscreen = cardFinished)
+        // The exercise is done: on to the next one (the screen swipes; a full-screen rest covers it meanwhile).
+        if (cardFinished && cardIndex < cards.size - 1) _exerciseDone.value = ExerciseDone(cardIndex, _exerciseDone.value.seq + 1)
+    }
+
+    // ---- rest timer ----
+
+    private val _rest = MutableStateFlow<RestTimer?>(null)
+    /** The running rest, or null. Ends by itself at [RestTimer.endsAt]; the screen schedules its notification. */
+    val rest: StateFlow<RestTimer?> = _rest.asStateFlow()
+    private var restJob: Job? = null
+
+    private val _restHold = MutableStateFlow(false)
+    /**
+     * True while a rest runs and the user has not opened a set since: every set shows collapsed, and the next set opens
+     * only when the rest is over (or skipped). Tapping a set during the rest opens it at once.
+     */
+    val restHold: StateFlow<Boolean> = _restHold.asStateFlow()
+
+    private val _exerciseDone = MutableStateFlow(ExerciseDone(-1, 0))
+    /** Bumped when the last set of card [ExerciseDone.cardIndex] is done; the screen swipes to the next card. */
+    val exerciseDone: StateFlow<ExerciseDone> = _exerciseDone.asStateFlow()
+
+    private fun startRest(rowId: Long, sec: Int, fullscreen: Boolean) {
+        _restHold.value = true
+        runRest(RestTimer(rowId, System.currentTimeMillis() + sec * 1000L, sec, fullscreen))
+    }
+
+    private fun runRest(t: RestTimer?) {
+        restJob?.cancel()
+        _rest.value = t
+        if (t == null) _restHold.value = false
+        if (t != null) {
+            restJob = viewModelScope.launch {
+                delay((t.endsAt - System.currentTimeMillis()).coerceAtLeast(0))
+                if (_rest.value == t) {
+                    _rest.value = null
+                    // Rest over: the next set opens.
+                    _restHold.value = false
+                }
+            }
+        }
+    }
+
+    /** −15 s / +15 s on the running rest (never below now). */
+    fun adjustRest(deltaSec: Int) {
+        val t = _rest.value ?: return
+        val now = System.currentTimeMillis()
+        val ends = (t.endsAt + deltaSec * 1000L).coerceAtLeast(now)
+        runRest(t.copy(endsAt = ends, totalSec = (t.totalSec + deltaSec).coerceAtLeast(1)))
+    }
+
+    /** Skip: stops the rest now. */
+    fun skipRest() = runRest(null)
+
+    /** The full-screen rest goes back to the small strip (the timer keeps running). */
+    fun shrinkRest() {
+        val t = _rest.value ?: return
+        if (t.fullscreen) runRest(t.copy(fullscreen = false))
     }
 
     /** Stores a photo / video taken on a set. A set that was never saved is written first, so it has a real id. */
@@ -475,3 +555,17 @@ class LoggerViewModel(
             viewModelFactory { initializer { LoggerViewModel(repository, settingsStore) } }
     }
 }
+
+/**
+ * A running rest after set [rowId]: ends at [endsAt] (epoch ms), [totalSec] long (for the progress ring).
+ * [fullscreen]: it follows the last set of an exercise and covers the screen until it ends or is skipped.
+ */
+data class RestTimer(
+    val rowId: Long,
+    val endsAt: Long,
+    val totalSec: Int,
+    val fullscreen: Boolean
+)
+
+/** The last set of card [cardIndex] was done; [seq] makes each event distinct. */
+data class ExerciseDone(val cardIndex: Int, val seq: Int)

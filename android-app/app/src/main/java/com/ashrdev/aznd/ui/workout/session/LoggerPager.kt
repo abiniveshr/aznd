@@ -2,6 +2,26 @@ package com.ashrdev.aznd.ui.workout.session
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.AutoFixHigh
+import com.ashrdev.aznd.ui.components.Button
+import kotlin.math.roundToInt
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,12 +37,22 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.produceState
+import com.ashrdev.aznd.domain.workout.formatRest
+import com.ashrdev.aznd.domain.workout.hasRestSlot
+import com.ashrdev.aznd.domain.workout.restSecOf
+import kotlinx.coroutines.delay
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.layout.layout
 import com.ashrdev.aznd.ui.theme.LocalAzndStyle
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -127,6 +157,7 @@ import com.ashrdev.aznd.domain.workout.suggestionField
 import com.ashrdev.aznd.domain.workout.suggestionText
 import com.ashrdev.aznd.domain.workout.targetLabel
 import com.ashrdev.aznd.domain.workout.topSetSubtext
+import com.ashrdev.aznd.ui.common.MediaGalleryDialog
 import com.ashrdev.aznd.ui.common.MediaThumb
 import com.ashrdev.aznd.ui.common.MediaViewerDialog
 import com.ashrdev.aznd.ui.common.SlidingPageTitle
@@ -182,7 +213,13 @@ class LoggerData(
     /** The set the user opened last (LoggerViewModel.focusedRow); see openRowId. */
     val focused: Long? = null,
     /** Photos / videos per set id (LoggerViewModel.setMedia). */
-    val media: Map<Long, List<SetMedia>> = emptyMap()
+    val media: Map<Long, List<SetMedia>> = emptyMap(),
+    /** The running rest (LoggerViewModel.rest), shown on the strip under its set. */
+    val rest: RestTimer? = null,
+    /** Rest after a set that has none of its own (WorkoutSettings.defaultRestSec). */
+    val defaultRestSec: Int = 90,
+    /** A rest is running and no set was opened since: all sets collapsed (LoggerViewModel.restHold). */
+    val restHold: Boolean = false
 )
 
 /** The focus order of one card's inputs: [next] is where the keyboard's Next key goes (null on the last). */
@@ -212,7 +249,8 @@ fun LoggerPager(
     val cards = data.cards
     val env = data.env
     var cardToDelete by remember { mutableStateOf<SetCard?>(null) }
-    var viewing by remember { mutableStateOf<SetMedia?>(null) }
+    // The set whose photos / videos are open in the viewer, and which one it opened on.
+    var viewing by remember { mutableStateOf<Pair<Long, Int>?>(null) }
 
     // One picker for every set: the camera button says which set the result belongs to.
     var mediaFor by remember { mutableLongStateOf(0L) }
@@ -236,15 +274,27 @@ fun LoggerPager(
         )
     }
 
-    viewing?.let { m ->
-        MediaViewerDialog(
-            uri = m.uri,
-            onDismiss = { viewing = null },
-            onDelete = {
-                viewing = null
-                actions.onDeleteMedia(m.id)
-            }
-        )
+    viewing?.let { (setId, start) ->
+        val list = data.media[setId].orEmpty()
+        if (list.isEmpty()) {
+            viewing = null
+        } else {
+            MediaGalleryDialog(
+                uris = list.map { it.uri },
+                start = start,
+                onDismiss = { viewing = null },
+                onDelete = { index ->
+                    list.getOrNull(index)?.let { actions.onDeleteMedia(it.id) }
+                    // The last one gone: nothing left to show.
+                    if (list.size <= 1) viewing = null
+                },
+                onAdd = {
+                    viewing = null
+                    mediaFor = setId
+                    mediaPicker.launch()
+                }
+            )
+        }
     }
 
     // A card was added: bring it into view.
@@ -315,13 +365,19 @@ fun LoggerPager(
                         previousOf = data.previousOf,
                         focused = data.focused,
                         media = data.media,
+                        rest = data.rest,
+                        defaultRestSec = data.defaultRestSec,
+                        restHold = data.restHold,
                         env = env,
                         actions = actions,
                         onCamera = { rowId ->
                             mediaFor = rowId
                             mediaPicker.launch()
                         },
-                        onViewMedia = { viewing = it },
+                        onViewMedia = { m ->
+                            val list = data.media[m.setId].orEmpty()
+                            viewing = m.setId to list.indexOfFirst { it.id == m.id }.coerceAtLeast(0)
+                        },
                         onDeleteExercise = { cardToDelete = card }
                     )
                 } else {
@@ -365,6 +421,9 @@ private fun LoggerCard(
     previousOf: Map<Long, SetRow>,
     focused: Long?,
     media: Map<Long, List<SetMedia>>,
+    rest: RestTimer?,
+    defaultRestSec: Int,
+    restHold: Boolean,
     env: LoggerEnv,
     actions: LoggerActions,
     onCamera: (rowId: Long) -> Unit,
@@ -375,7 +434,10 @@ private fun LoggerCard(
     val exercise = card.exerciseId?.let { env.byId[it] }
     // Exactly one set is open; every other one is collapsed to a line.
     val completion = card.rows.associate { it.id to env.completion(it) }
-    val openId = openRowId(card, focused) { completion[it.id] == SetCompletion.COMPLETE }
+    // The set that is up next. While a rest runs it stays collapsed with all the others, and opens when the rest is over.
+    val nextId = openRowId(card, focused) { completion[it.id] == SetCompletion.COMPLETE }
+    val restingHere = restHold && rest != null && card.rows.any { it.id == rest.rowId }
+    val openId = if (restingHere) null else nextId
     // Connectors only depend on which rows exist, not on typed values.
     val shape = card.rows.map { it.id to it.parentId }
     val connectors = remember(shape) { connectorInfo(card.rows) }
@@ -419,44 +481,75 @@ private fun LoggerCard(
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(scroll),
-                    verticalArrangement = Arrangement.spacedBy(Space.md)
+                    verticalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
-                card.rows.forEach { row ->
-                    key(row.id) {
-                        val rowCompletion = completion[row.id] ?: SetCompletion.EMPTY
-                        val display = displayOf(row, openId, rowCompletion)
-                        val rowType = row.exerciseId?.let { env.byId[it]?.type }
-                        // The projection is worked out on its own; the open set's boxes and the
-                        // collapsed line each decide how to show it.
-                        val projection = if (rowType != null && (display == SetDisplay.OPEN || display == SetDisplay.UPCOMING)) {
-                            projectSet(
-                                row = row,
-                                type = rowType,
-                                previous = previousOf[row.id],
-                                suggestion = env.suggestions[row.id],
-                                earlier = earlierSetFor(row, card.rows),
-                                targetsOn = env.showTargets
-                            )
-                        } else {
-                            null
+                // Every set has its own tile; superset partners and drop sets sit indented under their set, joined to it
+                // by a line. The rest goes under the open set's group.
+                val groups = setGroups(card.rows)
+                // The rest shows only under the open set's tile (under the last tile once every set is done).
+                // (Under the set that is up next, even while it is held collapsed by a running rest.)
+                val restGroup = groups.indexOfFirst { g -> g.any { it.value.id == nextId } }.let { if (it < 0) groups.lastIndex else it }
+                // A running rest of this exercise (it belongs to the set just done, usually the tile above).
+                val runningHere = rest?.takeIf { r -> card.rows.any { it.id == r.rowId } }
+                groups.forEachIndexed { groupIndex, group ->
+                    val head = group.first().value
+                    key(head.id) {
+                        run {
+                            group.forEach { (rowIndex, row) ->
+                                key(row.id) {
+                                    val restSlot = hasRestSlot(card.rows, rowIndex)
+                                    val restSec = if (restSlot) restSecOf(row, defaultRestSec) else 0
+                                    val rowCompletion = completion[row.id] ?: SetCompletion.EMPTY
+                                    val display = displayOf(row, openId, rowCompletion)
+                                    val rowType = row.exerciseId?.let { env.byId[it]?.type }
+                                    // The projection is worked out on its own; the open set's boxes and the
+                                    // collapsed line each decide how to show it.
+                                    val projection = if (rowType != null && (display == SetDisplay.OPEN || display == SetDisplay.UPCOMING)) {
+                                        projectSet(
+                                            row = row,
+                                            type = rowType,
+                                            previous = previousOf[row.id],
+                                            suggestion = env.suggestions[row.id],
+                                            earlier = earlierSetFor(row, card.rows),
+                                            targetsOn = env.showTargets
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                    LoggerRow(
+                                        row = row,
+                                        display = display,
+                                        completion = rowCompletion,
+                                        projection = projection,
+                                        depth = depth[row.id] ?: 0,
+                                        label = labels[row.id].orEmpty(),
+                                        connector = connectors[row.id],
+                                        previous = previousOf[row.id],
+                                        suggestion = env.suggestions[row.id],
+                                        focus = focus[row.id].orEmpty(),
+                                        media = media[row.id].orEmpty(),
+                                        env = env,
+                                        actions = actions,
+                                        onCamera = { onCamera(row.id) },
+                                        onViewMedia = onViewMedia,
+                                        // Deleted rest: the set's hamburger menu offers it again.
+                                        onAddRest = if (restSlot && restSec == 0) ({ actions.onRest(row.id, null) }) else null
+                                    )
+                                }
+                            }
                         }
-                        LoggerRow(
-                            row = row,
-                            display = display,
-                            completion = rowCompletion,
-                            projection = projection,
-                            depth = depth[row.id] ?: 0,
-                            label = labels[row.id].orEmpty(),
-                            connector = connectors[row.id],
-                            previous = previousOf[row.id],
-                            suggestion = env.suggestions[row.id],
-                            focus = focus[row.id].orEmpty(),
-                            media = media[row.id].orEmpty(),
-                            env = env,
-                            actions = actions,
-                            onCamera = { onCamera(row.id) },
-                            onViewMedia = onViewMedia
-                        )
+                        if (groupIndex == restGroup) {
+                            // Idle: the open group's own rest (its last set has the slot, see hasRestSlot), to see or change.
+                            val (lastIndex, last) = group.last()
+                            val restSec = if (hasRestSlot(card.rows, lastIndex)) restSecOf(last, defaultRestSec) else 0
+                            RestStrip(
+                                sec = restSec,
+                                running = runningHere,
+                                onSave = { actions.onRest(last.id, it) },
+                                onAdjust = actions.onRestAdjust,
+                                onSkip = actions.onRestSkip
+                            )
+                        }
                     }
                 }
                 }
@@ -469,7 +562,8 @@ private fun LoggerCard(
                         Spacer(modifier = Modifier.width(Space.sm))
                         Text("Add set", maxLines = 1)
                     }
-                    OutlinedButton(onClick = onDeleteExercise, modifier = Modifier.weight(1f)) {
+                    // Quieter than Add set: a destructive action that is rarely wanted.
+                    TextButton(onClick = onDeleteExercise, modifier = Modifier.weight(1f).heightIn(min = TouchTarget)) {
                         Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Spacer(modifier = Modifier.width(Space.sm))
                         Text("Delete exercise", maxLines = 1, color = MaterialTheme.colorScheme.error)
@@ -496,38 +590,41 @@ private fun LoggerRow(
     env: LoggerEnv,
     actions: LoggerActions,
     onCamera: () -> Unit,
-    onViewMedia: (SetMedia) -> Unit
+    onViewMedia: (SetMedia) -> Unit,
+    onAddRest: (() -> Unit)?
 ) {
     val exercise = row.exerciseId?.let { env.byId[it] }
     val open = display == SetDisplay.OPEN
     val lineColor = MaterialTheme.colorScheme.outline
+    // A nested set's tile is indented, and a line runs from its parent's tile into the middle of its header.
     val nested = if (depth > 0 && connector != null) {
         val elbow = when {
             !open -> CollapsedHeight / 2
-            row.kind == SetKind.SUPERSET -> 28.dp
-            else -> TouchTarget / 2
+            row.kind == SetKind.SUPERSET -> Space.md + 28.dp
+            else -> Space.md + StatusSize / 2
         }
-        Modifier.treeConnector(lineColor, Indent, connector, gap = 8.dp, elbowY = elbow)
+        Modifier.treeConnector(lineColor, Indent, connector, gap = Space.sm, elbowY = elbow)
     } else {
         Modifier
     }
-    Column(
+    SetTile(
+        open = open,
         modifier = Modifier
-            .fillMaxWidth()
             .padding(start = Indent * depth)
             .then(nested)
-            .animateContentSize(),
-        verticalArrangement = Arrangement.spacedBy(Space.sm)
     ) {
         if (open) {
-            OpenSetContent(row, completion, label, exercise, projection, previous, suggestion, focus, media, env, actions, onCamera, onViewMedia)
+            OpenSetContent(row, completion, label, exercise, projection, previous, suggestion, focus, media, env, actions, onCamera, onViewMedia, onAddRest)
         } else {
             CollapsedSetLine(row, display, projection, label, exercise, media.size, env, onOpen = { actions.onOpen(row.id) })
         }
     }
 }
 
-/** The open set: its inputs (showing the projected value while empty), hints, "Previous:", camera and media. */
+/**
+ * The open set: caption, its inputs (showing the projected value while empty, the weight suggestion inside its box),
+ * "Previous:", then camera | Done | tools, the tools opening a chin with Branch, Flag, Duplicate and Delete.
+ */
 @Composable
 private fun OpenSetContent(
     row: SetRow,
@@ -542,7 +639,8 @@ private fun OpenSetContent(
     env: LoggerEnv,
     actions: LoggerActions,
     onCamera: () -> Unit,
-    onViewMedia: (SetMedia) -> Unit
+    onViewMedia: (SetMedia) -> Unit,
+    onAddRest: (() -> Unit)?
 ) {
     if (row.kind == SetKind.SUPERSET) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -556,35 +654,84 @@ private fun OpenSetContent(
             )
         }
     }
-    SetHeader(row, completion, label, media.lastOrNull(), actions, onCamera)
+    SetHeader(row, completion, label)
     if (exercise != null) {
         LoggerFields(row, exercise, projection, previous, suggestion, focus, env, actions)
-        val prev = previous?.let { formatPreviousSet(exercise.type, it, env.showRpe) }
-        if (previous != null && prev != null) {
-            Box(
+    }
+    val prev = if (exercise != null) previous?.let { formatPreviousSet(exercise.type, it, env.showRpe) } else null
+    if (previous != null && prev != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = TouchTarget)
+                .clickable(onClickLabel = "Use previous values", role = Role.Button) {
+                    actions.onFillPrevious(row.id, previous)
+                },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = "Previous: $prev",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+    // Bottom row: camera (small, left), Done (the rest of the width), and the set's tools behind a small square
+    // on the right that drops out a chin under the row.
+    var chin by remember(row.id) { mutableStateOf(false) }
+    // One solid bar: rounded only at its two outer ends, square where the three parts meet, thin dividers between.
+    val corner = LocalAzndStyle.current.buttonCorner.dp
+    val onBar = MaterialTheme.colorScheme.onPrimary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(TouchTarget)
+            .clip(RoundedCornerShape(corner))
+            .background(MaterialTheme.colorScheme.primary),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CompositionLocalProvider(LocalContentColor provides onBar) {
+            CameraButton(media.lastOrNull()?.uri, onCamera, onView = { media.lastOrNull()?.let(onViewMedia) })
+            BarDivider(onBar)
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = TouchTarget)
-                    .clickable(onClickLabel = "Use previous values", role = Role.Button) {
-                        actions.onFillPrevious(row.id, previous)
-                    },
-                contentAlignment = Alignment.CenterStart
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(onClickLabel = "Done, next set", role = Role.Button) { actions.onNext(row.id) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Text(
-                    text = "Previous: $prev",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(Space.sm))
+                Text("Done", style = MaterialTheme.typography.labelLarge, color = onBar, maxLines = 1)
+            }
+            BarDivider(onBar)
+            val turn by animateFloatAsState(if (chin) 180f else 0f, tween(TILE_MS), label = "chinArrow")
+            BarSegment(onClick = { chin = !chin }) {
+                Icon(
+                    Icons.Default.ExpandMore,
+                    contentDescription = if (chin) "Hide set tools" else "Show set tools",
+                    modifier = Modifier.rotate(turn)
                 )
             }
         }
     }
-    if (media.isNotEmpty()) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Space.sm)
-        ) {
-            media.forEach { m -> MediaThumb(m.uri, size = 56.dp, onClick = { onViewMedia(m) }) }
-        }
+    AnimatedVisibility(
+        visible = chin,
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(TILE_MS)),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(TILE_MS))
+    ) {
+        SetChin(
+            row = row,
+            onSuperset = { actions.onSuperset(row.id) },
+            onDrop = { actions.onDrop(row.id) },
+            onTag = { actions.onTag(row.id, it) },
+            onDuplicate = { actions.onDuplicate(row.id) },
+            onDelete = { actions.onDelete(row.id) },
+            onAddRest = onAddRest
+        )
     }
 }
 
@@ -661,66 +808,290 @@ private fun CollapsedSetLine(
     }
 }
 
+/** Width of the status circle column; the rest strip's timer icon sits in a box this wide so labels line up. */
+private val StatusSize = 20.dp
+
 /**
- * Filled tick = every required value entered; hollow tick on a dashed ring = partly entered;
- * empty ring = nothing entered yet.
+ * How much of a set is entered, as an 18 dp circle inside a 20 dp box (all three share the same outer edge):
+ * filled primary disc = every required value; ring of 10 round primary dots with a 5 dp primary dot in the middle =
+ * partly; plain 2 dp outline-coloured ring = not touched yet.
  */
 @Composable
 private fun CompletionIcon(completion: SetCompletion) {
-    val size = Modifier.size(20.dp)
-    when (completion) {
-        SetCompletion.COMPLETE -> Icon(
-            Icons.Default.CheckCircle,
-            contentDescription = "Complete",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = size
+    val primary = MaterialTheme.colorScheme.primary
+    val outline = MaterialTheme.colorScheme.outline
+    val label = when (completion) {
+        SetCompletion.COMPLETE -> "Complete"
+        SetCompletion.PARTIAL -> "Partly entered"
+        SetCompletion.EMPTY -> "Not started"
+    }
+    Spacer(
+        modifier = Modifier
+            .size(StatusSize)
+            .semantics { contentDescription = label }
+            .drawWithCache {
+                val stroke = 2.dp.toPx()
+                // Outer edge 1 dp inside the box so the anti-aliased rim never clips.
+                val outer = size.minDimension / 2f - 1.dp.toPx()
+                val ring = outer - stroke / 2f
+                // Zero-length dashes with round caps draw as dots: 10 dots of 2 dp with ~3 dp gaps at this size.
+                val period = (2f * Math.PI.toFloat() * ring) / 10f
+                val dotted = Stroke(
+                    width = stroke,
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.01f, period - 0.01f))
+                )
+                val solid = Stroke(width = stroke)
+                val centreDot = 2.dp.toPx()
+                onDrawBehind {
+                    when (completion) {
+                        SetCompletion.COMPLETE -> drawCircle(primary, radius = outer)
+                        SetCompletion.PARTIAL -> {
+                            drawCircle(primary, radius = ring, style = dotted)
+                            drawCircle(primary, radius = centreDot)
+                        }
+                        SetCompletion.EMPTY -> drawCircle(outline, radius = ring, style = solid)
+                    }
+                }
+            }
+    )
+}
+
+/**
+ * The rest, shown only under the open set's tile. Idle: "Rest 1:30" centred (tap to change or delete it; nothing when
+ * this set has no rest, [sec] 0). Running (after Done): a centred countdown that grows in, with a smooth bar and
+ * −15s / +15s / Skip under it, on a soft band as wide as the tiles.
+ */
+@Composable
+private fun RestStrip(
+    sec: Int,
+    running: RestTimer?,
+    onSave: (Int?) -> Unit,
+    onAdjust: (Int) -> Unit,
+    onSkip: () -> Unit
+) {
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        RestEditDialog(
+            sec = sec,
+            onSave = {
+                editing = false
+                onSave(it)
+            },
+            onDelete = {
+                editing = false
+                onSave(0)
+            },
+            onDismiss = { editing = false }
         )
-        SetCompletion.PARTIAL -> PartialTick(MaterialTheme.colorScheme.primary, size.semantics { contentDescription = "Partly entered" })
-        SetCompletion.EMPTY -> Icon(
-            Icons.Outlined.Circle,
-            contentDescription = "Not started",
-            tint = MaterialTheme.colorScheme.outline,
-            modifier = size
-        )
+    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val tnum = "tnum"
+    Column(modifier = Modifier.fillMaxWidth()) {
+        AnimatedVisibility(
+            visible = running == null && sec > 0,
+            enter = fadeIn(tween(TILE_MS)) + expandVertically(),
+            exit = fadeOut(tween(TILE_MS)) + shrinkVertically()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = TouchTarget)
+                    .clickable(onClickLabel = "Change rest", role = Role.Button) { editing = true },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Default.Timer, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(Space.sm))
+                Text(
+                    "Rest ${formatRest(sec)}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = tnum),
+                    color = muted
+                )
+            }
+        }
+        // Done pressed: the countdown grows in from the middle.
+        AnimatedVisibility(
+            visible = running != null,
+            enter = fadeIn(tween(TILE_MS)) + scaleIn(initialScale = 0.8f) + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut(tween(TILE_MS)) + shrinkVertically()
+        ) {
+            // The last timer is kept while the band animates out, so it does not go blank mid-exit.
+            val kept = remember { arrayOfNulls<RestTimer>(1) }
+            if (running != null) kept[0] = running
+            kept[0]?.let { t -> RunningRest(t, onAdjust, onSkip) }
+        }
     }
 }
 
-/** A hollow tick inside a dashed circle. */
+/** The running rest's band: "Rest", the centred countdown, a smooth bar, and −15s / +15s / Skip. */
 @Composable
-private fun PartialTick(color: Color, modifier: Modifier) {
-    Canvas(modifier = modifier) {
-        val stroke = 1.8.dp.toPx()
-        val radius = size.minDimension / 2f - stroke
-        val dash = (2f * Math.PI.toFloat() * radius) / 16f
-        drawCircle(
-            color = color,
-            radius = radius,
-            style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash * 0.6f, dash * 0.4f)))
-        )
-        val w = size.width
-        val h = size.height
-        val tick = Path().apply {
-            moveTo(w * 0.30f, h * 0.52f)
-            lineTo(w * 0.45f, h * 0.66f)
-            lineTo(w * 0.71f, h * 0.38f)
+private fun RunningRest(t: RestTimer, onAdjust: (Int) -> Unit, onSkip: () -> Unit) {
+    val tnum = "tnum"
+    val left = rememberRestLeft(t)
+    val progress by animateFloatAsState(
+        (left.toFloat() / t.totalSec.coerceAtLeast(1)).coerceIn(0f, 1f),
+        tween(1000, easing = LinearEasing),
+        label = "restProgress"
+    )
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(tileCorner()),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Column(
+            modifier = Modifier.padding(Space.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Space.sm)
+        ) {
+            Text("Rest", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
+            Text(
+                formatRest(left),
+                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = tnum),
+                color = MaterialTheme.colorScheme.primary
+            )
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surface,
+                strokeCap = StrokeCap.Round
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { onAdjust(-15) }, modifier = Modifier.heightIn(min = TouchTarget)) { Text("−15s") }
+                TextButton(onClick = { onAdjust(15) }, modifier = Modifier.heightIn(min = TouchTarget)) { Text("+15s") }
+                TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = TouchTarget)) { Text("Skip") }
+            }
         }
-        drawPath(tick, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
+}
+
+/** Seconds left on [t], ticking (rounded up, so it reads 0:01 until the very end). */
+@Composable
+internal fun rememberRestLeft(t: RestTimer): Int {
+    val left by produceState(initialValue = restLeft(t), t) {
+        while (true) {
+            value = restLeft(t)
+            if (value <= 0) break
+            delay(200)
+        }
+    }
+    return left
+}
+
+internal fun restLeft(t: RestTimer): Int =
+    ((t.endsAt - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
+
+/** Change a set's rest: quick picks or minutes and seconds; Delete removes the rest after this set. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun RestEditDialog(sec: Int, onSave: (Int) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    var minutes by remember { mutableStateOf((sec / 60).toString()) }
+    var seconds by remember { mutableStateOf((sec % 60).toString()) }
+    val total = (minutes.toIntOrNull() ?: 0) * 60 + (seconds.toIntOrNull() ?: 0)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rest after this set") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+                // Quick picks: two even rows of three, all visible (no hidden sideways scroll).
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    listOf(listOf(30, 60, 90), listOf(120, 180, 300)).forEach { line ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            line.forEach { s ->
+                                FilterChip(
+                                    selected = total == s,
+                                    onClick = {
+                                        minutes = (s / 60).toString()
+                                        seconds = (s % 60).toString()
+                                    },
+                                    label = {
+                                        Text(
+                                            formatRest(s),
+                                            textAlign = TextAlign.Center,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+                // Custom value, read like the clock it makes: [ Min ] : [ Sec ].
+                val fieldStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center, fontFeatureSettings = "tnum")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = minutes,
+                        onValueChange = { minutes = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Min") },
+                        singleLine = true,
+                        textStyle = fieldStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        ":",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // Nudged down to the boxes' text line (the label on the border sits above it).
+                        modifier = Modifier.padding(start = Space.sm, end = Space.sm, top = Space.xs)
+                    )
+                    OutlinedTextField(
+                        value = seconds,
+                        onValueChange = { seconds = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Sec") },
+                        singleLine = true,
+                        textStyle = fieldStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                // Destructive and separate from Save / Cancel; no start padding so the icon lines up with the fields.
+                TextButton(
+                    onClick = onDelete,
+                    contentPadding = PaddingValues(start = 0.dp, top = Space.sm, end = Space.md, bottom = Space.sm),
+                    modifier = Modifier.heightIn(min = TouchTarget)
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(Space.sm))
+                    Text("Delete rest timer", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (total > 0) onSave(total) else onDelete() }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 /** The single "Projected" pill on an upcoming set. */
 @Composable
 private fun ProjectedTablet() {
+    // Outlined, not filled: it is on every upcoming set, so it stays quiet.
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Text(
             "Projected",
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = Space.sm, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
         )
     }
 }
@@ -750,36 +1121,32 @@ private fun LoggerFields(
     // What an empty box shows is chosen separately from the projection itself (a future setting).
     fun shown(field: LogField): String? = fieldDisplayText(field, env.emptyFieldDisplay, projection, previous)
 
-    @Composable
-    fun hintFor(field: LogField) {
-        if (hint != null && fillsField == field) {
-            Text(
-                text = suggestionText(exercise.type, hint.fieldKg),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clickable { actions.onSuggest(row.id, hint) }
-                    .padding(vertical = Space.xs)
-            )
-        }
-    }
-
-    hintFor(layout.big)
-    LogInput(
-        row, layout.big, fieldLabelWithTarget(layout.big, target), shown(layout.big),
-        big = true, actions = actions, focus = focus[layout.big], modifier = Modifier.fillMaxWidth()
-    )
-    if (layout.second.isNotEmpty()) {
-        Column {
-            layout.second.forEach { hintFor(it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
-                layout.second.forEach { f ->
-                    LogInput(
-                        row, f, fieldLabelWithTarget(f, target), shown(f),
-                        big = false, actions = actions, focus = focus[f], modifier = Modifier.weight(1f)
-                    )
+    // All boxes in one row (the main one a little wider), so the open set stays short with the keyboard up.
+    val fields = listOf(layout.big) + layout.second
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+        fields.forEach { f ->
+            // Equal widths, same text size and the label always on the border: the boxes line up exactly.
+            val share = 1f
+            // The weight suggestion lives inside its box: a small wand that fills it in.
+            val suggest: (@Composable () -> Unit)? = if (hint != null && fillsField == f) {
+                {
+                    IconButton(onClick = { actions.onSuggest(row.id, hint) }) {
+                        Icon(
+                            Icons.Default.AutoFixHigh,
+                            contentDescription = suggestionText(exercise.type, hint.fieldKg),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
+            } else {
+                null
             }
+            LogInput(
+                row, f, fieldLabelWithTarget(f, target), shown(f) ?: "",
+                big = f == layout.big, actions = actions, focus = focus[f], modifier = Modifier.weight(share),
+                trailing = suggest
+            )
         }
     }
 }
@@ -807,7 +1174,8 @@ private fun LogInput(
     big: Boolean,
     actions: LoggerActions,
     focus: FieldFocus?,
-    modifier: Modifier
+    modifier: Modifier,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val stored = fieldText(row, field)
     var text by remember(row.id, field) { mutableStateOf(stored) }
@@ -830,7 +1198,7 @@ private fun LogInput(
             text = it
             actions.onField(row.id, field, it)
         },
-        label = { Text(label) },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (whole) KeyboardType.Number else KeyboardType.Decimal,
@@ -844,197 +1212,219 @@ private fun LogInput(
                 actions.onAdvance(row.id)
             })
         },
-        textStyle = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.bodyLarge,
+        textStyle = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+        trailingIcon = trailing,
         displayWhenEmpty = displayWhenEmpty,
         modifier = modifier.then(order).onFocusChanged { if (!it.isFocused) text = latestStored }
     )
 }
 
-/**
- * The open set's header: completion icon and caption, the camera (always there), the tick, then the tools — split (Superset /
- * Drop set), flag (Warm-up / Top set) and the hamburger menu (Duplicate / Delete) — behind a sideways arrow. The tools
- * start hidden.
- *
- * While they are hidden a tick sits at the end: hollow while the set is unchanged since it opened, filled once it was
- * changed and holds data (an edit also slides the tools away). Tapping either moves on to the next unfinished set.
- * Opening the tools with the arrow hides the tick.
- */
+/** The open set's caption: status circle, label, and "Top set" under it when flagged. */
 @Composable
-private fun SetHeader(
-    row: SetRow,
-    completion: SetCompletion,
-    label: String,
-    latestMedia: SetMedia?,
-    actions: LoggerActions,
-    onCamera: () -> Unit
-) {
-    // What the set held when it opened; a change is any difference from it.
-    val atOpen = remember(row.id) { listOf(row.weightKg, row.reps, row.durationSec, row.rpe) }
-    val now = listOf(row.weightKg, row.reps, row.durationSec, row.rpe)
-    val changed = now != atOpen
-    val hasData = completion != SetCompletion.EMPTY
-    var toolsOpen by remember(row.id) { mutableStateOf(false) }
-    LaunchedEffect(now) {
-        if (changed && hasData) toolsOpen = false
-    }
-    val filledTick = changed && hasData
-
+private fun SetHeader(row: SetRow, completion: SetCompletion, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CompletionIcon(completion)
         Spacer(modifier = Modifier.width(Space.sm))
         Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             topSetSubtext(row)?.let { TopSetSubtext(it) }
-        }
-        // Only the open set has a camera: photos / videos go to this set (and the workout's pool).
-        CameraButton(latestMedia?.uri, onCamera)
-        // The tick sits between the camera and the tools' arrow (shown only while the tools are hidden).
-        // Its width grows and shrinks with it, so the camera glides aside instead of jumping when the tick goes.
-        AnimatedVisibility(
-            visible = !toolsOpen,
-            enter = expandHorizontally(expandFrom = Alignment.Start) + scaleIn() + fadeIn(),
-            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + scaleOut() + fadeOut()
-        ) {
-            IconButton(onClick = { actions.onNext(row.id) }, modifier = Modifier.size(TouchTarget)) {
-                val primary = MaterialTheme.colorScheme.primary
-                Crossfade(targetState = filledTick, label = "setTick") { filled ->
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = if (filled) "Done, next set" else "Next set",
-                        tint = if (filled) MaterialTheme.colorScheme.onPrimary else primary,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .then(
-                                if (filled) Modifier.background(primary, CircleShape)
-                                else Modifier.border(2.dp, primary, CircleShape)
-                            )
-                            .padding(4.dp)
-                    )
-                }
-            }
-        }
-        AnimatedVisibility(
-            visible = toolsOpen,
-            enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
-            exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SplitMenu(
-                    onSuperset = { actions.onSuperset(row.id) },
-                    onDrop = { actions.onDrop(row.id) }
-                )
-                // Drop sets belong to the set above them and carry no flag of their own.
-                if (row.kind != SetKind.DROP) FlagMenu(current = row.tag, onTag = { actions.onTag(row.id, it) })
-                SetMenu(
-                    onDuplicate = { actions.onDuplicate(row.id) },
-                    onDelete = { actions.onDelete(row.id) }
-                )
-            }
-        }
-        IconButton(onClick = { toolsOpen = !toolsOpen }, modifier = Modifier.size(TouchTarget)) {
-            Icon(
-                if (toolsOpen) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                contentDescription = if (toolsOpen) "Hide set tools" else "Show set tools"
-            )
         }
     }
 }
 
 /**
- * The open set's camera. With no media yet it is a plain camera button. Once the set has a photo or video, the newest
- * one shows as a small square thumbnail (rounded like the theme's buttons) with the camera tilted sideways, peeking
- * out from behind its corner. Either way a tap adds another photo or video.
+ * The open set's camera, the bar's left square. With no media yet it is a plain camera; once the set has a photo or
+ * video, the newest one fills most of the square with the camera tilted and tucked behind it, only its corner showing.
+ * Then a tap shows the set's photos and videos (more can be added from there).
  */
 @Composable
-private fun CameraButton(latestUri: String?, onCamera: () -> Unit) {
+private fun CameraButton(latestUri: String?, onCamera: () -> Unit, onView: () -> Unit) {
     if (latestUri == null) {
-        IconButton(onClick = onCamera, modifier = Modifier.size(TouchTarget)) {
+        BarSegment(onClick = onCamera) {
             Icon(Icons.Default.AddAPhoto, contentDescription = "Add photo or video to this set")
         }
         return
     }
-    val shape = LocalAzndStyle.current.buttonShape
-    Box(
-        modifier = Modifier
-            .size(TouchTarget)
-            .clickable(onClickLabel = "Add photo or video to this set", role = Role.Button, onClick = onCamera),
-        contentAlignment = Alignment.Center
-    ) {
-        // Behind: the camera, turned on its side, its top edge showing past the thumbnail's top-right corner.
+    BarSegment(onClick = onView, label = "Show this set's photos and videos") {
         Icon(
             Icons.Default.PhotoCamera,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier
-                .size(22.dp)
-                .offset(x = 11.dp, y = (-10).dp)
+                .size(16.dp)
+                .offset(x = 12.dp, y = (-12).dp)
                 .rotate(-30f)
         )
-        // In front: the newest photo / video of the set (a video shows its first frame with a small play mark).
-        Box(modifier = Modifier.offset(x = (-3).dp, y = 3.dp)) {
-            MediaThumb(
-                uri = latestUri,
-                size = 30.dp,
-                shape = shape,
-                onClick = onCamera,
-                modifier = Modifier.semantics { contentDescription = "Add photo or video to this set" }
-            )
+        MediaThumb(
+            uri = latestUri,
+            size = 32.dp,
+            shape = RoundedCornerShape(Space.xs),
+            onClick = onView,
+            modifier = Modifier.semantics { contentDescription = "Show this set's photos and videos" }
+        )
+    }
+}
+
+/** A 48 dp square part of the open set's bar (camera, tools); it takes the bar's colours. */
+@Composable
+private fun BarSegment(onClick: () -> Unit, label: String? = null, content: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(TouchTarget)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+/** The thin line between two parts of the bar. */
+@Composable
+private fun BarDivider(color: Color) {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .fillMaxHeight()
+            .padding(vertical = Space.md)
+            .background(color.copy(alpha = 0.4f))
+    )
+}
+
+/**
+ * The chin under the open set's bottom row: Branch (superset / drop set), Flag (warm-up / top set; not on drop sets),
+ * Duplicate, Delete, and Add rest when this set's rest was deleted. Each is an icon over a short label.
+ */
+@Composable
+private fun SetChin(
+    row: SetRow,
+    onSuperset: () -> Unit,
+    onDrop: () -> Unit,
+    onTag: (SetTag?) -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+    onAddRest: (() -> Unit)?
+) {
+    val ink = LocalContentColor.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(tileCorner()))
+            .background(ink.copy(alpha = 0.05f))
+            .padding(Space.xs)
+    ) {
+        ChinMenuButton(Icons.Default.AccountTree, "Branch") { close ->
+            DropdownMenuItem(text = { Text("Superset") }, onClick = { close(); onSuperset() })
+            DropdownMenuItem(text = { Text("Drop set") }, onClick = { close(); onDrop() })
+        }
+        if (row.kind != SetKind.DROP) {
+            ChinMenuButton(
+                if (row.tag != null) Icons.Default.Flag else Icons.Outlined.Flag,
+                row.tag?.label ?: "Flag",
+                tint = if (row.tag != null) MaterialTheme.colorScheme.primary else ink
+            ) { close ->
+                SetTagMenuItems(current = row.tag, divider = false, onTag = { close(); onTag(it) })
+            }
+        }
+        ChinButton(Icons.Default.ContentCopy, "Duplicate", onClick = onDuplicate)
+        ChinButton(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error, onClick = onDelete)
+        if (onAddRest != null) ChinButton(Icons.Default.Timer, "Add rest", onClick = onAddRest)
+    }
+}
+
+@Composable
+private fun RowScope.ChinButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = LocalContentColor.current,
+    onClick: () -> Unit
+) {
+    ChinItem(icon, label, tint, Modifier.weight(1f), onClick)
+}
+
+/** A chin button that opens a small menu ([items] gets a close function). */
+@Composable
+private fun RowScope.ChinMenuButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = LocalContentColor.current,
+    items: @Composable ColumnScope.(close: () -> Unit) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.weight(1f)) {
+        ChinItem(icon, label, tint, Modifier.fillMaxWidth()) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items { open = false }
         }
     }
 }
 
-/** Tree-split button: turn the set into a superset pair, or add a drop set under it. */
 @Composable
-private fun SplitMenu(onSuperset: () -> Unit, onDrop: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(TouchTarget)) {
-            Icon(Icons.Default.AccountTree, contentDescription = "Superset or drop set")
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Superset") }, onClick = { open = false; onSuperset() })
-            DropdownMenuItem(text = { Text("Drop set") }, onClick = { open = false; onDrop() })
-        }
+private fun ChinItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(tileCorner()))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = Space.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically)
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Flag button: Warm-up or Top set (filled and tinted while the set carries one). */
-@Composable
-private fun FlagMenu(current: SetTag?, onTag: (SetTag?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(TouchTarget)) {
-            Icon(
-                if (current != null) Icons.Default.Flag else Icons.Outlined.Flag,
-                contentDescription = current?.let { "Flag: ${it.label}" } ?: "Flag as warm-up or top set",
-                tint = if (current != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            SetTagMenuItems(current = current, divider = false, onTag = { open = false; onTag(it) })
-        }
+/** A card's rows split into set groups (a top-level set with its superset partner / drop sets), each with its index. */
+private fun setGroups(rows: List<SetRow>): List<List<IndexedValue<SetRow>>> {
+    val out = ArrayList<MutableList<IndexedValue<SetRow>>>()
+    rows.withIndex().forEach { iv ->
+        if (iv.value.parentId == null || out.isEmpty()) out += mutableListOf(iv) else out.last() += iv
     }
+    return out
 }
 
-/** Hamburger menu: Duplicate and Delete. */
+/**
+ * The corner of the set tiles inside the exercise card: the card's corner less its padding, but never under a third
+ * of it, on the 4 dp grid and at least 4 dp (12 dp card corner gives 4 dp; 32 gives 16).
+ */
 @Composable
-private fun SetMenu(onDuplicate: () -> Unit, onDelete: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(TouchTarget)) {
-            Icon(Icons.Default.Menu, contentDescription = "More")
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text("Duplicate") },
-                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                onClick = { open = false; onDuplicate() }
-            )
-            DropdownMenuItem(
-                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                onClick = { open = false; onDelete() }
-            )
-        }
-    }
+private fun tileCorner(): Dp {
+    val c = LocalAzndStyle.current.cardCorner.toFloat()
+    val r = maxOf(c - 16f, c * 0.33f)
+    return ((r / 4f).roundToInt() * 4).coerceAtLeast(4).dp
 }
+
+/**
+ * One set's tile: a light wash of the content colour over the card (so it shows on every theme, patterned or
+ * see-through, and draws no pattern of its own). The tile holding the open set is a little darker and edged in the
+ * primary colour. It grows and shrinks on the app's glide spring when a set opens or closes.
+ */
+@Composable
+private fun SetTile(open: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val ink = LocalContentColor.current
+    val wash by animateColorAsState(ink.copy(alpha = if (open) 0.09f else 0.05f), tween(TILE_MS), label = "tileWash")
+    val edge by animateColorAsState(
+        if (open) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else Color.Transparent,
+        tween(TILE_MS),
+        label = "tileEdge"
+    )
+    val shape = RoundedCornerShape(tileCorner())
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f))
+            .clip(shape)
+            .background(wash)
+            .border(1.dp, edge, shape)
+            .padding(horizontal = Space.md, vertical = if (open) Space.md else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.sm),
+        content = content
+    )
+}
+
+private const val TILE_MS = 220
+

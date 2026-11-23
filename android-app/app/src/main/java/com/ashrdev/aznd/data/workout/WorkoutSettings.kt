@@ -19,7 +19,9 @@ data class WorkoutSettings(
      * What an empty input box of the running workout shows. Not stored or shown in Settings yet:
      * the logger already reads it, so a future setting only has to persist it.
      */
-    val emptyFieldDisplay: EmptyFieldDisplay = EmptyFieldDisplay.PROJECTED
+    val emptyFieldDisplay: EmptyFieldDisplay = EmptyFieldDisplay.PROJECTED,
+    /** Rest after a set unless that set has its own. Not in Settings yet. */
+    val defaultRestSec: Int = 90
 )
 
 /**

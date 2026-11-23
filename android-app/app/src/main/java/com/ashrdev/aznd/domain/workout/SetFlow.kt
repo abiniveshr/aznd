@@ -225,3 +225,23 @@ private fun compactSetText(
     val withRpe = if (rpe != null) listOfNotNull(core, "RPE ${formatWeight(rpe)}").joinToString(" · ") else core
     return withRpe?.takeIf { it.isNotEmpty() }
 }
+
+// ---------------------------------------------------------------- rest between sets
+
+/**
+ * Whether the set at [index] of a card's rows (depth-first) has a rest after it: only the last set of its group does
+ * (a set followed by its superset partner or drop set flows straight on), and so does the card's last set.
+ */
+fun hasRestSlot(rows: List<SetRow>, index: Int): Boolean {
+    val next = rows.getOrNull(index + 1) ?: return true
+    return next.parentId == null
+}
+
+/** The rest after [row] in seconds; 0 = none (deleted). */
+fun restSecOf(row: SetRow, defaultSec: Int): Int = (row.restSec ?: defaultSec).coerceAtLeast(0)
+
+/** "1:30", "0:45", "12:00". */
+fun formatRest(sec: Int): String {
+    val s = sec.coerceAtLeast(0)
+    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+}

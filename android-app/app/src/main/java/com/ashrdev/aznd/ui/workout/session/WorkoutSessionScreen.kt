@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -106,6 +108,32 @@ fun WorkoutSessionScreen(
     var showAddPicker by remember { mutableStateOf(false) }
     var showPhoto by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState { state.cards.size + 1 }
+    val rest by viewModel.rest.collectAsState()
+    val exerciseDone by viewModel.exerciseDone.collectAsState()
+    val restHold by viewModel.restHold.collectAsState()
+
+    // The last set of an exercise was done: swipe on to the next exercise (the full-screen rest covers it meanwhile).
+    var handledDone by rememberSaveable { mutableIntStateOf(exerciseDone.seq) }
+    LaunchedEffect(exerciseDone) {
+        if (exerciseDone.seq != handledDone && exerciseDone.cardIndex >= 0) {
+            handledDone = exerciseDone.seq
+            pagerState.animateScrollToPage(exerciseDone.cardIndex + 1)
+        }
+    }
+
+    // The "Rest over" notification follows the running rest: (re)scheduled when it starts or is adjusted, cancelled
+    // when skipped. A rest that simply ran out leaves its alarm alone (it is firing right then).
+    var lastRest by remember { mutableStateOf<RestTimer?>(null) }
+    LaunchedEffect(rest) {
+        val now = rest
+        if (now != null) {
+            RestTimerAlarm.schedule(context, now.endsAt)
+        } else {
+            val prev = lastRest
+            if (prev != null && System.currentTimeMillis() < prev.endsAt - 1000) RestTimerAlarm.cancel(context)
+        }
+        lastRest = now
+    }
     // The workout's own photo or video: taken / picked here, or chosen from the sets' pool.
     val workoutMediaPicker = rememberMediaPicker(prefix = "session") { uri, _ -> viewModel.setPhoto(uri.toString()) }
 
@@ -124,6 +152,7 @@ fun WorkoutSessionScreen(
     // screen transition, and navigation is ignored while one is running.
     LaunchedEffect(phase) {
         if (phase == LoggerPhase.Closed) {
+            RestTimerAlarm.cancel(context)
             // Read from the view model: it is set before the phase closes, the collected copy may lag a frame.
             val id = viewModel.shareId.value
             if (id != null && onSummary != null) onSummary(id) else onFinished()
@@ -222,6 +251,17 @@ fun WorkoutSessionScreen(
         )
     }
 
+    // After an exercise's last set: the rest covers the whole screen until it ends, is skipped or hidden.
+    rest?.takeIf { it.fullscreen && phase == LoggerPhase.Active }?.let { r ->
+        RestFullscreen(
+            timer = r,
+            nextName = exerciseNames.getOrNull(pagerState.targetPage),
+            onAdjust = { viewModel.adjustRest(it) },
+            onSkip = { viewModel.skipRest() },
+            onHide = { viewModel.shrinkRest() }
+        )
+    }
+
     ScreenScaffold(
         title = workoutName,
         onBack = onBack,
@@ -247,7 +287,10 @@ fun WorkoutSessionScreen(
                     previousOf = derived.previousOf,
                     env = env,
                     focused = focusedRow,
-                    media = mediaBySet
+                    media = mediaBySet,
+                    rest = rest,
+                    defaultRestSec = settings.defaultRestSec,
+                    restHold = restHold
                 )
                 LoggerPager(
                     data = data,

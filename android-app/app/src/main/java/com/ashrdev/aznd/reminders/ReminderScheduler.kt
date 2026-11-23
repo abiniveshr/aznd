@@ -37,6 +37,8 @@ object ReminderScheduler {
     const val EXTRA_ID = "id"
     const val KIND_REMINDER = "reminder"
     const val KIND_MILESTONE = "milestone"
+    /** The rest between sets is over (see RestTimerAlarm). */
+    const val KIND_REST = "rest"
     const val MILESTONE_HOUR = 9
 
     private const val PREFS = "reminder_alarms"
@@ -102,6 +104,10 @@ object ReminderScheduler {
     }
 
     suspend fun handle(context: Context, kind: String?, id: Long) {
+        if (kind == KIND_REST) {
+            com.ashrdev.aznd.ui.workout.session.RestTimerAlarm.fire(context)
+            return
+        }
         val db = AppDatabase.getInstance(context)
         val snapshot = source(context).once()
         when (kind) {
