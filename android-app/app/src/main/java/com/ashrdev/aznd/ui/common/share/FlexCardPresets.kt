@@ -34,7 +34,7 @@ const val FLEX_PRESET_HISTORY = 3
 
 /**
  * Keeps the [FlexCardPreset]s: the built-in ones (the comparison presets and one "<Screen> share" per menu screen, added by
- * [ensureShipped]) and the person's own. Plain SharedPreferences with one JSON array string, written with the same spec encoding as [FlexStore].
+ * [ensureShipped]) and the person's own. Plain SharedPreferences with one JSON array string, written with the spec encoding of [specToJson].
  */
 class FlexPresetStore(context: Context) {
     private val appContext = context.applicationContext
@@ -83,24 +83,20 @@ class FlexPresetStore(context: Context) {
     fun get(id: Long): FlexCardPreset? = synchronized(LOCK) { read().firstOrNull { it.id == id } }
 
     /**
-     * Adds the built-in preset of every shipped preset that has none yet (see [flexShippedPresets]); does nothing once they are
-     * all there. Nothing to load (the specs are plain data); it stays a suspend function for its callers.
+     * Brings the built-in presets and styles on the phone in line with the ones the code ships: adds new ones, gives one
+     * the code changed its new design (the design it had goes on its history, so Undo brings it back) and takes out one
+     * the code no longer has. A built-in the code did not change stays as the person has it. Writes nothing when there is
+     * nothing to do. It stays a suspend function for its callers.
      */
     suspend fun ensureShipped() {
+        FlexPosterStyleStore(appContext).ensureShipped()
         val all = flexShippedPresets()
         synchronized(LOCK) {
-            val list = read().toMutableList()
-            val have = list.mapNotNull { it.shippedKey }.toSet()
-            val missing = all.filter { it.key !in have }
-            if (missing.isEmpty()) return
-            val now = System.currentTimeMillis()
-            missing.forEach { p ->
-                list += FlexCardPreset(
-                    id = nextId(list), name = p.name, spec = p.spec, updatedAt = now, shippedKey = p.key,
-                    menus = p.menus, defaultFor = p.menus
-                )
-            }
-            write(list)
+            val before = read()
+            val records = shippedRecordsFrom(prefs.getString(KEY_SHIPPED, null))
+            val (after, now) = syncShippedPresets(before, records, all, System.currentTimeMillis()) { nextId(it) }
+            if (after != before) write(after)
+            if (now != records) prefs.edit().putString(KEY_SHIPPED, shippedRecordsText(now)).apply()
         }
     }
 
@@ -301,6 +297,62 @@ class FlexPresetStore(context: Context) {
         const val FILE = "flex_card_presets"
         const val KEY_PRESETS = "presets"
         const val KEY_NEXT_ID = "next_id"
+        const val KEY_SHIPPED = "shipped_records"
         val LOCK = Any()
     }
+}
+
+/** What the code ships for [preset] now, see [FlexShippedRecord]. */
+private fun recordOf(preset: FlexComparisonPreset) = FlexShippedRecord(
+    jsonStamp(specToJson(preset.spec)), preset.name, preset.menus.map { it.id }.sorted().joinToString(",")
+)
+
+/**
+ * The presets [stored] on the phone brought in line with the built-ins the code ships ([shipped]), and the new records;
+ * see [FlexPresetStore.ensureShipped]. [records] is what the code shipped when each was last brought in line.
+ */
+internal fun syncShippedPresets(
+    stored: List<FlexCardPreset>,
+    records: Map<String, FlexShippedRecord>,
+    shipped: List<FlexComparisonPreset>,
+    time: Long,
+    newId: (List<FlexCardPreset>) -> Long
+): Pair<List<FlexCardPreset>, Map<String, FlexShippedRecord>> {
+    val code = shipped.associateBy { it.key }
+    val next = LinkedHashMap<String, FlexShippedRecord>()
+    val out = ArrayList<FlexCardPreset>()
+    for (p in stored) {
+        val key = p.shippedKey
+        if (key == null) {
+            out += p
+            continue
+        }
+        val was = records[key]
+        val built = code[key]
+        if (built == null) {
+            // The code no longer has it: gone when it is still as it shipped, else kept as one of the person's own.
+            val untouched = was != null && p.name == was.name && jsonStamp(specToJson(p.spec)) == was.design
+            if (!untouched) out += p.copy(shippedKey = null)
+            continue
+        }
+        val now = recordOf(built)
+        next[key] = now
+        var q = p
+        if (was?.design != now.design && p.spec != built.spec) {
+            q = q.copy(spec = built.spec, history = (listOf(p.spec) + p.history).take(FLEX_PRESET_HISTORY), updatedAt = time)
+        }
+        // A new name from the code is taken unless the person gave the preset a name of their own.
+        if (was == null || was.name != now.name && p.name == was.name) q = q.copy(name = built.name)
+        if (was == null || was.menus != now.menus) q = q.copy(menus = built.menus, defaultFor = q.defaultFor.filter { it in built.menus }.toSet())
+        out += q
+    }
+    for (built in shipped) {
+        if (stored.any { it.shippedKey == built.key }) continue
+        out += FlexCardPreset(
+            id = newId(out), name = built.name, spec = built.spec, updatedAt = time, shippedKey = built.key,
+            menus = built.menus, defaultFor = built.menus
+        )
+        next[built.key] = recordOf(built)
+    }
+    return out to next
 }

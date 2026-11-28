@@ -122,7 +122,7 @@ suspend fun prepareScreenShare(
     val base = defaultBindings(all, library, emptyMap(), share)
     val exerciseName = if (source == FlexPreset.EXERCISE) library.templateExerciseNames[share.b]?.takeIf { it.isNotBlank() } else null
 
-    // The item's pictures in order: a workout's photo; a streak day's photo, then the streak's other pictures (as FlexContentLoader).
+    // The item's pictures in order: a workout's photo; a streak day's photo, then the streak's other pictures.
     val photos = withContext(Dispatchers.Default) { itemPhotos(share, workout, streaks) }
     val photoBlocks = all.blocks.filter { it.type == FlexBlockType.PHOTO }
     // Slots: the blueprint's photo cards that are on take the pictures first, the cards that are off the rest.

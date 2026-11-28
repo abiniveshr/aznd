@@ -16,6 +16,7 @@ import kotlin.math.roundToInt
  * run of blocks into rows and columns (rows inside columns inside rows, as deep as it pays), keeping the cheapest.
  *
  *  - Order is kept: only runs of neighbouring blocks are grouped, so what reads first still reads first.
+ *  - Locked blocks ([AlignItem.lock]) are laid in one row or one column, whichever the prices favour.
  *  - Both directions are tried at every level, so horizontal and vertical stacks are weighed against each other.
  *  - Every block has a kind ([TileKind]) and each kind has its own fit in [TileFitter] and its own price in the
  *    ruleset ([TileRules.tileCost]); the plan uses the same fits, so the search and the real layout agree.
@@ -52,7 +53,12 @@ class AlignItem(
      * its height. Text height steps with the width, so between samples it is only approximate.
      */
     private val exactW: Float = -1f,
-    private val exactH: Float = 0f
+    private val exactH: Float = 0f,
+    /**
+     * Neighbours (in reading order) with the same lock, other than 0, are one locked group ([TileLock]): they end up
+     * as neighbouring tiles of one row or one column. The caller keeps them next to each other in the items' order.
+     */
+    val lock: Int = 0
 ) {
     /** Its height at the width [w], between the sampled widths (a statistic's comes from its layouts). */
     fun height(w: Float): Float {
@@ -261,10 +267,49 @@ class TileAligner(
     /** The narrowest the solver lets a tile be: what its content needs at the least scale it plans for. A drawable has no floor there. */
     private fun floorOf(item: AlignItem): Float = if (item.kind == TileKind.DRAWABLE) 0f else item.need * planScale(item)
 
+    /** The last block of the locked group that starts at [from], looking no further than [to] ([from] itself when it is not locked). */
+    private fun lockEnd(from: Int, to: Int): Int {
+        val lock = items[from].lock
+        var end = from
+        if (lock != 0) while (end < to && items[end + 1].lock == lock) end++
+        return end
+    }
+
+    /**
+     * The rules a way of cutting [i]..[j] must keep so locked groups stay together, as pairs of bit masks over the
+     * cuts: the cuts inside a group, and those cuts together with the ones just before and after it. A group is
+     * either not cut at all, or cut into its single blocks and set off from its neighbours: then it is a row or column.
+     */
+    private fun lockRules(i: Int, j: Int): IntArray {
+        var out = IntArray(0)
+        var s = i
+        while (s <= j) {
+            val e = lockEnd(s, j)
+            if (e > s) {
+                var inner = 0
+                for (b in s - i until e - i) inner = inner or (1 shl b)
+                var all = inner
+                if (s > i) all = all or (1 shl (s - 1 - i))
+                if (e < j) all = all or (1 shl (e - i))
+                out += intArrayOf(inner, all)
+            }
+            s = e + 1
+        }
+        return out
+    }
+
+    private fun keepsLocks(mask: Int, locks: IntArray): Boolean {
+        for (k in locks.indices step 2) if (mask and locks[k] != 0 && mask and locks[k + 1] != locks[k + 1]) return false
+        return true
+    }
+
     /** Cuts the run [i]..[j] (in the way [avoid] does not say) into neighbouring parts, each part a tile or a group cut the other way. */
     private fun group(i: Int, j: Int, w: Float, h: Float, avoid: Int, top: Int): AlignSub {
         var best = none
         val cuts = j - i
+        val locks = lockRules(i, j)
+        // The run is one whole locked group: it has to be cut into its blocks, however many there are.
+        val oneGroup = lockEnd(i, j) == j
         for (o in intArrayOf(ROWS, COLUMNS)) {
             if (o == avoid) continue
             val stacked = o == ROWS
@@ -272,7 +317,8 @@ class TileAligner(
             val cross = if (stacked) w else h
             for (mask in 1 until (1 shl cuts)) {
                 val m = Integer.bitCount(mask) + 1
-                if (m > segLimit || (budget < 0 && m > 2)) continue
+                if ((m > segLimit || (budget < 0 && m > 2)) && !oneGroup) continue
+                if (!keepsLocks(mask, locks)) continue
                 val from = IntArray(m)
                 val to = IntArray(m)
                 var k = 0

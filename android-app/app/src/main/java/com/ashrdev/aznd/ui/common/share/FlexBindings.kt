@@ -296,6 +296,7 @@ class FlexLibrary(
  *    as that workout (else the earlier sessions): "then vs now".
  *  - Exercises cards: the j-th follows the j-th Session card when there are as many of each, else the nearest Session card before
  *    it; with no Session card they follow the rule above among themselves.
+ *  - The cards of a group ([FlexBlock.group]) count as one in the two rules above and all show the same session.
  *  - single-lift cards (One rep max / Top set with limit 1), when there are two or more: the top lift, the 2nd, ...
  *  - a Graph of two exercise 1RMs: the same two lifts (the first two single-lift cards' picks, else the top two lifts).
  *  - a Streak calendar / graph: the top streak (library.streaks[0]).
@@ -323,8 +324,16 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
         fun back(n: Int): Long? =
             (sameWorkout.getOrNull(n) ?: library.sessions.getOrNull(n) ?: latest)?.id
         fun chain(cards: List<FlexBlock>) = cards.forEachIndexed { i, c -> sessionFor[c.id] = back(cards.size - 1 - i) }
-        val statCards = spec.blocks.filter { it.dataNeed() == FlexDataNeed.SESSION }
-        val exCards = spec.blocks.filter { it.dataNeed() == FlexDataNeed.SESSION_EXERCISES }
+        val sessionCards = spec.blocks.filter { it.dataNeed() == FlexDataNeed.SESSION || it.dataNeed() == FlexDataNeed.SESSION_EXERCISES }
+        // A group is one piece of data: one of its cards (its Session card if it has one) picks, the others take the same.
+        val lead = HashMap<Int, Int>()
+        for (members in sessionCards.filter { it.group != 0 }.groupBy { it.group }.values) {
+            val first = members.firstOrNull { it.dataNeed() == FlexDataNeed.SESSION } ?: members.first()
+            members.forEach { lead[it.id] = first.id }
+        }
+        val counted = sessionCards.filter { (lead[it.id] ?: it.id) == it.id }
+        val statCards = counted.filter { it.dataNeed() == FlexDataNeed.SESSION }
+        val exCards = counted.filter { it.dataNeed() == FlexDataNeed.SESSION_EXERCISES }
         chain(statCards)
         if (statCards.isEmpty()) chain(exCards)
         else exCards.forEachIndexed { j, c ->
@@ -333,6 +342,7 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
             else statCards.lastOrNull { spec.blocks.indexOf(it) < at } ?: statCards.first()
             sessionFor[c.id] = sessionFor[follow.id]
         }
+        lead.forEach { (id, from) -> sessionFor[id] = sessionFor[from] }
     }
 
     // Distinct lifts: the top lifts by their best 1RM (the exercise series), else A-Z; single-lift cards take them in order.
@@ -482,6 +492,33 @@ private fun remapGraph(g: FlexGraphConfig, library: FlexLibrary): FlexGraphConfi
         repl?.also { used += it }
     }
     return if (changed) g.copy(variables = next) else null
+}
+
+/** Whether the card shows one session (the one in its [FlexBinding.sessionId]). */
+private val FlexBlock.showsSession: Boolean
+    get() = type == FlexBlockType.EXERCISES || type == FlexBlockType.WORKOUT_STATS && stat == FlexWorkoutStat.SESSION
+
+/**
+ * These choices with [chosen] for the card [id]. The cards of a group show the same session: picking another session
+ * for one of them picks it for the others too (which then show all of its exercises).
+ */
+fun FlexBindings.choosing(spec: FlexSpec, id: Int, chosen: FlexBinding): FlexBindings {
+    val out = this + (id to chosen)
+    val card = spec.blocks.firstOrNull { it.id == id } ?: return out
+    if (card.group == 0 || !card.showsSession || chosen.sessionId == this[id]?.sessionId) return out
+    val others = spec.blocks.filter { it.id != id && it.group == card.group && it.showsSession }
+    return out + others.associate { it.id to (out[it.id] ?: FlexBinding()).copy(sessionId = chosen.sessionId, exerciseNames = null) }
+}
+
+/**
+ * These choices with the cards [added] to them (a card just put on the poster, with its default). One that joins a
+ * group takes the session the group already shows.
+ */
+fun FlexBindings.adding(spec: FlexSpec, added: FlexBindings): FlexBindings = this + added.mapValues { (id, default) ->
+    val card = spec.blocks.firstOrNull { it.id == id }
+    if (card == null || card.group == 0 || !card.showsSession) return@mapValues default
+    val mate = spec.blocks.firstOrNull { it.id != id && it.group == card.group && it.showsSession && this[it.id]?.sessionId != null }
+    if (mate == null) default else default.copy(sessionId = this[mate.id]?.sessionId)
 }
 
 // ---------------------------------------------------------------------------------------------

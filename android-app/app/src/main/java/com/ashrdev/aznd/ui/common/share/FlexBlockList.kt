@@ -208,7 +208,7 @@ private const val REFUSED_NOTE_MS = 2500L
 
 private fun reordered(sp: FlexSpec, from: Int, to: Int): FlexSpec {
     if (from !in sp.blocks.indices || to !in sp.blocks.indices) return sp
-    val moved = sp.blocks.toMutableList().also { it.add(to, it.removeAt(from)) }
+    val moved = flexMovedBlocks(sp.blocks, from, to)
     return sp.copy(blocks = moved, layout = sp.layout?.let { TileTree.relabel(it, moved.map { b -> b.id }) })
 }
 

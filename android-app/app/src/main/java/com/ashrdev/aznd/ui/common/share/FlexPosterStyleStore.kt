@@ -28,27 +28,25 @@ class FlexPosterStyleStore(context: Context) {
 
     fun get(id: String): FlexPosterStyle? = synchronized(LOCK) { read().firstOrNull { it.id == id } }
 
-    /** Adds the built-in poster styles that are not stored yet (nothing happens once they all are). */
+    /**
+     * Brings the built-in poster styles on the phone in line with the ones the code ships, as
+     * [FlexPresetStore.ensureShipped] does for presets: a style the code changed gets its new design, with the old one
+     * on its history. Writes nothing when there is nothing to do.
+     */
     fun ensureShipped() {
         synchronized(LOCK) {
-            val list = read().toMutableList()
-            val have = list.mapNotNull { it.shippedKey }.toSet()
-            val missing = FlexPosterStyles.shipped.filter { it.shippedKey !in have }
-            val now = System.currentTimeMillis()
-            // A built-in stored before styles had themes, and never changed since, takes its shipped theme.
-            var upgraded = false
-            for (i in list.indices) {
-                val stored = list[i]
-                val original = stored.shippedKey?.let { FlexPosterStyles.shippedByKey(it) } ?: continue
-                if (stored.theme == null && original.theme != null && original.copy(theme = null).sameDesign(stored)) {
-                    list[i] = stored.copy(theme = original.theme, updatedAt = now)
-                    FlexPosterStyleRuntime.invalidate(stored.id)
-                    upgraded = true
+            val before = read()
+            val records = shippedRecordsFrom(prefs.getString(KEY_SHIPPED, null))
+            val (after, now) = syncShippedStyles(before, records, FlexPosterStyles.shipped, System.currentTimeMillis())
+            if (after != before) {
+                write(after)
+                val kept = after.associateBy { it.id }
+                before.filter { it.id !in kept }.forEach { FlexPosterStyleFiles.deleteAll(appContext, it.id) }
+                (before.map { it.id } + kept.keys).distinct().forEach { id ->
+                    if (before.firstOrNull { it.id == id } != kept[id]) FlexPosterStyleRuntime.invalidate(id)
                 }
             }
-            if (missing.isEmpty() && !upgraded) return
-            missing.forEach { list += it.copy(updatedAt = now) }
-            write(list)
+            if (now != records) prefs.edit().putString(KEY_SHIPPED, shippedRecordsText(now)).apply()
         }
     }
 
@@ -173,8 +171,62 @@ class FlexPosterStyleStore(context: Context) {
     private companion object {
         const val FILE = "flex_styles"
         const val KEY_STYLES = "styles"
+        const val KEY_SHIPPED = "shipped_records"
         val LOCK = Any()
     }
+}
+
+/** What the code ships for [style] now, see [FlexShippedRecord]. */
+private fun recordOf(style: FlexPosterStyle) = FlexShippedRecord(designStamp(style), style.name)
+
+/** A stamp of what a poster style looks like (not its id, name, time or history). */
+private fun designStamp(style: FlexPosterStyle): String = jsonStamp(
+    posterStyleToJson(style.copy(id = "", name = "", shippedKey = null, updatedAt = 0L, history = emptyList()), withHistory = false)
+)
+
+/** The poster styles [stored] on the phone brought in line with the built-ins the code ships, and the new records. */
+internal fun syncShippedStyles(
+    stored: List<FlexPosterStyle>,
+    records: Map<String, FlexShippedRecord>,
+    shipped: List<FlexPosterStyle>,
+    time: Long
+): Pair<List<FlexPosterStyle>, Map<String, FlexShippedRecord>> {
+    val code = shipped.associateBy { it.shippedKey }
+    val next = LinkedHashMap<String, FlexShippedRecord>()
+    val out = ArrayList<FlexPosterStyle>()
+    for (s in stored) {
+        val key = s.shippedKey
+        if (key == null) {
+            out += s
+            continue
+        }
+        val was = records[key]
+        val built = code[key]
+        if (built == null) {
+            // The code no longer has it: gone when it is still as it shipped, else kept as one of the person's own.
+            val untouched = was != null && s.name == was.name && designStamp(s) == was.design
+            if (!untouched) out += s.copy(shippedKey = null)
+            continue
+        }
+        val now = recordOf(built)
+        next[key] = now
+        var q = s
+        if (was?.design != now.design && designStamp(s) != now.design) {
+            q = built.copy(
+                id = s.id, name = s.name, updatedAt = time,
+                history = (listOf(s.copy(history = emptyList())) + s.history).take(FLEX_POSTER_STYLE_HISTORY)
+            )
+        }
+        if (was == null || was.name != now.name && s.name == was.name) q = q.copy(name = built.name)
+        out += q
+    }
+    for (built in shipped) {
+        val key = built.shippedKey ?: continue
+        if (stored.any { it.shippedKey == key }) continue
+        out += built.copy(updatedAt = time)
+        next[key] = recordOf(built)
+    }
+    return out to next
 }
 
 /**

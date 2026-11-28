@@ -40,6 +40,7 @@ overhead-press
 seated-dumbbell-shoulder-press
 arnold-press
 machine-shoulder-press
+push-press
 landmine-press
 lateral-raise
 cable-lateral-raise

@@ -562,7 +562,7 @@ internal fun FlexPresetEditor(
         val empty = sp.blocks.filter { it.enabled && it.isEmptyPhoto() }.map { it.id }.toSet()
         val missing = defaultBindings(sp, library, bindings, if (screenFlow) share else null).filterKeys { it !in bindings }
             .mapValues { (id, b) -> if (id in empty) FlexBinding() else b }
-        if (missing.isNotEmpty()) bindings = bindings + missing
+        if (missing.isNotEmpty()) bindings = bindings.adding(sp, missing)
     }
     val fitKey = shown?.let { fitKeyOf(it) }
     LaunchedEffect(fitKey, assets.ready) {
@@ -918,7 +918,7 @@ internal fun FlexPresetEditor(
                                                 block = choiceBlock,
                                                 binding = bindings[id] ?: FlexBinding(),
                                                 library = library,
-                                                onChange = { chosen -> bindings = bindings + (id to chosen) },
+                                                onChange = { chosen -> bindings = bindings.choosing(sp, id, chosen) },
                                                 graphRangeOnly = screenFlow
                                             )
                                         }

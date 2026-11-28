@@ -2,7 +2,6 @@ package com.ashrdev.aznd.ui.common.share
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
@@ -15,12 +14,10 @@ import androidx.compose.runtime.key
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -28,7 +25,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,21 +37,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.ViewQuilt
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.CloseFullscreen
-import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material3.FilledTonalIconButton
@@ -68,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,8 +76,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.ashrdev.aznd.ui.components.Button
-import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.common.tiling.DropKind
 import com.ashrdev.aznd.ui.common.tiling.DropSpot
 import com.ashrdev.aznd.ui.common.tiling.TileNode
@@ -165,6 +150,9 @@ internal fun FlexViewPage(
     val veiledNow by rememberUpdatedState(veiled)
     val freeBoxNow by rememberUpdatedState(onFreeBox)
 
+    // The move and resize pads' speed: one for every card.
+    var padSpeed by rememberSaveable { mutableIntStateOf(FLEX_PAD_SPEED_DEFAULT) }
+
     var ghost by remember { mutableStateOf<DropGhost?>(null) }
     LaunchedEffect(spot) {
         val aimed = spot
@@ -176,9 +164,10 @@ internal fun FlexViewPage(
         val sp = specNow
         val ct = contentNow
         val ad = assetsNow
+        val held = dragging ?: return@LaunchedEffect
         val made = withContext(Dispatchers.Default) {
             runCatching {
-                val next = FlexPainter.withTree(sp, tree)
+                val next = FlexPainter.moved(sp, tree, held, ct, ad)
                 val keep = FlexPainter.keeper(sp, ct, ad)
                 val p = FlexPainter.plan(next, ct, ad)
                 DropGhost(aimed, sp, next, p, keep.holds(next, p))
@@ -310,7 +299,7 @@ internal fun FlexViewPage(
             aimed == null || tree == null -> glideTo(planNow)
             else -> {
                 val worked = preview?.takeIf { it.spot.sameAs(aimed) }
-                val card = worked?.card ?: FlexPainter.withTree(base, tree)
+                val card = worked?.card ?: FlexPainter.moved(base, tree, id, contentNow, assetsNow)
                 val fits = worked?.fits ?: runCatching { FlexPainter.holdsAsMuch(base, card, contentNow, assetsNow) }.getOrDefault(false)
                 if (fits) {
                     cardNow(card)
@@ -761,16 +750,20 @@ internal fun FlexViewPage(
                                     .fillMaxWidth()
                                     .verticalScroll(rememberScrollState())
                             ) {
-                                PlacementButtons(
+                                FlexPlacementPads(
                                     spec = spec,
                                     content = content,
                                     assets = assets,
                                     plan = plan,
                                     id = block.id,
                                     barSides = barSides,
+                                    speed = padSpeed,
+                                    onSpeed = { padSpeed = it },
+                                    onCard = onCard,
                                     onFreeBox = onFreeBox,
                                     onResizeLayout = onResizeLayout
                                 )
+                                Spacer(modifier = Modifier.height(Space.lg))
                                 panel(block.id)
                             }
                         }
@@ -779,84 +772,6 @@ internal fun FlexViewPage(
             }
         }
         Spacer(modifier = Modifier.height(bottom))
-    }
-}
-
-/**
- * The buttons that do what dragging on the poster does, for the selected card [id]: in a free poster Left / Up / Down /
- * Right and Smaller / Bigger (the card's box), in a tiled one Wider / Narrower / Taller / Shorter (the bars on the card's
- * edges). A resize that would not fit the content says so, as the drag does. Each press is one small step.
- */
-@Composable
-private fun PlacementButtons(
-    spec: FlexSpec,
-    content: FlexContent,
-    assets: FlexAssets,
-    plan: FlexPlan,
-    id: Int,
-    barSides: Set<FlexSide>,
-    onFreeBox: (id: Int, x: Float, y: Float, w: Float, h: Float, continuous: Boolean) -> Unit,
-    onResizeLayout: (TileNode?) -> Unit
-) {
-    val context = LocalContext.current
-    val box = plan.box(id) ?: return
-    val step = plan.width * 0.03f
-    Column(modifier = Modifier.padding(bottom = Space.md)) {
-        if (spec.style.layoutMode == FlexLayoutMode.FREE) {
-            fun moveBy(dx: Float, dy: Float) {
-                val x = (box.cellLeft + dx).coerceIn(0f, (plan.width - box.cellWidth).coerceAtLeast(0f))
-                val y = (box.cellTop + dy).coerceIn(0f, (plan.height - box.cellHeight).coerceAtLeast(0f))
-                onFreeBox(id, x, y, box.cellWidth, box.cellHeight, false)
-            }
-            fun scaleBy(f: Float) {
-                val limits = FlexPainter.boxLimits(spec, content, assets, id)
-                val want = (box.cellWidth * f) to (box.cellHeight * f)
-                val (w, h) = limits?.clamp(want.first, want.second) ?: want
-                val x = box.cellLeft.coerceAtMost((plan.width - w).coerceAtLeast(0f))
-                val y = box.cellTop.coerceAtMost((plan.height - h).coerceAtLeast(0f))
-                onFreeBox(id, x, y, w, h, false)
-            }
-            Text("Move and resize without dragging", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { moveBy(-step, 0f) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Move left") }
-                IconButton(onClick = { moveBy(0f, -step) }) { Icon(Icons.Default.ArrowUpward, contentDescription = "Move up") }
-                IconButton(onClick = { moveBy(0f, step) }) { Icon(Icons.Default.ArrowDownward, contentDescription = "Move down") }
-                IconButton(onClick = { moveBy(step, 0f) }) { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Move right") }
-                Spacer(modifier = Modifier.width(Space.md))
-                IconButton(onClick = { scaleBy(0.92f) }) { Icon(Icons.Default.Remove, contentDescription = "Smaller") }
-                IconButton(onClick = { scaleBy(1.08f) }) { Icon(Icons.Default.Add, contentDescription = "Bigger") }
-            }
-        } else {
-            val edges = plan.edgesOf(id).filter { it.side in barSides }
-            fun resizeBy(wide: Boolean, grow: Boolean) {
-                val edge = (if (wide) edges.firstOrNull { it.side == FlexSide.RIGHT } ?: edges.firstOrNull { it.side == FlexSide.LEFT }
-                else edges.firstOrNull { it.side == FlexSide.BOTTOM } ?: edges.firstOrNull { it.side == FlexSide.TOP }) ?: return
-                // The right and bottom edges grow the card when they move out; the left and top ones when they move in.
-                val outward = edge.side == FlexSide.RIGHT || edge.side == FlexSide.BOTTOM
-                val t = if (grow == outward) step else -step
-                val tree = TileTree.resized(plan.tree, edge.divider, t, FlexTileRules)
-                val fits = runCatching { FlexPainter.keeper(spec, content, assets).holds(spec.copy(layout = tree)) }.getOrDefault(false)
-                if (fits) onResizeLayout(tree) else Toast.makeText(context, FLEX_NO_ROOM, Toast.LENGTH_SHORT).show()
-            }
-            val canWide = edges.any { it.side == FlexSide.RIGHT || it.side == FlexSide.LEFT }
-            val canTall = edges.any { it.side == FlexSide.BOTTOM || it.side == FlexSide.TOP }
-            Text("Resize the card without dragging", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { resizeBy(wide = true, grow = true) }, enabled = canWide) { Text("Wider", maxLines = 1) }
-                OutlinedButton(onClick = { resizeBy(wide = true, grow = false) }, enabled = canWide) { Text("Narrower", maxLines = 1) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { resizeBy(wide = false, grow = true) }, enabled = canTall) { Text("Taller", maxLines = 1) }
-                OutlinedButton(onClick = { resizeBy(wide = false, grow = false) }, enabled = canTall) { Text("Shorter", maxLines = 1) }
-            }
-            if (!canWide && !canTall) {
-                Text(
-                    "This card has no edge to move: it fills the poster, or its neighbours are as small as they can go.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
     }
 }
 

@@ -204,7 +204,7 @@ internal fun FlexConfigureDialog(
                             block = block,
                             binding = bindings[block.id] ?: FlexBinding(),
                             library = library,
-                            onChange = { nb -> bindings = bindings + (block.id to nb) }
+                            onChange = { nb -> bindings = bindings.choosing(spec, block.id, nb) }
                         )
                     }
                 }

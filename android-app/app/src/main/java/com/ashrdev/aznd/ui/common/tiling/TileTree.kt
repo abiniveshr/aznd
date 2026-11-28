@@ -274,7 +274,8 @@ object TileTree {
         return TileGroup(group.vertical, kids, group.weights)
     }
 
-    fun resized(tree: TileNode?, d: TileDivider, travelled: Float, rules: TileRules): TileNode? {
+    /** [snap]: a border let go near the even split goes to it; off for callers that move in small fixed steps. */
+    fun resized(tree: TileNode?, d: TileDivider, travelled: Float, rules: TileRules, snap: Boolean = true): TileNode? {
         if (d.index + 1 >= d.sizes.size) return tree
         val a = d.sizes[d.index]
         val b = d.sizes[d.index + 1]
@@ -282,7 +283,7 @@ object TileTree {
         val high = (b - rules.minTile).coerceAtLeast(0f)
         var t = travelled.coerceIn(low, high)
         val even = (b - a) / 2f
-        if (abs(t - even) < rules.resizeSnap * (a + b) && even in low..high) t = even
+        if (snap && abs(t - even) < rules.resizeSnap * (a + b) && even in low..high) t = even
         val sizes = d.sizes.toMutableList()
         sizes[d.index] = a + t
         sizes[d.index + 1] = b - t

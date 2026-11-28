@@ -37,6 +37,7 @@ import com.ashrdev.aznd.ui.common.tiling.TileFit
 import com.ashrdev.aznd.ui.common.tiling.TileFlow
 import com.ashrdev.aznd.ui.common.tiling.TileGroup
 import com.ashrdev.aznd.ui.common.tiling.TileHide
+import com.ashrdev.aznd.ui.common.tiling.TileLock
 import com.ashrdev.aznd.ui.common.tiling.TileItem
 import com.ashrdev.aznd.ui.common.tiling.TileKind
 import com.ashrdev.aznd.ui.common.tiling.TileLeaf
@@ -320,14 +321,8 @@ object FlexPainter {
         val hidden = ArrayList(drawable.filter { it !in admitted }.map { it.id })
         var live = admitted
 
-        fun arrange(shown: List<FlexBlock>): Arranged {
+        fun lay(shown: List<FlexBlock>, tree: TileNode?): Arranged {
             val byId = shown.associateBy { it.id }
-            val stack = TileTree.effective(spec.layout, shown.map { it.id }, st.aspect == FlexAspect.WIDE)
-            // Flow with no tiling of the person's own may pair small blocks where that clearly saves room (see TileFlow).
-            val tree = if (spec.layout == null && !free && st.aspect != FlexAspect.WIDE) {
-                val stackBanner = TileTree.banner(stack)
-                TileFlow.paired(stack, shown.associate { it.id to m.item(it, stackBanner) }, gap, FlexTileRules, pad, originY, availW, roomOf(st))
-            } else stack
             val banner = TileTree.banner(tree)
             val tiler = m.tiler(shown, banner, byContent = free)
             val height: Float = if (free) {
@@ -370,6 +365,26 @@ object FlexPainter {
                 boxes += FlexBlockBox(id, tx, ty, tw, th, fit.scale, fit.h - fit.inset, cx, cy, cw, ch, fit.columns, fit.inset, stretched = th > fit.h + 0.5f)
             }
             return Arranged(tree, boxes, solved, height, availH, cuts, minScale)
+        }
+
+        fun arrange(shown: List<FlexBlock>): Arranged {
+            val groups = flexGroups(shown)
+            val stack = TileTree.effective(spec.layout, shown.map { it.id }, st.aspect == FlexAspect.WIDE)
+            // Flow with no tiling of the person's own may pair small blocks where that clearly saves room (see TileFlow).
+            val tree = if (spec.layout == null && !free && st.aspect != FlexAspect.WIDE) {
+                val stackBanner = TileTree.banner(stack)
+                TileFlow.paired(
+                    stack, shown.associate { it.id to m.item(it, stackBanner) }, gap, FlexTileRules, pad, originY, availW, roomOf(st),
+                    allowed = { TileLock.holdsAll(it, groups) }
+                )
+            } else stack
+            if (tree == null || TileLock.holdsAll(tree, groups)) return lay(shown, tree)
+            // A tiling that parts a locked group: each group goes back into a row or a column, whichever lays out best
+            // (nothing cut, then the shorter card, the larger content, the less empty room).
+            fun covered(a: Arranged): Double = a.boxes.sumOf { it.width.toDouble() * it.height }
+            return TileLock.repairs(tree, groups).map { lay(shown, it) }.minWithOrNull(
+                compareBy<Arranged> { it.cuts }.thenBy { it.height }.thenByDescending { it.minScale }.thenByDescending { covered(it) }
+            ) ?: lay(shown, tree)
         }
 
         val laidOut = HashMap<Set<Int>, Arranged>()
@@ -527,7 +542,7 @@ object FlexPainter {
     private fun budgetFits(m: Metrics, st: FlexStyle, kept: List<FlexBlock>, room: Float): Boolean {
         val banner = kept.firstOrNull()?.takeIf { it.type.blockClass == FlexBlockClass.TITLE }?.id
         val items = kept.associate { it.id to m.item(it, banner) }
-        val align = kept.map { autoItem(m.c, m, it, m.availW) }
+        val align = flexKeptTogether(kept).map { autoItem(m.c, m, it, m.availW) }
         val trees = listOf(budgetTree(m, st, kept), budgetTree(m, st, kept, columns = true))
         return TileBudget.fits(items, align, trees, m.availW, st.spacing.toFloat(), room, FlexTileRules)
     }
@@ -542,7 +557,8 @@ object FlexPainter {
         return if (safe.size > now.size) safe else now
     }
 
-    private fun budgetTree(m: Metrics, st: FlexStyle, shown: List<FlexBlock>, columns: Boolean = false): TileNode? {
+    private fun budgetTree(m: Metrics, st: FlexStyle, blocks: List<FlexBlock>, columns: Boolean = false): TileNode? {
+        val shown = flexKeptTogether(blocks)
         fun stack(l: List<FlexBlock>): TileNode? = when (l.size) {
             0 -> null
             1 -> TileLeaf(l[0].id)
@@ -553,7 +569,10 @@ object FlexPainter {
         val rest = if (banner != null) shown.drop(1) else shown
         val colW = (m.availW - st.spacing) / 2f
         val costs = rest.map { m.cost(it, colW) }
-        val half = (1 until rest.size).minByOrNull { k -> max(costs.take(k).sum(), costs.drop(k).sum()) } ?: 1
+        // The two columns are never parted in the middle of a locked group.
+        val cutAt = (1 until rest.size).filter { k -> rest[k].group == 0 || rest[k].group != rest[k - 1].group }
+        if (cutAt.isEmpty()) return stack(shown)
+        val half = cutAt.minByOrNull { k -> max(costs.take(k).sum(), costs.drop(k).sum()) } ?: 1
         val cols = listOfNotNull(stack(rest.take(half)), stack(rest.drop(half)))
         val body: TileNode = if (cols.size == 1) cols[0] else TileGroup(false, cols, List(cols.size) { 0f })
         return if (banner == null) body else TileGroup(true, listOf(TileLeaf(banner.id), body), listOf(0f, 0f))
@@ -948,10 +967,10 @@ object FlexPainter {
 
     /** A block as the auto aligner sees it: its class, its least and its hugging width, and how its height goes with its width. */
     private fun autoItem(c: Ctx, m: Metrics, b: FlexBlock, availW: Float): AlignItem = when (b.type.blockClass) {
-        FlexBlockClass.DRAWABLE -> AlignItem(b.id, TileKind.DRAWABLE, 0f, availW, drawable = m.shape(b).planned())
+        FlexBlockClass.DRAWABLE -> AlignItem(b.id, TileKind.DRAWABLE, 0f, availW, drawable = m.shape(b).planned(), lock = b.group)
         FlexBlockClass.STATISTIC -> {
             val shape = m.stat(b) ?: StatShape(intArrayOf(1), floatArrayOf(1f), floatArrayOf(0f), 1, FlexTileRules.reflowKeep)
-            AlignItem(b.id, TileKind.STATISTIC, shape.need, min(shape.hug, availW), stat = shape)
+            AlignItem(b.id, TileKind.STATISTIC, shape.need, min(shape.hug, availW), stat = shape, lock = b.group)
         }
         FlexBlockClass.TITLE, FlexBlockClass.TEXT -> {
             val minScale = FlexFit.minScale(b.type.blockClass.kind)
@@ -959,7 +978,7 @@ object FlexPainter {
             val heights = FloatArray(widths.size) { m.heightOf(b, widths[it]) }
             val inset = if (b.type.blockClass == FlexBlockClass.TITLE) c.st.titleInset else 0f
             val full = m.heightOf(b, availW)
-            AlignItem(b.id, b.type.blockClass.kind, m.needOf(b), m.hugWidth(b, availW, 1f, full), heights, inset = inset, exactW = availW, exactH = full)
+            AlignItem(b.id, b.type.blockClass.kind, m.needOf(b), m.hugWidth(b, availW, 1f, full), heights, inset = inset, exactW = availW, exactH = full, lock = b.group)
         }
     }
 
@@ -982,6 +1001,18 @@ object FlexPainter {
         var next = 0
         spec.blocks.forEachIndexed { i, b -> if (b.id in tiles) blocks[i] = ordered[next++] }
         return spec.copy(blocks = blocks, layout = tree)
+    }
+
+    /**
+     * [spec] after a card was moved to make the tiling [tree]. When that parts a locked group, the group comes together
+     * again where the moved card [lead] is (or where the group starts, when [lead] is not in it), in the row or column
+     * the tiling engine scores best.
+     */
+    fun moved(spec: FlexSpec, tree: TileNode, lead: Int, content: FlexContent, assets: FlexAssets): FlexSpec {
+        val groups = flexGroups(spec.blocks)
+        if (TileLock.holdsAll(tree, groups)) return withTree(spec, tree)
+        val choices = TileLock.repairs(tree, groups, lead).map { withTree(spec, it) }
+        return choices.minByOrNull { scoreOf(it, content, assets) } ?: withTree(spec, tree)
     }
 
     class Keeper internal constructor(private val content: FlexContent, private val assets: FlexAssets, private val was: FlexPlan, private val least: Int) {
@@ -1134,7 +1165,9 @@ object FlexPainter {
         fun admitted(list: List<FlexBlock>): List<FlexBlock> = admitAny(m, st, list, spec.layout)
 
         /** The blocks in reading order, the title first. */
-        val ordered: List<FlexBlock> = reading.mapNotNull { byId[it] }.let { r -> if (titleFirst) r.filter(isTitle) + r.filterNot(isTitle) else r }
+        val ordered: List<FlexBlock> = flexKeptTogether(
+            reading.mapNotNull { byId[it] }.let { r -> if (titleFirst) r.filter(isTitle) + r.filterNot(isTitle) else r }
+        )
         private val stacked = TileAligner.stackedHeight(ordered.map { items.getValue(it.id) }, stackSpace, FlexTileRules).coerceAtLeast(1f)
 
         /** What a laid out card costs: the same prices the search uses, on the real tiles. */
@@ -1234,7 +1267,8 @@ object FlexPainter {
                     }
                 }
             }
-            return out.toList()
+            // The optimiser can only keep a locked group together in an order that has its cards next to each other.
+            return out.map { flexKeptTogether(it) }.distinct()
         }
 
         private fun <T> permutations(list: List<T>): List<List<T>> {

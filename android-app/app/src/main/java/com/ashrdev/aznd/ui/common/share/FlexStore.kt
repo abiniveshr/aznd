@@ -2,7 +2,6 @@ package com.ashrdev.aznd.ui.common.share
 
 import com.ashrdev.aznd.ui.theme.borderKindOf
 import com.ashrdev.aznd.ui.theme.taperLineFromJson
-import android.content.Context
 import com.ashrdev.aznd.ui.theme.fillStyleFromJson
 import com.ashrdev.aznd.ui.theme.gradientFromJson
 import com.ashrdev.aznd.ui.theme.patternsFromJson
@@ -17,31 +16,6 @@ import com.ashrdev.aznd.ui.calendar.CalendarZoom
 import java.util.Calendar
 import org.json.JSONArray
 import org.json.JSONObject
-
-/**
- * Remembers each preset's customisation (look and blocks) so a card comes back the way it was left.
- * Plain SharedPreferences with one JSON string per preset, like the theme and graph settings.
- */
-class FlexStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-
-    fun load(preset: FlexPreset): FlexSpec? =
-        prefs.getString(key(preset), null)?.let { runCatching { specFromJson(JSONObject(it)) }.getOrNull() }
-
-    fun save(preset: FlexPreset, spec: FlexSpec) {
-        prefs.edit().putString(key(preset), specToJson(spec).toString()).apply()
-    }
-
-    fun reset(preset: FlexPreset) {
-        prefs.edit().remove(key(preset)).apply()
-    }
-
-    private fun key(preset: FlexPreset) = "spec_${preset.id}"
-
-    private companion object {
-        const val FILE = "flex_presets"
-    }
-}
 
 private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
     enumValues<T>().firstOrNull { it.name == name } ?: default
@@ -129,6 +103,8 @@ internal fun specToJson(spec: FlexSpec): JSONObject {
                 .put("stat", b.stat.name)
                 .put("graphVars", JSONArray(b.graph.variables))
                 .put("graphRange", b.graph.range.name)
+                // Written only when set, so a card without a group is stored as it always was.
+                .also { if (b.group != 0) it.put("group", b.group) }
         )
     }
     val out = JSONObject().put("v", STORE_VERSION).put("style", style).put("blocks", blocks)
@@ -294,7 +270,8 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
             graph = FlexGraphConfig(
                 variables = b.optJSONArray("graphVars")?.let { a -> List(a.length()) { idx -> a.optString(idx) }.filter { it.isNotBlank() }.take(2) }.orEmpty(),
                 range = enumOr(b.optString("graphRange"), FlexGraphRange.MONTHS_3)
-            )
+            ),
+            group = b.optInt("group", 0).coerceAtLeast(0)
         )
     }
     val layout = distinctLeaves(o.optJSONObject("layout")?.let { nodeFromJson(it) } ?: legacyLayout(arr, blocks))

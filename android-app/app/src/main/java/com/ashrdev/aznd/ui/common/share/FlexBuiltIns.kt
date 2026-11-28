@@ -7,14 +7,14 @@ import com.ashrdev.aznd.ui.common.tiling.TileNode
 // ---------------------------------------------------------------------------------------------
 // The built-in designs: the menu blueprints (one per screen with a Share button, shipped as "<Screen> share" presets flagged for
 // their screen) and the comparison presets of the Presets list. Pure data (no Android): the JVM harness compiles this file.
-// Every spec is explicit. The four blueprints leave the layout
-// to the tiler (layout = null, auto align on open); the comparison presets whose story depends on the arrangement (two columns,
-// two equal heroes) ship a hand-made tree, which the editor keeps (it only auto-aligns a spec without a layout).
+// Every spec is explicit. A spec with layout = null is arranged by the tiling engine (auto align on open). Some presets
+// whose story depends on the arrangement (two equal heroes) ship a hand-made tree instead, which the editor keeps.
+// "Then vs now" leaves the arrangement to the engine and only ties each session's cards together ([FlexBlock.group]).
 // ---------------------------------------------------------------------------------------------
 
 /**
  * One preset per place a card can be shared from. A preset decides which blocks a card starts with and
- * how it looks; the person's edits are remembered per preset (see [FlexStore]). The arguments a
+ * how it looks; the person's edits are remembered per preset (see [FlexPresetStore]). The arguments a
  * preset needs travel in the route: [a] / [b] are ids, [s] is a text key.
  *
  *  HOME        none                         the general "flex" card: streaks, top lifts
@@ -45,6 +45,10 @@ data class FlexComparisonPreset(val key: String, val name: String, val spec: Fle
 val FLEX_MENU_SCREENS: List<FlexPreset> =
     listOf(FlexPreset.SESSION, FlexPreset.WORKOUT, FlexPreset.EXERCISE, FlexPreset.STREAK_DAY)
 
+/** The two card groups ([FlexBlock.group]) of "Then vs now": the earlier session's cards and the later one's. */
+const val FLEX_GROUP_THEN = 1
+const val FLEX_GROUP_NOW = 2
+
 /** The shipped key of the "<Screen> share" preset of [source]. */
 fun flexMenuShippedKey(source: FlexPreset): String = "menu_${source.id}"
 
@@ -62,9 +66,6 @@ private fun leaf(id: Int): TileNode = TileLeaf(id)
 /** A column of tiles (heights follow the content). */
 private fun col(vararg n: TileNode): TileNode = TileGroup(true, n.toList(), List(n.size) { 0f })
 
-/** A column of tiles with the given height weights. */
-private fun weighted(vararg w: Float): (Array<out TileNode>) -> TileNode = { n -> TileGroup(true, n.toList(), w.toList()) }
-
 /** A row of tiles with equal widths. */
 private fun evenRow(vararg n: TileNode): TileNode = TileGroup(false, n.toList(), List(n.size) { 1f })
 
@@ -81,10 +82,11 @@ private fun builtIn(
     text: String = "",
     stat: FlexWorkoutStat = FlexWorkoutStat.TOP_SET,
     graph: FlexGraphConfig = FlexGraphConfig(),
-    cal: FlexCalendarSpec = FlexCalendarSpec()
+    cal: FlexCalendarSpec = FlexCalendarSpec(),
+    group: Int = 0
 ) = FlexBlock(
     id = id, type = type, enabled = enabled, variant = variant, keys = null, limit = limit, text = text, flag = flag,
-    stat = stat, graph = graph, cal = cal
+    stat = stat, graph = graph, cal = cal, group = group
 )
 
 /**
@@ -165,13 +167,12 @@ fun flexComparisonPresets(): List<FlexComparisonPreset> {
                 flexStyleOf(FlexPalettes.Midnight, FlexAspect.PORTRAIT),
                 listOf(
                     builtIn(1, FlexBlockType.HEADER, text = "Then vs now"),
-                    // Two parallel columns, "then" on the left: the Session stats say which session and day they are ("Show session & date").
-                    builtIn(2, FlexBlockType.WORKOUT_STATS, variant = 0, flag = true, stat = FlexWorkoutStat.SESSION),
-                    builtIn(3, FlexBlockType.EXERCISES, variant = 2, limit = 4, flag = false),
-                    builtIn(4, FlexBlockType.WORKOUT_STATS, variant = 0, flag = true, stat = FlexWorkoutStat.SESSION),
-                    builtIn(5, FlexBlockType.EXERCISES, variant = 2, limit = 4, flag = false)
-                ),
-                layout = weighted(1f, 6f)(arrayOf(leaf(1), evenRow(col(leaf(2), leaf(3)), col(leaf(4), leaf(5)))))
+                    // "Then" first: the Session stats say which session and day they are ("Show session & date").
+                    builtIn(2, FlexBlockType.WORKOUT_STATS, variant = 0, flag = true, stat = FlexWorkoutStat.SESSION, group = FLEX_GROUP_THEN),
+                    builtIn(3, FlexBlockType.EXERCISES, variant = 2, limit = 4, flag = false, group = FLEX_GROUP_THEN),
+                    builtIn(4, FlexBlockType.WORKOUT_STATS, variant = 0, flag = true, stat = FlexWorkoutStat.SESSION, group = FLEX_GROUP_NOW),
+                    builtIn(5, FlexBlockType.EXERCISES, variant = 2, limit = 4, flag = false, group = FLEX_GROUP_NOW)
+                )
             )
         ),
         FlexComparisonPreset(

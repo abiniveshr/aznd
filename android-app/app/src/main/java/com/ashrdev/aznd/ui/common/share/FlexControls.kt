@@ -74,20 +74,6 @@ import com.ashrdev.aznd.ui.components.OutlinedTextField
 import kotlinx.coroutines.delay
 import com.ashrdev.aznd.ui.theme.Space
 
-/** A titled card that groups related controls. */
-@Composable
-fun FlexSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.md)
-        ) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            content()
-        }
-    }
-}
-
 /**
  * A titled card of controls that folds: tap its header to open or close it. Closed, the header shows [summary] (what
  * the section is set to now) so the page reads at a glance. Whether it is open is kept by [title].

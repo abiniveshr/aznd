@@ -406,9 +406,6 @@ internal class FlexVeil {
     }
 }
 
-/** About how long tiles glide to new places, and the card's shape with them (see [flexGlide], a spring that settles in this time). */
-internal const val FLEX_GLIDE_MS = 260
-
 /** The veil: how long it takes to come in, the least it stays up, how quickly it snaps away, and how blurred. */
 private const val VEIL_IN_MS = 140L
 private const val VEIL_MIN_MS = 500L

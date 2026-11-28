@@ -1,10 +1,14 @@
 package com.ashrdev.aznd.ui.workout.exercise
 
 import android.content.Context
-import android.graphics.BitmapFactory
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.graphics.Movie
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.widget.ImageView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,31 +22,34 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.ashrdev.aznd.data.workout.Exercise
 import com.ashrdev.aznd.data.workout.ExerciseTutorial
 import com.ashrdev.aznd.data.workout.TutorialStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.ashrdev.aznd.ui.theme.Space
 
-private const val FRAME_MS = 900L
+/** A decoded demo GIF: a [Drawable] that animates itself from Android 9, a [Movie] drawn frame by frame before that. */
+private sealed interface Demo {
+    class Animated(val drawable: Drawable) : Demo
+    class Legacy(val movie: Movie) : Demo
+}
 
-private class TutorialLoad(val tutorial: ExerciseTutorial?, val frames: List<ImageBitmap>)
+private class TutorialLoad(val tutorial: ExerciseTutorial?, val demo: Demo?)
 
 @Composable
 fun ExerciseTutorialPage(exercise: Exercise, bottomPadding: Dp) {
@@ -50,11 +57,8 @@ fun ExerciseTutorialPage(exercise: Exercise, bottomPadding: Dp) {
     val load by produceState<TutorialLoad?>(null, exercise.id) {
         value = withContext(Dispatchers.IO) {
             val tutorial = TutorialStore.forExercise(context, exercise.seedKey)
-            // Frames are shown full width inside the list padding, so decode no wider than that.
-            val metrics = context.resources.displayMetrics
-            val targetPx = (metrics.widthPixels - (32 * metrics.density).toInt()).coerceAtLeast(1)
-            val frames = tutorial?.frames.orEmpty().mapNotNull { path -> decodeFrame(context, path, targetPx) }
-            TutorialLoad(tutorial, frames)
+            val demo = tutorial?.frames?.firstOrNull()?.let { path -> decodeDemo(context, path) }
+            TutorialLoad(tutorial, demo)
         }
     }
 
@@ -78,8 +82,13 @@ fun ExerciseTutorialPage(exercise: Exercise, bottomPadding: Dp) {
         ),
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
-        if (loaded.frames.isNotEmpty()) {
-            item(key = "frames") { FrameLoop(loaded.frames) }
+        loaded.demo?.let { demo ->
+            item(key = "demo") {
+                when (demo) {
+                    is Demo.Animated -> AnimatedDemo(demo.drawable)
+                    is Demo.Legacy -> LegacyDemo(demo.movie)
+                }
+            }
         }
         if (tutorial.steps.isNotEmpty()) {
             item(key = "steps-title") { Text("Steps", style = MaterialTheme.typography.titleMedium) }
@@ -106,43 +115,60 @@ fun ExerciseTutorialPage(exercise: Exercise, bottomPadding: Dp) {
     }
 }
 
-/** Down-sampled so a big frame never costs more memory than its width on screen needs. */
-private fun decodeFrame(context: Context, path: String, targetPx: Int): ImageBitmap? = runCatching {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.assets.open(path).use { BitmapFactory.decodeStream(it, null, bounds) }
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= targetPx) sample *= 2
-    context.assets.open(path).use {
-        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-    }?.asImageBitmap()
+private fun decodeDemo(context: Context, path: String): Demo? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        Demo.Animated(ImageDecoder.decodeDrawable(ImageDecoder.createSource(context.assets, path)))
+    } else {
+        // Read into memory first: Movie needs to rewind its input, which an asset stream may not allow.
+        val bytes = context.assets.open(path).use { it.readBytes() }
+        @Suppress("DEPRECATION")
+        Movie.decodeByteArray(bytes, 0, bytes.size)?.let { Demo.Legacy(it) }
+    }
 }.getOrNull()
 
+private fun demoModifier(width: Int, height: Int): Modifier =
+    Modifier
+        .fillMaxWidth()
+        .aspectRatio(width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1))
+
 @Composable
-private fun FrameLoop(frames: List<ImageBitmap>) {
-    var index by remember(frames) { mutableStateOf(0) }
-    if (frames.size > 1) {
-        LaunchedEffect(frames) {
-            while (true) {
-                delay(FRAME_MS)
-                index = (index + 1) % frames.size
-            }
+private fun AnimatedDemo(drawable: Drawable) {
+    DisposableEffect(drawable) {
+        (drawable as? Animatable)?.start()
+        onDispose { (drawable as? Animatable)?.stop() }
+    }
+    AndroidView(
+        factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+        update = { it.setImageDrawable(drawable) },
+        modifier = demoModifier(drawable.intrinsicWidth, drawable.intrinsicHeight)
+    )
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun LegacyDemo(movie: Movie) {
+    // Movie only draws reliably on a software canvas, so each frame goes through a bitmap.
+    val bitmap = remember(movie) {
+        Bitmap.createBitmap(
+            movie.width().coerceAtLeast(1), movie.height().coerceAtLeast(1), Bitmap.Config.ARGB_8888
+        )
+    }
+    val canvas = remember(bitmap) { android.graphics.Canvas(bitmap) }
+    val time = remember(movie) { mutableIntStateOf(0) }
+    LaunchedEffect(movie) {
+        val duration = movie.duration().coerceAtLeast(1)
+        val start = withFrameMillis { it }
+        while (true) {
+            withFrameMillis { time.intValue = ((it - start) % duration).toInt() }
         }
     }
-    val first = frames.first()
-    Crossfade(
-        targetState = index,
-        animationSpec = tween(400),
-        label = "tutorialFrame",
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(first.width.toFloat() / first.height.toFloat())
-    ) { i ->
-        frames.getOrNull(i)?.let { frame ->
-            Image(
-                bitmap = frame,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize()
+    Canvas(demoModifier(bitmap.width, bitmap.height)) {
+        movie.setTime(time.intValue)
+        movie.draw(canvas, 0f, 0f)
+        drawIntoCanvas {
+            it.nativeCanvas.drawBitmap(
+                bitmap, null, android.graphics.RectF(0f, 0f, size.width, size.height),
+                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
             )
         }
     }

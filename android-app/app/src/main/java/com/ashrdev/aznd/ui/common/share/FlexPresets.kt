@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.common.share
 
-import android.content.Context
 import android.net.Uri
 import com.ashrdev.aznd.data.workout.SessionWithSets
 import com.ashrdev.aznd.data.workout.SetMode
@@ -10,14 +9,11 @@ import com.ashrdev.aznd.domain.workout.targetLabel
 import com.ashrdev.aznd.ui.navigation.Destination
 import com.ashrdev.aznd.ui.streaks.StreakViewModel
 import com.ashrdev.aznd.domain.streaks.dayKeysBetween
-import com.ashrdev.aznd.domain.streaks.displayDate
 import com.ashrdev.aznd.ui.calendar.dayKeyOf
-import com.ashrdev.aznd.ui.calendar.todayDayKey
 import com.ashrdev.aznd.ui.workout.TopExerciseStat
 import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import com.ashrdev.aznd.ui.workout.stats.estimatedOneRepMax
 import com.ashrdev.aznd.ui.workout.formatDuration
-import com.ashrdev.aznd.ui.workout.stats.loadExerciseStats
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
@@ -36,138 +32,8 @@ fun FlexPreset.route(
 ): String =
     Destination.Flex.createRoute(id, a, b, Uri.encode(s), aspect?.name.orEmpty(), Uri.encode(card), then)
 
-private fun block(
-    id: Int,
-    type: FlexBlockType,
-    enabled: Boolean = true,
-    variant: Int = 0,
-    limit: Int = 3,
-    flag: Boolean = true,
-    text: String = "",
-    stat: FlexWorkoutStat = FlexWorkoutStat.TOP_SET,
-    graph: FlexGraphConfig = FlexGraphConfig()
-) = FlexBlock(id = id, type = type, enabled = enabled, variant = variant, keys = null, limit = limit, text = text, flag = flag, stat = stat, graph = graph)
-
-/**
- * The card a preset starts with, before the person changes anything. A workout or a streak day that has pictures
- * starts with them as photo blocks, as many as the card's content budget holds (see [withPhotosThatFit]).
- */
-fun FlexPreset.defaultSpec(content: FlexContent): FlexSpec {
-    val base = baseSpec(content)
-    return when (this) {
-        FlexPreset.SESSION, FlexPreset.STREAK_DAY -> base.withPhotosThatFit(content)
-        else -> base
-    }
-}
-
 /** Marks a photo block that shows one of the screen's own pictures ([FlexContent.photos]) in [FlexBlock.text]. */
 const val FLEX_SCREEN_PHOTO = "screen"
-
-/** The most pictures a card starts with besides the screen's own photo. */
-private const val MAX_DEFAULT_PHOTOS = 8
-
-/** This card with a photo block for the picture at [uri], after the others. */
-fun FlexSpec.withPhotoBlock(uri: String): FlexSpec =
-    copy(blocks = blocks + FlexBlock(id = nextBlockId(), type = FlexBlockType.PHOTO, keys = listOf(uri), text = FLEX_SCREEN_PHOTO))
-
-/**
- * The card with the screen's own photo block turned on (when the screen has a photo) and a photo block added for each
- * of its other pictures in order, as long as the card's content budget holds them: the first one that would take the card
- * past it ends the list, and the rest stay available in the block list.
- */
-private fun FlexSpec.withPhotosThatFit(content: FlexContent): FlexSpec {
-    val assets = FlexAssets()
-    var spec = this
-    val own = spec.blocks.firstOrNull { it.type == FlexBlockType.PHOTO && it.keys == null }
-    if (content.photoUri != null && own != null && !own.enabled) {
-        val on = spec.copy(blocks = spec.blocks.map { if (it.id == own.id) it.copy(enabled = true) else it })
-        if (!FlexPainter.refuses(spec, on, content, assets)) spec = on
-    }
-    for (photo in content.photos.distinctBy { it.uri }.take(MAX_DEFAULT_PHOTOS)) {
-        val next = spec.withPhotoBlock(photo.uri)
-        if (FlexPainter.refuses(spec, next, content, assets)) break
-        spec = next
-    }
-    return spec
-}
-
-/**
- * A saved card without the screen-picture blocks of another screen's pictures: those a different workout or streak day
- * put on it. What the person kept of their own is untouched, and nothing is added (a saved card is the person's).
- */
-fun FlexSpec.withoutStalePhotos(content: FlexContent): FlexSpec {
-    val here = content.photos.map { it.uri }.toSet()
-    val kept = blocks.filter { b -> !(b.type == FlexBlockType.PHOTO && b.text == FLEX_SCREEN_PHOTO && b.keys?.firstOrNull() !in here) }
-    return if (kept.size == blocks.size) this else copy(blocks = kept)
-}
-
-private fun FlexPreset.baseSpec(content: FlexContent): FlexSpec = when (this) {
-    FlexPreset.HOME -> FlexSpec(
-        flexStyleOf(FlexPalettes.Midnight, FlexAspect.PORTRAIT),
-        listOf(
-            block(1, FlexBlockType.HEADER),
-            block(2, FlexBlockType.STREAKS, variant = 0, limit = 3),
-            block(3, FlexBlockType.WORKOUT_STATS, variant = 1, limit = 3, stat = FlexWorkoutStat.ONE_RM),
-            block(4, FlexBlockType.WORKOUT_STATS, variant = 1, limit = 2, stat = FlexWorkoutStat.TOP_SET),
-            block(5, FlexBlockType.PHOTO, enabled = false),
-            block(6, FlexBlockType.TEXT, enabled = false, text = "Stay consistent.")
-        )
-    )
-
-    FlexPreset.SESSION -> {
-        val hasPhoto = content.photoUri != null
-        val base = flexStyleOf(FlexPalettes.Ember, FlexAspect.PORTRAIT)
-        FlexSpec(
-            if (hasPhoto) {
-                base.copy(bgMode = FlexBgMode.PHOTO, photoBlur = 0.35f, photoDim = 0.55f, panel = FlexPanel.GLASS)
-            } else base,
-            listOf(
-                block(1, FlexBlockType.HEADER),
-                block(2, FlexBlockType.WORKOUT_STATS, variant = 0, stat = FlexWorkoutStat.SESSION),
-                block(3, FlexBlockType.WORKOUT_STATS, variant = 0, limit = 1, stat = FlexWorkoutStat.TOP_SET),
-                block(4, FlexBlockType.EXERCISES, variant = 1, limit = 6, flag = false),
-                block(5, FlexBlockType.PHOTO, enabled = false),
-                block(6, FlexBlockType.TEXT, enabled = false, text = "Another one done.")
-            )
-        )
-    }
-
-    FlexPreset.WORKOUT -> FlexSpec(
-        flexStyleOf(FlexPalettes.Forest, FlexAspect.PORTRAIT),
-        listOf(
-            block(1, FlexBlockType.HEADER),
-            block(2, FlexBlockType.WORKOUT_PLAN, variant = 0, limit = 10),
-            block(3, FlexBlockType.TEXT, enabled = false, text = "Try it with me.")
-        )
-    )
-
-    FlexPreset.EXERCISE -> FlexSpec(
-        flexStyleOf(FlexPalettes.Ocean, FlexAspect.PORTRAIT),
-        listOf(
-            block(1, FlexBlockType.HEADER, variant = 2),
-            block(2, FlexBlockType.WORKOUT_STATS, variant = 0, limit = 1, stat = FlexWorkoutStat.ONE_RM),
-            // The exercise's own 1RM history (the loader puts it first among the graphs); empty until there is one.
-            block(
-                3, FlexBlockType.GRAPH, variant = 0,
-                graph = FlexGraphConfig(
-                    variables = listOfNotNull(content.graphs.firstOrNull { it.group == FlexGraphLoader.GROUP_EXERCISE }?.id),
-                    range = FlexGraphRange.ALL
-                )
-            ),
-            block(4, FlexBlockType.WORKOUT_STATS, enabled = false, variant = 1, limit = 1, stat = FlexWorkoutStat.TOP_SET)
-        )
-    )
-
-    FlexPreset.STREAK_DAY -> FlexSpec(
-        flexStyleOf(FlexPalettes.Violet, FlexAspect.PORTRAIT),
-        listOf(
-            block(1, FlexBlockType.HEADER, variant = 1),
-            block(2, FlexBlockType.PHOTO, variant = 0),
-            block(3, FlexBlockType.DAY_NOTE, variant = 0),
-            block(4, FlexBlockType.STREAKS, enabled = false, variant = 2, limit = 1)
-        )
-    )
-}
 
 /**
  * Brings a saved card up to date with the data it is about to show: nothing to do for most cards, but a
@@ -181,31 +47,8 @@ fun FlexSpec.reconciled(): FlexSpec {
     return copy(blocks = fixed)
 }
 
-/** Builds the [FlexContent] of a preset from the app's data. Runs once when the screen opens. */
+/** The parts of a [FlexContent] that are read from the app's data. */
 object FlexContentLoader {
-
-    suspend fun load(
-        preset: FlexPreset,
-        a: Long,
-        b: Long,
-        s: String,
-        workout: WorkoutViewModel,
-        streaks: StreakViewModel,
-        /** Any context: where the Graph series (food, body, workout history) are read from. Null falls back to the one [FlexFonts] was given. */
-        context: Context? = null
-    ): FlexContent {
-        val content = when (preset) {
-            FlexPreset.HOME -> home(workout, streaks)
-            FlexPreset.SESSION -> workoutSession(workout, a)
-            FlexPreset.WORKOUT -> workoutPlan(workout, a)
-            FlexPreset.EXERCISE -> exercise(workout, a, b)
-            FlexPreset.STREAK_DAY -> streakDay(streaks, a, s)
-        }
-        val ctx = context ?: FlexFonts.appContext ?: return content
-        val all = FlexGraphLoader.load(ctx, streaks)
-        // A screen's own series (the exercise being shared) come first.
-        return content.copy(graphs = (content.graphs + all).distinctBy { it.id })
-    }
 
     internal fun date(ms: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))
 
@@ -218,41 +61,11 @@ object FlexContentLoader {
                 FlexLiftItem(it.exerciseName, p.topSetWeight, p.topSetReps, p.topSetRpe, p.e1rm, p.startedAt)
             }
 
-    /** How long the home card waits for the history to arrive (it is a hot flow that starts empty). */
+    /** How long to wait for the workout history to arrive (it is a hot flow that starts empty). */
     private const val SESSIONS_WAIT_MS = 600L
-
-    /** Photos of recent workouts the home card can offer. */
-    private const val HOME_PHOTOS = 12
 
     internal suspend fun allSessions(workout: WorkoutViewModel): List<SessionWithSets> =
         withTimeoutOrNull(SESSIONS_WAIT_MS) { workout.allSessions.first { it.isNotEmpty() } } ?: workout.allSessions.value
-
-    private suspend fun home(workout: WorkoutViewModel, streaks: StreakViewModel): FlexContent {
-        val snapshots = streaks.streakSnapshots().sortedByDescending { it.current }
-        val streakItems = snapshots.map { FlexStreakItem(it.streak.id, it.streak.name, it.current, it.longest, it.streak.photoUri) }
-        val today = todayDayKey()
-        val sessions = allSessions(workout)
-        // The Calendar block can show any streak (the longest running one first, as it always did) or the days trained.
-        val sources = buildList {
-            snapshots.forEach { snap ->
-                runCatching { streakSource(streaks, snap.streak.id, snap.streak.name, snap.streak.startDate, today) }.getOrNull()?.let { add(it) }
-            }
-            workoutDays(sessions)?.let { add(it) }
-        }
-        val photos = sessions.filter { it.session.photoUri != null }.take(HOME_PHOTOS).map {
-            FlexPhoto(it.session.photoUri.orEmpty(), "${it.session.workoutName} · ${date(it.session.startedAt)}")
-        }
-        return FlexContent(
-            kicker = "",
-            title = "My progress",
-            dateText = date(System.currentTimeMillis()),
-            streaks = streakItems,
-            lifts = liftsFrom(workout.getTopExercises(40)),
-            calendars = sources,
-            calendarToday = today,
-            photos = photos
-        )
-    }
 
     /**
      * A streak's kept days as a Calendar source: every day from its start to today except its slips, as the card has
@@ -269,11 +82,6 @@ object FlexContentLoader {
         val days = sessions.map { dayKeyOf(it.session.startedAt) }.toSortedSet()
         if (days.isEmpty()) return null
         return FlexCalendarSource("workouts", "Workout days", days.associateWith { FlexDay() }, days.first())
-    }
-
-    private suspend fun workoutSession(workout: WorkoutViewModel, sessionId: Long): FlexContent {
-        val data = workout.getSession(sessionId) ?: return FlexContent(kicker = "Session", title = "Session")
-        return sessionContent(data)
     }
 
     /** One finished session as content: its exercises with their sets, its best set per exercise, its totals and its photo. */
@@ -346,51 +154,6 @@ object FlexContentLoader {
             title = w.workout.name,
             subtitle = "${items.size} exercise${if (items.size == 1) "" else "s"} · $totalSets sets",
             workoutPlan = items
-        )
-    }
-
-    private suspend fun exercise(workout: WorkoutViewModel, workoutId: Long, exerciseId: Long): FlexContent {
-        val data = loadExerciseStats(workout, workoutId, exerciseId, useTargets = false)
-        val points = data.points
-        val best = points.maxByOrNull { it.e1rm }
-        return FlexContent(
-            kicker = "Estimated 1RM",
-            title = data.name,
-            subtitle = "${points.size} session${if (points.size == 1) "" else "s"}",
-            lifts = listOfNotNull(
-                best?.let { FlexLiftItem(data.name, it.topSetWeight, it.topSetReps, it.topSetRpe, it.e1rm, it.startedAt) }
-            ),
-            graphs = listOf(
-                FlexGraphSeries(
-                    id = FlexGraphLoader.exerciseId(data.name), label = "${data.name} 1RM", unit = "kg", bars = false,
-                    group = FlexGraphLoader.GROUP_EXERCISE, points = points.map { FlexChartPoint(it.startedAt, it.e1rm) },
-                    startAtZero = false
-                )
-            ).filter { it.points.isNotEmpty() }
-        )
-    }
-
-    private suspend fun streakDay(streaks: StreakViewModel, streakId: Long, dateKey: String): FlexContent {
-        val streak = streaks.getStreak(streakId) ?: return FlexContent(kicker = "Streak", title = "Streak")
-        val day = streaks.getSavedDay(streakId, dateKey)
-        val count = day?.streakCountAtSave ?: 0
-        val others = streaks.savedDaysForStreak(streakId).first()
-            .filter { it.photoUri != null && it.date != dateKey && it.photoUri != day?.photoUri }
-            .sortedByDescending { it.date }
-            .map { FlexPhoto(it.photoUri.orEmpty(), displayDate(it.date)) }
-        val today = todayDayKey()
-        val source = runCatching { streakSource(streaks, streak.id, streak.name, streak.startDate, today) }.getOrNull()
-        return FlexContent(
-            kicker = streak.name,
-            title = "Day $count",
-            dateText = displayDate(dateKey),
-            streaks = listOf(FlexStreakItem(streak.id, streak.name, count, count, streak.photoUri)),
-            dayNote = day?.remark.orEmpty(),
-            photoUri = day?.photoUri,
-            calendars = listOfNotNull(source),
-            calendarDay = dateKey,
-            calendarToday = today,
-            photos = others
         )
     }
 }

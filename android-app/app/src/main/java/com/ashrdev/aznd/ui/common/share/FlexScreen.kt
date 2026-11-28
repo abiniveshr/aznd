@@ -280,9 +280,9 @@ private fun FlexCardShareFlow(
                 val library = FlexLibrary.load(context, workoutViewModel, streakViewModel)
                 val base = defaultBindings(chosen.spec, library, FlexBindingStore.load(context, chosen.id), null)
                 val bound = base.mapValues { (id, binding) ->
-                    when (id) {
-                        2, 3 -> binding.copy(sessionId = then)
-                        4, 5 -> binding.copy(sessionId = now)
+                    when (chosen.spec.blocks.firstOrNull { it.id == id }?.group) {
+                        FLEX_GROUP_THEN -> binding.copy(sessionId = then)
+                        FLEX_GROUP_NOW -> binding.copy(sessionId = now)
                         else -> binding
                     }
                 }

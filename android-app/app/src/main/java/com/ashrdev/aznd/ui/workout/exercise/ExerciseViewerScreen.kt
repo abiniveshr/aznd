@@ -43,7 +43,7 @@ private val ViewerPages = listOf(
  * The exercise viewer, opened from the Exercises page and from an exercise inside a workout.
  * Three swipeable pages, opening on the middle one:
  *   Tutorial | Exercise | Stats
- *  - Tutorial: looping demo frames and written steps (see ExerciseTutorialPage), when the exercise has one.
+ *  - Tutorial: an animated demo and written steps (see ExerciseTutorialPage), when the exercise has one.
  *  - Exercise: the muscles the exercise trains.
  *  - Stats: graphs over every session of every workout, empty workouts included.
  * Custom exercises get an Edit button in the top bar; catalog exercises are read-only.

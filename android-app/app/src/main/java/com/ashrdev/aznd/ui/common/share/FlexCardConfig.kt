@@ -41,6 +41,7 @@ import com.ashrdev.aznd.ui.calendar.inZoom
 import com.ashrdev.aznd.ui.calendar.quadrantTitles
 import com.ashrdev.aznd.ui.calendar.title
 import com.ashrdev.aznd.ui.common.rememberImagePicker
+import com.ashrdev.aznd.ui.common.tiling.DropZone
 import com.ashrdev.aznd.ui.common.tiling.TileTree
 import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.OutlinedButton
@@ -313,6 +314,7 @@ private fun FlexBlock.unplaced(): FlexBlock = copy(freeX = 0f, freeY = 0f, freeW
  * own right after the row that holds [afterId] (what the painter does by itself for a card the tiling does not hold
  * yet, see [TileTree.effective], so the poster shows the same either way, but kept in the layout so it stays there).
  * An automatic tiling (null layout) stays automatic: there the list order is the order on the poster.
+ * A grouped card goes next to [afterId] in the row or column its group is in.
  */
 internal fun FlexSpec.withBlockAfter(afterId: Int, block: FlexBlock): FlexSpec {
     val at = blocks.indexOfFirst { it.id == afterId }
@@ -321,7 +323,10 @@ internal fun FlexSpec.withBlockAfter(afterId: Int, block: FlexBlock): FlexSpec {
     val leaves = TileTree.leaves(tree)
     val placed = if (tree != null && afterId in leaves && block.id !in leaves) {
         val order = leaves.toMutableList().also { it.add(it.indexOf(afterId) + 1, block.id) }
-        TileTree.effective(tree, order, style.aspect == FlexAspect.WIDE) ?: tree
+        val added = TileTree.effective(tree, order, style.aspect == FlexAspect.WIDE) ?: tree
+        val line = if (block.group != 0 && blocks.any { it.id == afterId && it.group == block.group }) TileTree.refOf(tree, afterId) else null
+        if (line == null) added
+        else TileTree.moveBeside(added, block.id, setOf(afterId), if (line.group.vertical) DropZone.BOTTOM else DropZone.RIGHT) ?: added
     } else tree
     return copy(blocks = list, layout = placed)
 }

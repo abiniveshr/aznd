@@ -25,13 +25,14 @@ import kotlin.math.roundToInt
  * Flex: the card / poster maker used by every "share" button in the app.
  *
  *  - FlexModel.kt      what a card is made of: [FlexStyle] (look), [FlexBlock]s (content), [FlexContent] (data)
- *  - FlexPresets.kt    one preset per share source (home, session, workout, ...): default blocks + look,
- *                      and the loaders that turn app data into [FlexContent]
+ *  - FlexBuiltIns.kt   the share sources and the built-in presets
+ *  - FlexPresets.kt    the route that opens Flex, and loaders that turn app data into [FlexContent]
  *  - FlexTileRules.kt  Flex's ruleset for the common tiling engine (ui/common/tiling: the tile layout, a tree of
  *                      splits like a tiling window manager, its editing, solving and auto align)
  *  - FlexPainter.kt    draws a card with android.graphics, so the same code makes the preview and the PNG
  *  - FlexExport.kt     PNG file, share sheet, save to gallery
- *  - FlexStore.kt      remembers each preset's customisation
+ *  - FlexStore.kt      a card ([FlexSpec]) as JSON, to store it
+ *  - FlexCardPresets.kt     the presets kept on the phone (FlexShipped.kt brings the built-in ones up to date)
  *  - FlexPosterStyle.kt     poster styles: text wrappers, fonts and decorations on top of a card's colours (FlexPosterStyleStore.kt, FlexPosterStylePaint.kt)
  *  - FlexScreen.kt     the editor
  */
@@ -327,13 +328,23 @@ data class FlexStyle(
     /** This style with every margin, the gap and the panel padding set to [v] (linked margins). */
     fun withPadding(v: Int): FlexStyle = copy(padding = v, paddingV = v, spacing = v, panelPadding = v)
 
-    fun withPalette(p: FlexPalette): FlexStyle = copy(
-        bgA = p.bgA, bgB = p.bgB, textColor = p.text, accent = p.accent,
-        panelColor = p.panel, borderColor = p.accent,
-        // A starter look is plain colours: it clears gradients, patterns and panel borders.
-        bgGradient = null, bgPatterns = emptyList(), panelFill = FillStyle.Plain,
-        panelBorderWidth = 0, panelBorderColor = p.accent
-    )
+    /**
+     * This style in the colours of the starter look [p]. A palette's colours are only readable on the look they were
+     * picked for (a two-colour gradient, see-through filled panels, no borders), so everything a theme or another look
+     * may have changed about that is put back: nothing of the old look can end up behind the new text. Layout, size,
+     * font, margins, corners, watermark, photo and poster style stay.
+     */
+    fun withPalette(p: FlexPalette): FlexStyle {
+        val plain = FlexStyle()
+        return copy(
+            bgMode = plain.bgMode, bgA = p.bgA, bgB = p.bgB, gradientAngle = plain.gradientAngle,
+            bgGradient = null, bgPatterns = emptyList(),
+            textColor = p.text, accent = p.accent,
+            panel = plain.panel, panelColor = p.panel, panelAlpha = plain.panelAlpha, panelFill = FillStyle.Plain,
+            panelBorderWidth = 0, panelBorderColor = p.accent, panelBorderKind = plain.panelBorderKind,
+            borderWidth = 0, borderColor = p.accent, borderKind = plain.borderKind
+        )
+    }
 
     /** The background as a fill (for Solid and Gradient modes; a photo is drawn separately). */
     fun backgroundFill(): FillStyle = FillStyle(
@@ -552,10 +563,56 @@ data class FlexBlock(
     /** WORKOUT_STATS: what it shows (its [variant] and [flag] mean what that stat's did as a card of its own). */
     val stat: FlexWorkoutStat = FlexWorkoutStat.TOP_SET,
     /** GRAPH: what it plots and over what range. */
-    val graph: FlexGraphConfig = FlexGraphConfig()
+    val graph: FlexGraphConfig = FlexGraphConfig(),
+    /**
+     * Cards with the same group, other than 0, hold one piece of data together (a session's stats and its exercises,
+     * say): on a tiled poster they are always neighbours in one row or one column, whichever the tiling engine picks
+     * (see TileLock), and they show the same session. Free mode places every card by hand and ignores it.
+     */
+    val group: Int = 0
 ) {
     /** Free mode: whether the block has a box of its own yet. */
     val placed: Boolean get() = freeW > 0f && freeH > 0f
+}
+
+/** The locked groups among [blocks] (two cards or more each), as card ids in list order: what [FlexBlock.group] ties together. */
+fun flexGroups(blocks: List<FlexBlock>): List<List<Int>> =
+    blocks.filter { it.group != 0 }.groupBy { it.group }.values.map { g -> g.map { it.id } }.filter { it.size > 1 }
+
+/** [blocks] with the cards of every group next to each other: each group follows its first card, in the order it had. */
+fun flexKeptTogether(blocks: List<FlexBlock>): List<FlexBlock> {
+    if (blocks.all { it.group == 0 }) return blocks
+    val out = ArrayList<FlexBlock>(blocks.size)
+    val done = HashSet<Int>()
+    for (b in blocks) {
+        if (b.group == 0) out += b
+        else if (done.add(b.group)) out.addAll(blocks.filter { it.group == b.group })
+    }
+    return out
+}
+
+/**
+ * The card list with the card at [from] moved to [to]. A grouped card moved within its group changes places there;
+ * moved outside it, the whole group goes along. A card moved into the middle of another group goes past all of it.
+ */
+fun flexMovedBlocks(blocks: List<FlexBlock>, from: Int, to: Int): List<FlexBlock> {
+    if (from !in blocks.indices || to !in blocks.indices || from == to) return blocks
+    val list = flexKeptTogether(blocks)
+    val at = list.indexOf(blocks[from])
+    val moved = list[at]
+    val target = list[to]
+    if (moved.group != 0 && moved.group == target.group) return list.toMutableList().also { it.add(to, it.removeAt(at)) }
+    // The list as units: each group is one, every other card is its own.
+    val units = ArrayList<MutableList<FlexBlock>>()
+    for (b in list) {
+        val last = units.lastOrNull()
+        if (b.group != 0 && last != null && last[0].group == b.group) last += b else units += mutableListOf(b)
+    }
+    val a = units.indexOfFirst { moved in it }
+    val z = units.indexOfFirst { target in it }
+    if (a == z) return list
+    units.add(z, units.removeAt(a))
+    return units.flatten()
 }
 
 /**

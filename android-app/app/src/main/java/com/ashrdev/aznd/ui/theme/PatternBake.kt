@@ -3,10 +3,8 @@ package com.ashrdev.aznd.ui.theme
 import android.content.Context
 import android.content.res.Configuration
 import com.ashrdev.aznd.ui.common.share.FLEX_MENU_SCREENS
-import com.ashrdev.aznd.ui.common.share.FlexPreset
 import com.ashrdev.aznd.ui.common.share.FlexPresetStore
 import com.ashrdev.aznd.ui.common.share.FlexSpec
-import com.ashrdev.aznd.ui.common.share.FlexStore
 import com.ashrdev.aznd.ui.common.share.flexBuiltInBlueprint
 import com.ashrdev.aznd.ui.dashboard.DashboardStore
 import java.io.DataInputStream
@@ -157,10 +155,6 @@ object PatternBake {
             }
             // A screen with nothing flagged shares from its built-in blueprint.
             for (source in FLEX_MENU_SCREENS) if (store.flaggedFor(source).isEmpty()) addTiles(out, flexBuiltInBlueprint(source))
-        }.onFailure { complete = false }
-        runCatching {
-            val store = FlexStore(context)
-            for (preset in FlexPreset.entries) store.load(preset)?.let { addTiles(out, it) }
         }.onFailure { complete = false }
         return complete
     }

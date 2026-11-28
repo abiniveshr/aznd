@@ -22,7 +22,11 @@ object TileFlow {
 
     private class Measured(val dead: Double, val cut: Boolean, val scales: Map<Int, Float>)
 
-    fun paired(stack: TileNode?, items: Map<Int, TileItem>, gap: Float, rules: TileRules, x: Float, y: Float, w: Float, h: Float): TileNode? {
+    /** [allowed] turns down tilings the caller cannot take (one that parts a locked group, see [TileLock]). */
+    fun paired(
+        stack: TileNode?, items: Map<Int, TileItem>, gap: Float, rules: TileRules, x: Float, y: Float, w: Float, h: Float,
+        allowed: (TileNode) -> Boolean = { true }
+    ): TileNode? {
         if (!rules.pairsSmall || stack !is TileGroup || !stack.vertical || h <= 0f) return stack
         if (stack.children.any { it !is TileLeaf }) return stack
         val ids = stack.children.map { (it as TileLeaf).id }
@@ -34,6 +38,7 @@ object TileFlow {
             val pairs = shape.count { it.size == 2 }
             if (pairs == 0) continue
             val tree = build(shape)
+            if (!allowed(tree)) continue
             val m = measure(tree, items, gap, rules, x, y, w, h) ?: continue
             if (m.cut) continue
             var worse = false
