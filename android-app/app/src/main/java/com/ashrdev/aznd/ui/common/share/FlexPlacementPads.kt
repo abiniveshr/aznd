@@ -146,7 +146,7 @@ internal fun FlexPlacementPads(
         refuse(held)
     }
 
-    FlexFoldSection("Move & resize", "Without dragging") {
+    FlexFoldSection("Move & resize") {
         LabeledSlider(
             label = "Speed",
             valueText = "$speed",
@@ -173,13 +173,6 @@ internal fun FlexPlacementPads(
                 repeats = true
             ) { side, held -> if (free) resizeFree(side, held) else resizeTiled(side, held) }
         }
-        Text(
-            if (free) "Resize: right wider, left narrower, down taller, up shorter. Hold a button to repeat."
-            else "Move goes one place per press. Resize: right wider, left narrower, down taller, up shorter; hold to repeat." +
-                if (edges.isEmpty()) " This card has no edge that can move." else "",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 

@@ -2,5 +2,5 @@ build/
 *.o
 *.log
 .vscode/
-TODO.md/
-aznd.zip/
+TODO.md
+aznd.zip
