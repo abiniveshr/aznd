@@ -181,7 +181,8 @@ internal object FlexStyleThumbs {
 
 /**
  * A style's sample poster ([posterStyle] null = Plain) on a flat box until it is drawn. A style with its own theme shows it (on the
- * look given, else on the Midnight sample); one without shows [look], the poster's colours.
+ * look given, else on the Midnight sample); one without shows [look], the poster's colours. Plain always shows the Midnight sample,
+ * whatever [look] is, so it does not copy the colours of a theme the poster took.
  */
 @Composable
 internal fun FlexStyleThumb(posterStyle: FlexPosterStyle?, short: Int, modifier: Modifier, look: FlexStyle? = null) {
@@ -190,8 +191,10 @@ internal fun FlexStyleThumb(posterStyle: FlexPosterStyle?, short: Int, modifier:
     val stamp = posterStyle?.updatedAt ?: 0L
     // Keyed by the look the sample shows, not the whole style, so a slider that does not change it draws nothing.
     val theme = posterStyle?.theme
-    val shown = (if (theme != null) (look ?: flexStyleOf(FlexPalettes.Midnight, FlexAspect.PORTRAIT)).withThemeOf(theme) else look)
-        ?.let { FlexStyleThumbs.lookOf(it) }
+    // Plain (no poster style) ignores the look: null here makes the picture the Midnight sample, and a fixed key.
+    val shown = if (posterStyle == null) null else
+        (if (theme != null) (look ?: flexStyleOf(FlexPalettes.Midnight, FlexAspect.PORTRAIT)).withThemeOf(theme) else look)
+            ?.let { FlexStyleThumbs.lookOf(it) }
     val bitmap by produceState<Bitmap?>(null, id, stamp, short, shown) {
         value = FlexStyleThumbs.get(context, id, stamp, short, shown)
     }

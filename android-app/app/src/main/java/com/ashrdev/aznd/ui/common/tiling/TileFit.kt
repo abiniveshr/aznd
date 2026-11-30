@@ -256,8 +256,8 @@ class TileFitter(val rules: TileRules) {
         var best = 0
         var bestS = -1f
         for (k in shape.widths.indices) {
-            val s = min(1f, min(cw / shape.widths[k], ch / shape.heights[k].coerceAtLeast(1f)))
-            if (bestS < 0f || (s > bestS + 0.0005f && bestS < s * rules.reflowKeep)) {
+            val s = rules.zoom.snap(min(1f, min(cw / shape.widths[k], ch / shape.heights[k].coerceAtLeast(1f))))
+            if (bestS < 0f || (s > bestS + 0.0005f && bestS < reflowLimit(s))) {
                 best = k
                 bestS = s
             }
@@ -295,6 +295,9 @@ class TileFitter(val rules: TileRules) {
         return TileFit(tw, th, s, cut, shape.columns[best])
     }
 
+    /** The scale a layout has to keep to be kept when another layout would give [better] (see [TileRules.reflowIsFloor]). */
+    private fun reflowLimit(better: Float): Float = if (rules.reflowIsFloor) rules.reflowKeep else better * rules.reflowKeep
+
     private companion object {
         /** A layout must cover this many times more of the cell than the one it replaces. */
         const val STAT_FILL_GAIN = 1.2f
@@ -304,8 +307,8 @@ class TileFitter(val rules: TileRules) {
         var best = -1
         var bestS = -1f
         for (k in shape.widths.indices) {
-            val s = min(top, min(w / shape.widths[k].coerceAtLeast(1f), h / shape.heights[k].coerceAtLeast(1f)))
-            if (best < 0 || (s > bestS + 0.0005f && bestS < s * rules.reflowKeep)) {
+            val s = rules.zoom.snap(min(top, min(w / shape.widths[k].coerceAtLeast(1f), h / shape.heights[k].coerceAtLeast(1f))))
+            if (best < 0 || (s > bestS + 0.0005f && bestS < reflowLimit(s))) {
                 best = k
                 bestS = s
             }

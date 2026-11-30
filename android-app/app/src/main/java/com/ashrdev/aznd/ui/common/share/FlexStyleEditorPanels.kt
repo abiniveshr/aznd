@@ -332,6 +332,21 @@ private fun TextStylesSection(c: StyleEdCtx) {
     StyleEdColorRuleField("Tag colour", style.tagColor, c.preview, noneLabel = "The text colour, dimmed") { r ->
         write(true, false) { it.copy(tagColor = r) }
     }
+    Text("Tag placement", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ChipChoice(FlexTagPlacement.entries, style.tagPlacement, { it.label }) { placed ->
+        // Corners with tags as big as the text would be pointless, so the first time they get a small size.
+        write(false, false) { it.copy(tagPlacement = placed, tagSize = if (placed == FlexTagPlacement.CORNERS && it.tagSize >= 1f) 0.35f else it.tagSize) }
+    }
+    Text(
+        "Corners puts the part before $FLEX_TEXT_TOKEN above the text (left) and the part after it below (right); it suits text that wraps, such as titles and notes.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    val sizes = listOf(1f, 0.7f, 0.35f)
+    Text("Tag size", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ChipChoice(sizes, sizes.minByOrNull { kotlin.math.abs(it - style.tagSize) } ?: 1f, { "${(it * 100).toInt()}%" }) { size ->
+        write(false, false) { it.copy(tagSize = size) }
+    }
     TextButton(
         onClick = {
             val b = c.latest()

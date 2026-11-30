@@ -505,13 +505,13 @@ internal fun LookTab(
                             FLEX_MODULE_MIN..FLEX_MODULE_MAX
                         ) { v -> style { it.copy(moduleScale = (v * 20f).roundToInt() / 20f, moduleScaleSet = true) } }
                     }
-                    // Moving the slider fixes the size; Auto gives it back to best fit.
+                    // Auto puts the slider back to the default size.
                     if (st.moduleScaleSet) {
-                        TextButton(onClick = { style { it.copy(moduleScale = FLEX_MODULE_DEFAULT, moduleScaleSet = false) } }) { Text("Auto") }
+                        TextButton(onClick = { style { it.copy(moduleScale = FLEX_MODULE_DEFAULT, moduleScaleSet = false) } }) { Text("Reset") }
                     }
                 }
                 Text(
-                    if (st.layoutMode == FlexLayoutMode.SPLIT) "The size every card starts from. Tiles then grow or shrink it together to fill the poster; smaller fits more cards."
+                    if (st.layoutMode == FlexLayoutMode.SPLIT) "Scales titles, statistics and text together. A full poster steps everything down a size so it still fits."
                     else "How big every card is drawn. Smaller fits more cards.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

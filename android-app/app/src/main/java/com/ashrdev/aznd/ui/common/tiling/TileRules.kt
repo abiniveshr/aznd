@@ -4,7 +4,13 @@ import kotlin.math.floor
 
 enum class TileKind { TITLE, DRAWABLE, STATISTIC, TEXT }
 
-class TileZoom(val min: Float, val limit: Float, val max: Float) {
+/**
+ * How a tiling's level (q) turns into the scale content is drawn at (z). [steps], when given, are the only scales there
+ * are: z is rounded down to the nearest of them, so the whole card steps between a few sizes instead of drifting (null
+ * keeps z continuous). [absorb]: a picture stays at its least size until the text is at its natural size (q 3); only then does it
+ * grow, into the room the text leaves (see [pOf]); off, it grows and shrinks along with the text.
+ */
+class TileZoom(val min: Float, val limit: Float, val max: Float, val steps: FloatArray? = null, val absorb: Boolean = false) {
 
     fun zOf(q: Float): Float {
         val z = when {
@@ -13,10 +19,27 @@ class TileZoom(val min: Float, val limit: Float, val max: Float) {
             q <= 4f -> 1f
             else -> 1f + (max - 1f) * (q - 4f).coerceAtMost(1f)
         }
-        return floor(z * STEPS) / STEPS
+        val fine = floor(z * STEPS) / STEPS
+        val s = steps ?: return fine
+        var best = s.min()
+        for (v in s) if (v <= fine + 0.0001f && v > best) best = v
+        return best
     }
 
-    fun pOf(q: Float): Float = when {
+    /** [s] snapped down to the nearest allowed step; unchanged without steps, at 1 or more, or below the least step: for a size that is found rather than asked for. */
+    fun snap(s: Float): Float {
+        val list = steps ?: return s
+        if (s >= 1f) return s
+        var best = -1f
+        for (v in list) if (v <= s + 0.0001f && v > best) best = v
+        return if (best < 0f) s else best
+    }
+
+    fun pOf(q: Float): Float = if (absorb) when {
+        q <= Q_NATURAL -> -1f
+        q <= Q_TOP -> q - 4f
+        else -> 1f
+    } else when {
         q <= 1f -> -1f
         q <= 3f -> (q - 1f) / 2f - 1f
         q <= 4f -> q - 3f
@@ -73,6 +96,35 @@ interface TileRules {
      */
     val sparseBoost: Float get() = 1f
     val sparseMargin: Float get() = 0.25f
+
+    /**
+     * Side by side, the two parts of an automatic row are split where the taller of them is shortest (so the row needs the
+     * least height), and the split stays at the width the parts ask for unless that gains clearly. Off (the default) splits
+     * where the two parts are equally tall, which can flip between splits as text wraps.
+     */
+    val splitByTallest: Boolean get() = false
+
+    /**
+     * The room of a stack that nothing can grow into, after the widened gaps (see [spreadGap]), stays below the content
+     * (the content starts at the top) instead of being split into an equal margin above and below.
+     */
+    val spareBelow: Boolean get() = false
+
+    /** A stack whose weights the user set gives each cell exactly its share: a cell is not held to the height its content can use (room it cannot use stays empty). A cell that is too small for its content takes what it needs from the others, so the weights are a request and the least sizes win. */
+    val weightsExact: Boolean get() = false
+
+    /**
+     * [reflowKeep] is a size, not a share: a statistic keeps its columns while they fit at that scale or more, and takes
+     * fewer columns only below it (so the layout never flips back as the card steps down, and is not a share of what
+     * the other layout would give). Off, [reflowKeep] is the share of the bigger layout's scale.
+     */
+    val reflowIsFloor: Boolean get() = false
+
+    /** A row's content may not grow past its card's own level (see [rowGrow]): the row's parts keep the card's scale at most. */
+    val rowKeepsLevel: Boolean get() = false
+
+    /** Side by side, a statistic is not squeezed below the width of its narrowest layout at full size while the row has room for it. */
+    val statKeepsSize: Boolean get() = false
     val zoom: TileZoom
 
     /**

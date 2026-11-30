@@ -589,7 +589,7 @@ private suspend fun thumbnailOf(
 internal fun fittedTo(spec: FlexSpec, content: FlexContent, assets: FlexAssets): FlexSpec = runCatching {
     when (spec.style.layoutMode) {
         FlexLayoutMode.SPLIT ->
-            if (spec.layout == null) FlexPainter.autoAlign(spec, content, assets, rescale = false).spec
+            if (spec.layout == null) FlexPainter.autoAlign(spec, content, assets).spec
             else FlexPainter.rescue(spec, content, assets) ?: spec
         FlexLayoutMode.FREE -> FlexPainter.placeBoxes(spec, content, assets)
     }

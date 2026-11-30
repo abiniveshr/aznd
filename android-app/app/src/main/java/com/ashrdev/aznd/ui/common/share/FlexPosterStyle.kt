@@ -138,17 +138,27 @@ fun FlexBlockType.textRoles(): List<FlexTextRole> = when (this) {
 const val FLEX_TEXT_TOKEN = "{text}"
 
 /**
+ * Where the tag text of a template goes ([FlexRoleStyle.tagPlacement]). INLINE: around the text, on its lines. CORNERS: what
+ * comes before the token is a small line above the text (at the left), what comes after it a small line below (at the right).
+ */
+enum class FlexTagPlacement(val label: String) { INLINE("Inline"), CORNERS("Corners") }
+
+/**
  * How one role's text is drawn. [template] holds [FLEX_TEXT_TOKEN] where the original text goes; everything else in
  * it is "tag" text, drawn with [tagColor] (null: the text's colour, dimmed). A template without the token shows no
  * original text (the editor warns). [case] recases the original text only. [font] replaces the poster style's font for this
- * role; [textColor] colours the original text (null: the card's own colour for it).
+ * role; [textColor] colours the original text (null: the card's own colour for it). [tagPlacement] says where the tag
+ * text goes and [tagSize] how big it is as a share of the text (1: as big as the text; the painter keeps it between the
+ * least text size and the body size). Corners suits text that wraps (title, subtitle, notes); one line labels stay inline.
  */
 data class FlexRoleStyle(
     val template: String = FLEX_TEXT_TOKEN,
     val case: FlexCase = FlexCase.AS_IS,
     val font: FlexFont? = null,
     val textColor: FlexColorRule? = null,
-    val tagColor: FlexColorRule? = null
+    val tagColor: FlexColorRule? = null,
+    val tagPlacement: FlexTagPlacement = FlexTagPlacement.INLINE,
+    val tagSize: Float = 1f
 ) {
     /** True when this style changes nothing but possibly the font and case (the text is drawn as it is). */
     val isPlainText: Boolean get() = template == FLEX_TEXT_TOKEN && textColor == null
@@ -336,14 +346,16 @@ object FlexPosterStyles {
     private val promptGreen = FlexColorRule.Range(hue = 135f, sat = 0.62f, lightMin = 0.30f, lightMax = 0.62f)
 
     /**
-     * The Terminal theme: a near-black solid screen, light grey text (13:1 on it), a green accent (10:1), no panels. The panel
-     * colour is white so the window bar (a 16% panel-colour shape) reads as a lighter strip.
+     * The Terminal theme: a near-black solid screen, light grey text (13:1 on it), a green accent (10:1), and tiles drawn as
+     * outlined boxes: a thin dim green frame (2.4:1 on the screen, so the boxes read as boxes without competing with the text),
+     * no fill. The panel colour stays white and is not used for the frame (the border colour is), so the window bar (a 16%
+     * panel-colour shape) still reads as a lighter strip.
      */
     private val terminalTheme = FlexStyle(
         bgMode = FlexBgMode.SOLID, bgA = 0xFF0C100C.toInt(), bgB = 0xFF0C100C.toInt(), bgGradient = null, bgPatterns = emptyList(),
         textColor = 0xFFD4D9D4.toInt(), accent = 0xFF4ADE80.toInt(),
-        panel = FlexPanel.NONE, panelColor = 0xFFFFFFFF.toInt(), panelAlpha = 0.08f, panelRadius = 14,
-        panelBorderWidth = 0, panelBorderColor = 0xFF4ADE80.toInt(),
+        panel = FlexPanel.OUTLINE, panelColor = 0xFFFFFFFF.toInt(), panelAlpha = 0.08f, panelRadius = 10,
+        panelBorderWidth = 2, panelBorderColor = 0xFF2E5A3C.toInt(),
         cardRadius = 0, borderWidth = 0, borderColor = 0xFF4ADE80.toInt()
     )
 
@@ -372,32 +384,44 @@ object FlexPosterStyles {
     fun newId(): String = "style_" + UUID.randomUUID().toString().replace("-", "").take(12)
 
     private fun html(): FlexPosterStyle {
-        fun tag(template: String, case: FlexCase = FlexCase.AS_IS) = FlexRoleStyle(template, case, tagColor = tagBlue)
+        // A tag part: [size] is the tags' share of the text's size, [corners] puts the opening tag over the text (left) and the closing one under it (right).
+        fun tag(template: String, case: FlexCase = FlexCase.AS_IS, size: Float = 0.7f, corners: Boolean = false) = FlexRoleStyle(
+            template, case, tagColor = tagBlue, tagSize = size,
+            tagPlacement = if (corners) FlexTagPlacement.CORNERS else FlexTagPlacement.INLINE
+        )
         return FlexPosterStyle(
             id = shippedId("html"), name = "HTML", shippedKey = "html", font = FlexFont.SPACE_MONO,
             roles = mapOf(
                 FlexTextRole.KICKER to tag("<!-- {text} -->", FlexCase.LOWER),
-                FlexTextRole.TITLE to tag("<title> {text} </title>"),
-                FlexTextRole.SUBTITLE to tag("<h2>{text}</h2>"),
+                FlexTextRole.TITLE to tag("<title>{text}</title>", size = 0.35f, corners = true),
+                FlexTextRole.SUBTITLE to tag("<h2>{text}</h2>", size = 0.75f, corners = true),
                 FlexTextRole.DATE to tag("<time>{text}</time>"),
                 FlexTextRole.STAT_LABEL to tag("<th>{text}</th>", FlexCase.LOWER),
-                FlexTextRole.STAT_VALUE to tag("<td>{text}</td>"),
+                FlexTextRole.STAT_VALUE to tag("<td>{text}</td>", size = 0.35f),
                 FlexTextRole.LIST_TITLE to tag("<li>{text}</li>"),
                 FlexTextRole.LIST_DETAIL to tag("<span>{text}</span>"),
-                FlexTextRole.BODY to tag("<p>{text}</p>"),
+                FlexTextRole.BODY to tag("<p>{text}</p>", size = 0.75f, corners = true),
                 FlexTextRole.CHART_LABEL to tag("<figcaption>{text}</figcaption>", FlexCase.LOWER),
                 FlexTextRole.CALENDAR_LABEL to tag("<caption>{text}</caption>"),
-                FlexTextRole.WATERMARK to tag("<{text}>")
+                FlexTextRole.WATERMARK to tag("<{text}>", size = 1f)
             ),
             elements = listOf(
+                // Small, at the poster's margins: <!DOCTYPE html> top left, </html> bottom right (the watermark sits at the bottom left).
                 FlexElement.Text(
                     id = "doctype", text = "<!DOCTYPE html>", sizePx = 24f, color = tagBlue,
-                    anchor = FlexAnchor.Poster, x = 0.0f, y = 24f, w = 1f, h = 36f,
-                    xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS, align = FlexAlign.CENTER,
+                    anchor = FlexAnchor.Poster, x = 0.0333f, y = 24f, w = 0.4f, h = 36f,
+                    xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS, align = FlexAlign.START,
+                    opacity = 0.8f, layer = FlexLayer.ABOVE_TILES
+                ),
+                FlexElement.Text(
+                    id = "html_end", text = "</html>", sizePx = 24f, color = tagBlue,
+                    anchor = FlexAnchor.Poster, x = 0.5667f, y = 24f, w = 0.4f, h = 36f,
+                    xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS, align = FlexAlign.END, pinBottom = true,
                     opacity = 0.8f, layer = FlexLayer.ABOVE_TILES
                 )
             ),
             insetTop = 20,
+            insetBottom = 20,
             theme = htmlTheme
         )
     }

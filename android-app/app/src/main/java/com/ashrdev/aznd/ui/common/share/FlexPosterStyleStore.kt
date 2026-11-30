@@ -371,13 +371,20 @@ private fun roleToJson(s: FlexRoleStyle): JSONObject = JSONObject()
     .put("font", s.font?.name ?: JSONObject.NULL)
     .put("textColor", ruleToJson(s.textColor))
     .put("tagColor", ruleToJson(s.tagColor))
+    .also { o ->
+        // Only written when set, so a style saved without them reads the same as before.
+        if (s.tagPlacement != FlexTagPlacement.INLINE) o.put("tagPlacement", s.tagPlacement.name)
+        if (s.tagSize != 1f) o.put("tagSize", s.tagSize.toDouble())
+    }
 
 private fun roleFromJson(o: JSONObject): FlexRoleStyle = FlexRoleStyle(
     template = o.optString("template", FLEX_TEXT_TOKEN),
     case = enumNamed(o.optString("case"), FlexCase.AS_IS),
     font = o.optStr("font")?.let { n -> FlexFont.entries.firstOrNull { it.name == n } },
     textColor = ruleFromJson(o.optJSONObject("textColor")),
-    tagColor = ruleFromJson(o.optJSONObject("tagColor"))
+    tagColor = ruleFromJson(o.optJSONObject("tagColor")),
+    tagPlacement = enumNamed(o.optString("tagPlacement"), FlexTagPlacement.INLINE),
+    tagSize = o.optDouble("tagSize", 1.0).toFloat().coerceIn(0.1f, 1f)
 )
 
 private fun rolesToJson(m: Map<FlexTextRole, FlexRoleStyle>): JSONObject {

@@ -477,7 +477,7 @@ internal fun FlexPresetEditor(
         scope.launch {
             val run = veil.Run(this)
             val aligned = try {
-                withContext(Dispatchers.Default) { runCatching { FlexPainter.autoAlign(drawn, ct, snapshot, rescale = !quiet) }.getOrNull() }
+                withContext(Dispatchers.Default) { runCatching { FlexPainter.autoAlign(drawn, ct, snapshot) }.getOrNull() }
             } finally {
                 aligning = false
             }

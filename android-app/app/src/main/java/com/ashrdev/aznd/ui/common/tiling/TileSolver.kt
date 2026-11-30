@@ -162,7 +162,7 @@ class TileSolver(
         is TileGroup -> {
             val gaps = gap * (n.children.size - 1)
             if (n.vertical) {
-                if (n.isAuto || byContent) {
+                if (n.isAuto || byContent || rules.weightsExact) {
                     var sum = gaps
                     for (c in n.children) sum += height(c, w, q)
                     sum
@@ -227,7 +227,7 @@ class TileSolver(
                     val sh = it.pic
                     if (sh == null || !sh.hasContent) 0f else min(sh.maxW, max(sh.minW, sqrt(it.picArea * sh.ratioMin)))
                 }
-                it.kind == TileKind.STATISTIC -> (it.stat?.need ?: 0f) * max(it.floor, it.leastScale)
+                it.kind == TileKind.STATISTIC -> (it.stat?.need ?: 0f) * (if (rules.statKeepsSize) 1f else max(it.floor, it.leastScale))
                 else -> it.need * max(it.floor, it.leastScale)
             }
         }
@@ -257,6 +257,7 @@ class TileSolver(
             hi = min(hi, max(room - needs[1], needs[0]))
         }
         if (hi <= lo + 0.5f) return base
+        if (rules.splitByTallest) return tallestSplit(a, b, room, base[0].coerceIn(lo, hi), lo, hi, q)
         fun uneven(x: Float): Float = abs(height(a, x, q) - height(b, room - x, q))
         var best = base[0].coerceIn(lo, hi)
         var bestGap = uneven(best)
@@ -282,6 +283,28 @@ class TileSolver(
             }
         }
         if (start - bestGap < 4f) return floatArrayOf(base[0].coerceIn(lo, hi), room - base[0].coerceIn(lo, hi))
+        return floatArrayOf(best, room - best)
+    }
+
+    /**
+     * The split of a two part row that needs the least height (the taller part as short as it gets), tried at
+     * [TALLEST_STEPS] widths between [lo] and [hi]. The width the parts ask for ([asked]) stays unless another split gains
+     * clearly, and among equally good splits the one nearest to it wins, so the split does not wander while text wraps.
+     */
+    private fun tallestSplit(a: TileNode, b: TileNode, room: Float, asked: Float, lo: Float, hi: Float, q: Float): FloatArray {
+        fun tall(x: Float): Float = max(height(a, x, q), height(b, room - x, q))
+        var best = asked
+        var bestTall = tall(asked)
+        val start = bestTall
+        for (i in 0..TALLEST_STEPS) {
+            val f = lo + (hi - lo) * i / TALLEST_STEPS
+            val t = tall(f)
+            if (t < bestTall - 0.5f || (abs(t - bestTall) <= 0.5f && abs(f - asked) < abs(best - asked))) {
+                best = f
+                bestTall = t
+            }
+        }
+        if (start - bestTall < max(4f, start * 0.02f)) best = asked
         return floatArrayOf(best, room - best)
     }
 
@@ -484,7 +507,7 @@ class TileSolver(
                 if (!g.isAuto && !byContent) {
                     val fr = fractionsOf(g)
                     val floors = g.children.map { height(it, pw, 0f) }
-                    val caps = g.children.map { height(it, pw, TileZoom.Q_TOP) }
+                    val caps = g.children.map { if (rules.weightsExact) BIG else height(it, pw, TileZoom.Q_TOP) }
                     sizes = distribute(axis, fr.map { it * axis }, caps, floors).toFloatArray()
                     for (i in 0 until count) qs[i] = zoom(g.children[i], pw, sizes[i])
                 } else {
@@ -506,10 +529,11 @@ class TileSolver(
                         if (total <= 0f && spreading) {
                             val between = count - 1
                             gapExtra = if (between > 0) min(left * 0.5f / between, rules.spreadGap * ph) else 0f
-                            val margin = (left - gapExtra * between) / 2f
-                            startOff = margin
-                            spread.add(floatArrayOf(px, py, pw, margin))
-                            spread.add(floatArrayOf(px, py + ph - margin, pw, margin))
+                            val rest = left - gapExtra * between
+                            val above = if (rules.spareBelow) 0f else rest / 2f
+                            startOff = above
+                            if (above > 0f) spread.add(floatArrayOf(px, py, pw, above))
+                            spread.add(floatArrayOf(px, py + ph - (rest - above), pw, rest - above))
                         }
                     }
                 }
@@ -521,7 +545,7 @@ class TileSolver(
                     val natural = g.children.indices.maxOf { height(g.children[it], sizes[it], level) }
                     if (natural < ph - 0.5f) withSplitsAt(level) { fillWidths(g, pw, ph, level) }?.let { sizes = it }
                 }
-                val cap = max(zoomScale.zOf(level) * rules.rowGrow, zoomScale.max)
+                val cap = if (rules.rowKeepsLevel) zoomScale.zOf(level) else max(zoomScale.zOf(level) * rules.rowGrow, zoomScale.max)
                 for (i in 0 until count) {
                     val child = g.children[i]
                     if (height(child, sizes[i], level) < ph - 0.5f) qs[i] = grow(child, sizes[i], ph, level, cap)
@@ -556,5 +580,6 @@ class TileSolver(
         private const val SPREAD_SLACK = 2f
         private const val ZOOM_STEPS = 16
         private const val ZOOM_ROUNDS = 3
+        private const val TALLEST_STEPS = 64
     }
 }

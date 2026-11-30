@@ -3,10 +3,13 @@ package com.ashrdev.aznd.ui.common.share
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RectF
+import android.text.Layout
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.AlignmentSpan
 import android.text.style.CharacterStyle
+import android.text.style.MetricAffectingSpan
 import com.ashrdev.aznd.ui.theme.GradientKind
 import com.ashrdev.aznd.ui.theme.GradientSpec
 import com.ashrdev.aznd.ui.theme.mixArgb
@@ -181,8 +184,34 @@ internal object FlexColors {
 // Formatted text
 // ---------------------------------------------------------------------------------------------
 
-/** One run of a formatted text: [rule] colours it (null: the paint's colour, dimmed when [dim]). */
-internal class StyleSeg(val text: String, val rule: FlexColorRule?, val dim: Boolean)
+/**
+ * One run of a formatted text: [rule] colours it (null: the paint's colour, dimmed when [dim]). [size] is its share of the
+ * text's size (1: the text's own; a small tag is less, see [tagPx]) and [bodyPx] the body text size it is kept under.
+ * [para] is 0 for the text and an inline tag, 1 for the opening tag line of a corners template, 2 for its closing tag line.
+ */
+internal class StyleSeg(
+    val text: String, val rule: FlexColorRule?, val dim: Boolean,
+    val size: Float = 1f, val bodyPx: Float = 0f, val para: Int = 0
+)
+
+/**
+ * The size a tag run is drawn at when the text around it is [text] px: [frac] of it, but not under the least text size
+ * ([FlexRole.STEPS] first, of [bodyPx]) and not over the body text size, and never over the text itself.
+ */
+internal fun tagPx(text: Float, frac: Float, bodyPx: Float): Float {
+    val want = text * frac
+    if (bodyPx <= 0f) return want
+    return want.coerceIn(bodyPx * FlexRole.STEPS.first(), bodyPx).coerceAtMost(text)
+}
+
+/** Makes the run it covers smaller (a tag), whatever size the paint it is laid out with has. */
+private class TagSize(val frac: Float, val bodyPx: Float) : MetricAffectingSpan() {
+    override fun updateMeasureState(tp: TextPaint) {
+        tp.textSize = tagPx(tp.textSize, frac, bodyPx)
+    }
+
+    override fun updateDrawState(tp: TextPaint) = updateMeasureState(tp)
+}
 
 private const val DIM = 0.55f
 
@@ -204,6 +233,12 @@ private fun applyRunStyle(tp: TextPaint, mode: Int, color: Int) {
  */
 internal class FormattedText(val segs: Array<StyleSeg>) : CharSequence {
     val plain: String = buildString { for (s in segs) append(s.text) }
+
+    /** True when some run is drawn smaller than the text (a small tag). */
+    val hasSmall: Boolean = segs.any { it.size < 1f }
+
+    /** How many lines of their own the tags take (a corners template: 0 to 2), which a title's two lines do not count. */
+    val tagLines: Int = segs.count { it.para != 0 && it.text != "\n" }
     private val modes = IntArray(segs.size)
     private val colors = IntArray(segs.size)
 
@@ -217,9 +252,56 @@ internal class FormattedText(val segs: Array<StyleSeg>) : CharSequence {
         for (i in segs.indices) {
             val n = segs[i].text.length
             if (n > 0 && (segs[i].rule != null || segs[i].dim)) sp.setSpan(Run(i), at, at + n, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (n > 0 && segs[i].size < 1f) sp.setSpan(TagSize(segs[i].size, segs[i].bodyPx), at, at + n, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            // The opening tag line sits at the left and the closing one at the right, whatever the text's alignment.
+            if (n > 0 && segs[i].para != 0) {
+                val align = if (segs[i].para == 1) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_OPPOSITE
+                sp.setSpan(AlignmentSpan.Standard(align), at, at + n, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             at += n
         }
         sp
+    }
+
+    /** [tp] (a copy of the paint the text is drawn with) set up for the size of run [i]. */
+    fun sizeRun(i: Int, tp: TextPaint) {
+        if (segs[i].size < 1f) tp.textSize = tagPx(tp.textSize, segs[i].size, segs[i].bodyPx)
+    }
+
+    /** How wide this text is on one line drawn with [p]: a small tag counts at its own size, a corners template reads as if inline. */
+    fun width(p: TextPaint): Float {
+        if (!hasSmall && tagLines == 0) return p.measureText(plain)
+        val q = TextPaint()
+        var w = 0f
+        for (i in segs.indices) {
+            // The line breaks of a corners template mean nothing on one line.
+            if (segs[i].para != 0 && segs[i].text == "\n") continue
+            q.set(p)
+            sizeRun(i, q)
+            w += q.measureText(segs[i].text)
+        }
+        return w
+    }
+
+    /** The widest word of this text drawn with [p] (words break at spaces and new lines; a small tag counts at its own size). */
+    fun widestWord(p: TextPaint): Float {
+        val q = TextPaint()
+        var widest = 0f
+        var word = 0f
+        for (i in segs.indices) {
+            q.set(p)
+            sizeRun(i, q)
+            val parts = segs[i].text.split(' ', '\n', '\t')
+            for (k in parts.indices) {
+                // A break before this part ends the word that went on so far.
+                if (k > 0) {
+                    widest = max(widest, word)
+                    word = 0f
+                }
+                word += q.measureText(parts[k])
+            }
+        }
+        return max(widest, word)
     }
 
     /** Chooses every run's colour for a place whose background is [bg] (opaque). */
@@ -245,7 +327,7 @@ internal class FormattedText(val segs: Array<StyleSeg>) : CharSequence {
     override fun toString(): String = plain
 }
 
-private data class StyleKey(val rt: PosterStyleRuntime, val role: Int, val tile: Int, val text: String, val wrap: Boolean)
+private data class StyleKey(val rt: PosterStyleRuntime, val role: Int, val tile: Int, val text: String, val wrap: Boolean, val bodyPx: Float)
 private data class JoinKey(val sep: String, val a: CharSequence, val b: CharSequence)
 
 /** a, then [sep], then b, each optional; formatted runs are kept. Cached in [cache] (the painter's per-thread kit) so the same text is the same object on every draw. */
@@ -334,27 +416,58 @@ internal class PosterStyleRuntime(val posterStyle: FlexPosterStyle, val stamp: L
     /**
      * [text] as the poster style says it should be drawn for [role] on a card of type [tile]: the template around it, its
      * case, its colours. [wrap] false leaves the template out (only case and the text colour apply). Returns [text]
-     * itself when the poster style does nothing to it. [cache] is the calling thread's.
+     * itself when the poster style does nothing to it. [cache] is the calling thread's. [bodyPx] is the body text size in
+     * the paint's units, which small tags are kept under (0: no limit).
      */
-    fun styled(cache: HashMap<Any, CharSequence>, role: FlexTextRole, tile: FlexBlockType?, text: String, wrap: Boolean): CharSequence {
+    fun styled(
+        cache: HashMap<Any, CharSequence>, role: FlexTextRole, tile: FlexBlockType?, text: String, wrap: Boolean, bodyPx: Float = 0f
+    ): CharSequence {
         val comp = compiled(role, tile) ?: return text
         val st = comp.style
         val plainText = if (wrap) st.isPlainText else st.textColor == null
         if (plainText && st.case == FlexCase.AS_IS) return text
-        val key = StyleKey(this, role.ordinal, tile?.ordinal ?: -1, text, wrap)
+        val key = StyleKey(this, role.ordinal, tile?.ordinal ?: -1, text, wrap, bodyPx)
         cache[key]?.let { return it }
         val cased = st.case.applyTo(text)
+        val size = st.tagSize.coerceIn(0.1f, 1f)
         val made: CharSequence = when {
             plainText -> cased
             !wrap -> FormattedText(arrayOf(StyleSeg(cased, st.textColor, false)))
+            st.tagPlacement == FlexTagPlacement.CORNERS && comp.isText.any { it } -> FormattedText(cornered(comp, cased, size, bodyPx))
             else -> FormattedText(Array(comp.parts.size) { i ->
                 if (comp.isText[i]) StyleSeg(cased, st.textColor, false)
-                else StyleSeg(comp.parts[i], st.tagColor, st.tagColor == null)
+                else StyleSeg(comp.parts[i], st.tagColor, st.tagColor == null, size, bodyPx)
             })
         }
         cache[key] = made
         return made
     }
+}
+
+/**
+ * The runs of a corners template: what comes before the first token as a small line of its own, then the text (and what
+ * lies between tokens), then what comes after the last token as a small line of its own, each line with no spaces round it.
+ */
+private fun cornered(comp: Compiled, cased: String, size: Float, bodyPx: Float): Array<StyleSeg> {
+    val st = comp.style
+    val first = comp.isText.indexOfFirst { it }
+    val last = comp.isText.indexOfLast { it }
+    val out = ArrayList<StyleSeg>()
+    fun tag(s: String, para: Int) = StyleSeg(s, st.tagColor, st.tagColor == null, size, bodyPx, para)
+    val open = (0 until first).joinToString("") { comp.parts[it] }.trim()
+    if (open.isNotEmpty()) {
+        out += tag(open, 1)
+        out += tag("\n", 1)
+    }
+    for (i in first..last) {
+        out += if (comp.isText[i]) StyleSeg(cased, st.textColor, false) else StyleSeg(comp.parts[i], st.tagColor, st.tagColor == null)
+    }
+    val close = (last + 1 until comp.parts.size).joinToString("") { comp.parts[it] }.trim()
+    if (close.isNotEmpty()) {
+        out += StyleSeg("\n", null, false)
+        out += tag(close, 2)
+    }
+    return out.toTypedArray()
 }
 
 /** Where poster styles are found for drawing. */

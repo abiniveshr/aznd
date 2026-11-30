@@ -42,8 +42,6 @@ import com.ashrdev.aznd.ui.common.tiling.TileItem
 import com.ashrdev.aznd.ui.common.tiling.TileKind
 import com.ashrdev.aznd.ui.common.tiling.TileLeaf
 import com.ashrdev.aznd.ui.common.tiling.TileNode
-import com.ashrdev.aznd.ui.common.tiling.TileScale
-import com.ashrdev.aznd.ui.common.tiling.TileScaleResult
 import com.ashrdev.aznd.ui.common.tiling.TileSolved
 import com.ashrdev.aznd.ui.common.tiling.TileSolver
 import com.ashrdev.aznd.ui.common.tiling.TileTree
@@ -157,7 +155,11 @@ class FlexPlan(
     val mode: FlexLayoutMode = FlexLayoutMode.SPLIT,
     val zoom: Float = 1f,
     val crowded: Boolean = false,
-    val rules: List<TileDivider> = dividers
+    val rules: List<TileDivider> = dividers,
+    /** The biggest step the header's title may be drawn at (see [FlexRole.TITLE_STEPS]): 1 unless a crowded card shrank its title before stepping everything down. */
+    val titleCap: Float = 1f,
+    /** The Module size the boxes were laid out at: the style's, unless the card was held at an earlier size so its text does not shrink as the slider grows (see [FlexPainter.plan]); 0 when the style's applies. */
+    val moduleScale: Float = 0f
 ) : TileArea {
     override val cells: List<TileCell> get() = boxes
 
@@ -299,11 +301,79 @@ object FlexPainter {
     /** The extra margin the poster's style reserves under the tiles, card pixels (0 for Plain). */
     private fun insetBottomOf(st: FlexStyle): Float = FlexPosterStyleRuntime.of(st.posterStyleId)?.insetBottom ?: 0f
 
+    /** The design size of a hero number: the hero role, but no bigger than the smallest title on the poster (a Compact title is the statistic role). */
+    private fun heroSize(c: Ctx): Float = roleSize(min(FlexRole.HERO, c.kit.heroCap))
+
+    private fun heroCapOf(spec: FlexSpec): Float =
+        spec.blocks.filter { it.enabled && it.type == FlexBlockType.HEADER }.minOfOrNull { titleRole(it) } ?: Float.MAX_VALUE
+
+    /** [FlexRole.HERO] when a card on the poster shows a hero number (no title is then drawn smaller than it), else 0. */
+    private fun heroFloorOf(spec: FlexSpec): Float {
+        val hero = spec.blocks.any { b ->
+            b.enabled && when (b.type) {
+                FlexBlockType.STREAKS -> b.variant == 2
+                FlexBlockType.WORKOUT_STATS -> b.variant == 0 && (b.stat == FlexWorkoutStat.TOP_SET || b.stat == FlexWorkoutStat.ONE_RM)
+                else -> false
+            }
+        }
+        return if (hero) FlexRole.HERO else 0f
+    }
+
+    /**
+     * The layout of [spec]. When the card is crowded (everything steps down a poster step), the title gives way first:
+     * the poster step is the one the card gets with the title at its smallest, and the title is then the biggest step at
+     * which the poster keeps that step. So typing a longer title shrinks the title before it shrinks the rest, and the
+     * poster step never comes back up because the title got smaller.
+     */
     fun plan(spec: FlexSpec, content: FlexContent, assets: FlexAssets): FlexPlan {
+        val st = spec.style
+        val base = planTitled(spec, content, assets)
+        // A card that is full steps down a poster step as the Module size grows, which would make its text smaller for a
+        // bigger setting. The size then stays at the biggest the sizes just below give (text is never smaller for a
+        // bigger setting), and no card is dropped for growing it.
+        if (!st.moduleScaleSet || st.layoutMode == FlexLayoutMode.FREE || base.zoom >= 1f) return base
+        var best = base
+        fun size(p: FlexPlan) = (if (p.moduleScale > 0f) p.moduleScale else st.moduleScale) * p.zoom
+        fun better(p: FlexPlan) = when {
+            p.hidden.size != best.hidden.size -> p.hidden.size < best.hidden.size
+            p.clipped != best.clipped -> !p.clipped
+            else -> size(p) > size(best) + 0.001f
+        }
+        for (i in 1..HOLD_TRIES) {
+            val m = st.moduleScale - i * HOLD_STEP
+            if (m < FLEX_MODULE_MIN) break
+            val p = planTitled(spec.copy(style = st.copy(moduleScale = m)), content, assets)
+            if (better(p)) best = p
+        }
+        return best
+    }
+
+    private fun planTitled(spec: FlexSpec, content: FlexContent, assets: FlexAssets): FlexPlan {
         if (spec.style.layoutMode == FlexLayoutMode.FREE) return planFree(spec, content, assets)
+        val first = planAt(spec, content, assets, 1f)
+        if (first.zoom >= 1f || spec.blocks.none { it.enabled && it.type == FlexBlockType.HEADER }) return first
+        val caps = FlexRole.TITLE_STEPS.filter { it >= TITLE_PRESSURE_LEAST }
+        val least = planAt(spec, content, assets, caps.last())
+        if (least.zoom <= first.zoom + 0.001f) return first
+        fun holds(p: FlexPlan) = p.zoom >= least.zoom - 0.001f && p.hidden.size <= least.hidden.size && (least.clipped || !p.clipped)
+        var lo = 0
+        var hi = caps.size - 1
+        var best = least
+        while (hi - lo > 1) {
+            val mid = (lo + hi) / 2
+            val p = planAt(spec, content, assets, caps[mid])
+            if (holds(p)) { hi = mid; best = p } else lo = mid
+        }
+        return best
+    }
+
+    private fun planAt(spec: FlexSpec, content: FlexContent, assets: FlexAssets, titleCap: Float): FlexPlan {
         val st = spec.style
         val c = Ctx(Canvas(), st, assets)
         c.dry = true
+        c.kit.heroFloor = heroFloorOf(spec)
+        c.kit.heroCap = heroCapOf(spec)
+        c.kit.titleCap = titleCap
         val pad = st.padding.toFloat()
         val padV = st.paddingV.toFloat()
         val originY = padV + insetTopOf(st)
@@ -312,6 +382,8 @@ object FlexPainter {
         val gap = st.spacing.toFloat()
         val free = st.aspect == FlexAspect.FREE
         val m = Metrics(c, content, availW)
+        m.leadPhoto = spec.layout?.let { TileTree.leaves(it).firstOrNull() }
+            ?.takeIf { id -> spec.blocks.any { it.id == id && it.type == FlexBlockType.PHOTO } } ?: -1
 
         val drawable = spec.blocks
             .filter { it.enabled && content.forBlock(it.id).has(it.type) }
@@ -367,7 +439,7 @@ object FlexPainter {
             return Arranged(tree, boxes, solved, height, availH, cuts, minScale)
         }
 
-        fun arrange(shown: List<FlexBlock>): Arranged {
+        fun arrangeWith(shown: List<FlexBlock>): Arranged {
             val groups = flexGroups(shown)
             val stack = TileTree.effective(spec.layout, shown.map { it.id }, st.aspect == FlexAspect.WIDE)
             // Flow with no tiling of the person's own may pair small blocks where that clearly saves room (see TileFlow).
@@ -387,6 +459,17 @@ object FlexPainter {
             ) ?: lay(shown, tree)
         }
 
+        fun arrange(shown: List<FlexBlock>): Arranged {
+            val first = arrangeWith(shown)
+            if (!first.clipped || m.leadPhoto < 0) return first
+            // The photo's share of the height gives way before anything is cut.
+            val lead = m.leadPhoto
+            m.leadPhoto = -1
+            val without = arrangeWith(shown)
+            m.leadPhoto = lead
+            return if (without.clipped) first else without
+        }
+
         val laidOut = HashMap<Set<Int>, Arranged>()
         fun arrangedFor(ids: Collection<Int>): Arranged {
             val key = ids.toSet()
@@ -396,7 +479,9 @@ object FlexPainter {
         if (arranged.clipped && !free && live.size > 1) {
             val kinds = live.associate { it.id to it.type.blockClass.kind }
             val order = TileTree.leaves(arranged.tree).filter { it in kinds }
-            val gone = TileHide.choose(order, { kinds.getValue(it) }, { ids -> arrangedFor(ids).cuts })
+            // The banner title is never given up: a layout without it counts as worse than any layout with it.
+            val banner = TileTree.banner(arranged.tree)
+            val gone = TileHide.choose(order, { kinds.getValue(it) }, { ids -> if (banner != null && banner !in ids) HIDE_TITLE_COST else arrangedFor(ids).cuts })
             if (gone.isNotEmpty()) {
                 live = live.filter { it.id !in gone }
                 hidden.addAll(gone)
@@ -423,7 +508,9 @@ object FlexPainter {
             limit = limit,
             tooTall = free && arranged.height > TOO_TALL,
             zoom = arranged.solved.zoom,
-            crowded = arranged.boxes.any { box -> drawable.firstOrNull { it.id == box.id }?.let { m.short(it, box) } == true }
+            crowded = arranged.boxes.any { box -> drawable.firstOrNull { it.id == box.id }?.let { m.short(it, box) } == true },
+            titleCap = titleCap,
+            moduleScale = st.moduleScale
         )
     }
 
@@ -435,7 +522,7 @@ object FlexPainter {
     const val FREE_MIN = 60f
 
     /** Content is never made to shrink below this to fit its tile or box while the card is within its budget. */
-    const val LIMIT_SCALE = 0.8f
+    const val LIMIT_SCALE = FlexTileRules.BUDGET_SCALE
 
     /**
      * A picture is never shown smaller than this share of the card's content area (times its block's size): a photo or
@@ -506,6 +593,19 @@ object FlexPainter {
 
     private const val BUDGET_SLACK = 0f
 
+    /** How far below the Module size [plan] looks for a size at which the text is bigger (a step is a slider notch). */
+    private const val HOLD_TRIES = 4
+    private const val HOLD_STEP = 0.05f
+
+    /** A crowded card shrinks its title to this step at most before the poster steps down (below it the title would grow back when the poster steps down). */
+    private const val TITLE_PRESSURE_LEAST = 0.7f
+
+    /** A photo that opens the poster keeps this much of the card's height before the text steps down. */
+    private const val LEAD_PHOTO_SHARE = 0.35f
+
+    /** The clipped count [plan] gives a layout that hides the banner title, so the search never picks it. */
+    private const val HIDE_TITLE_COST = 1000
+
     private fun roomOf(st: FlexStyle): Float {
         val height = if (st.aspect == FlexAspect.FREE) TOO_TALL else st.aspect.height.toFloat()
         return height - 2f * st.paddingV - footerOf(st)
@@ -531,7 +631,8 @@ object FlexPainter {
         }
         if (fits(shown.map { it.id })) return shown
         val held = ArrayList<FlexBlock>()
-        for (b in shown) if (fits(held.map { it.id } + b.id)) held += b
+        // The title that opens the card is always kept, even where it alone is taller than the room (it then steps down as far as it can).
+        for (b in shown) if (fits(held.map { it.id } + b.id) || (held.isEmpty() && b.type.blockClass == FlexBlockClass.TITLE)) held += b
         return held
     }
 
@@ -612,6 +713,8 @@ object FlexPainter {
         val st = spec.style
         val c = Ctx(Canvas(), st, assets)
         c.dry = true
+        c.kit.heroFloor = heroFloorOf(spec)
+        c.kit.heroCap = heroCapOf(spec)
         val pad = st.padding.toFloat()
         val padV = st.paddingV.toFloat()
         val originY = padV + insetTopOf(st)
@@ -671,13 +774,17 @@ object FlexPainter {
         var below = padV
         for (b in shown) {
             if (!b.placed) continue
-            val (w, h) = m.limits(b, maxH).clamp(b.freeW, b.freeH)
+            val limits = m.limits(b, maxH)
+            val (w, clamped) = limits.clamp(b.freeW, b.freeH)
+            // The person's box wins over the content's least height: text steps down to fit it, down to its floor, then is cut.
+            val h = if (b.type.blockClass == FlexBlockClass.DRAWABLE) clamped else b.freeH.coerceIn(FREE_MIN, max(FREE_MIN, maxH))
             out[b.id] = floatArrayOf(b.freeX, b.freeY, w, h)
             below = max(below, b.freeY + h + gap)
         }
         for (b in shown) {
             if (b.placed) continue
-            val (w, h) = m.limits(b, maxH).clamp(availW, max(FREE_MIN, m.heightOf(b, availW)))
+            val own = m.heightOf(b, availW)
+            val (w, h) = m.limits(b, maxH).clamp(availW, max(FREE_MIN, own))
             out[b.id] = floatArrayOf(pad, below, w, h)
             below += h + gap
         }
@@ -732,12 +839,19 @@ object FlexPainter {
         val content: Int,
         val width: Long,
         /** The poster style the text is drawn in (identity of its prepared form; 0 for Plain). */
-        val posterStyle: Int
+        val posterStyle: Int,
+        /** What a header's title is limited by (see [Kit.titleCap] and [Kit.heroFloor]). */
+        val titleCap: Float,
+        val heroFloor: Float,
+        val heroCap: Float
     )
 
     private val measures = java.util.concurrent.ConcurrentHashMap<MeasureKey, Measured>()
 
     private class Metrics(val c: Ctx, val ct: FlexContent, val availW: Float) {
+        /** The photo that opens the poster (the tiling's first card), kept at least [LEAD_PHOTO_SHARE] of the card's height; -1 when none. */
+        var leadPhoto = -1
+
         private val needs = HashMap<Int, Float>()
         private val stats = HashMap<Int, StatShape?>()
         private val shapes = HashMap<Int, DrawableShape>()
@@ -747,7 +861,7 @@ object FlexPainter {
             val key = MeasureKey(
                 b.type, b.variant, b.keys, b.limit, b.text, b.flag, b.size, st.font, st.textScale, st.moduleScale,
                 st.panel != FlexPanel.NONE, if (st.panel == FlexPanel.NONE) 0 else st.panelPadding, System.identityHashCode(ct.forBlock(b.id)), (w * 100).roundToLong(),
-                System.identityHashCode(c.runtime)
+                System.identityHashCode(c.runtime), c.kit.titleCap, c.kit.heroFloor, c.kit.heroCap
             )
             measures[key]?.let { return it }
             if (measures.size > MEASURE_CACHE) measures.clear()
@@ -819,7 +933,7 @@ object FlexPainter {
                 TileItem(b.id, TileKind.STATISTIC, sh?.need ?: 0f, FlexTileRules.statMinScale, FlexTileRules.zoom.max, stat = sh, stretchy = stretches(c.st, b), leastScale = leastScale(b))
             }
             FlexBlockClass.TITLE -> TileItem(
-                b.id, TileKind.TITLE, needOf(b), FlexTileRules.textMinScale, FlexTileRules.TITLE_ZOOM_MAX,
+                b.id, TileKind.TITLE, needOf(b), FlexTileRules.textMinScale, FlexTileRules.zoom.max,
                 text = { w, s -> tileHeight(b, w, s) }, air = if (b.id == banner) c.st.titleInset else 0f, hug = hugOf(b), leastScale = leastScale(b)
             )
             FlexBlockClass.TEXT -> TileItem(
@@ -833,7 +947,12 @@ object FlexPainter {
 
         fun leastOf(shown: List<FlexBlock>, tree: TileNode?, strict: Boolean = true): Float {
             if (tree == null) return 0f
-            return tiler(shown, TileTree.banner(tree), strict = strict).height(tree, availW, TileZoom.Q_BUDGET)
+            // Whether a card fits is asked of the photo's least size, not of its share of the height.
+            val lead = leadPhoto
+            leadPhoto = -1
+            val least = tiler(shown, TileTree.banner(tree), strict = strict).height(tree, availW, TileZoom.Q_BUDGET)
+            leadPhoto = lead
+            return least
         }
 
         fun fitAt(b: FlexBlock, cw: Float, ch: Float, air: Float, top: Float): TileFit {
@@ -845,7 +964,7 @@ object FlexPainter {
                     val f = FlexFit.statAt(shape, cw, ch, top, FlexTileRules.statMinScale)
                     TileFit(cw, min(f.height, ch), f.scale, f.narrow || f.height > ch + 1f, f.columns)
                 }
-                FlexBlockClass.TITLE -> snap(b, cw, ch, FlexFit.title(cw, ch, needOf(b), air, { w -> heightOf(b, w) }, hugAt, top))
+                FlexBlockClass.TITLE -> snap(b, cw, ch, FlexFit.title(cw, ch, min(needOf(b), cw / FlexTileRules.textMinScale), air, { w -> heightOf(b, w) }, hugAt, top))
                 FlexBlockClass.TEXT -> snap(b, cw, ch, FlexFit.text(cw, ch, needOf(b), { w -> heightOf(b, w) }, hugAt, maxScale = top))
             }
         }
@@ -854,17 +973,24 @@ object FlexPainter {
             if (f.cut) return f
             val least = FlexFit.minScale(b.type.blockClass.kind)
             var s = f.scale
+            var broken = false
             for (i in 0 until 4) {
                 val o = laidOut(b, cw / s).overflow
                 if (o <= 0.5f) break
                 val next = cw / (cw / s + o + 1f)
-                if (next < least) return f
+                if (next < least) {
+                    // A title keeps its least size and breaks the long word across lines; other text is cut.
+                    if (b.type.blockClass != FlexBlockClass.TITLE) return f
+                    s = max(least, min(s, f.scale))
+                    broken = true
+                    break
+                }
                 s = next
             }
-            if (s >= f.scale) return f
+            if (s >= f.scale && !broken) return f
             val room = ch - f.inset
             val dh = heightOf(b, cw / s) * s
-            val cut = dh > room + 1f || laidOut(b, cw / s).overflow > 0.5f
+            val cut = dh > room + 1f || (!broken && laidOut(b, cw / s).overflow > 0.5f)
             return TileFit(cw, min(dh, room) + f.inset, s, cut, 0, f.inset)
         }
 
@@ -892,7 +1018,9 @@ object FlexPainter {
             return when (b.type.blockClass) {
                 FlexBlockClass.DRAWABLE -> {
                     val sh = shape(b)
-                    max(visibleH(b), visibleArea(b) / min(w, sh.maxW).coerceAtLeast(1f)).coerceAtMost(max(visibleH(b), min(sh.maxH, availH)))
+                    val most = max(visibleH(b), min(sh.maxH, availH))
+                    val own = max(visibleH(b), visibleArea(b) / min(w, sh.maxW).coerceAtLeast(1f))
+                    (if (b.id == leadPhoto) max(own, LEAD_PHOTO_SHARE * availH) else own).coerceAtMost(most)
                 }
                 FlexBlockClass.STATISTIC -> {
                     val st = stat(b) ?: return 0f
@@ -1098,7 +1226,7 @@ object FlexPainter {
         for (found in quick.tried.sortedBy { it.score }) if (better(found.spec)) return best
         val live = held.mapNotNull { probe.byId[it] }
         budgetTree(probe.m, spec.style, live)?.let { better(withLayout(spec, probe.drawable, live, it)) }
-        if (best == null && better(autoAlign(spec, content, assets, rescale = false).spec)) return best
+        if (best == null && better(autoAlign(spec, content, assets).spec)) return best
         return best
     }
 
@@ -1384,8 +1512,8 @@ object FlexPainter {
         return Search(spec, content, assets, reading).score(p)
     }
 
-    /** [rescale]: best fit may also change the card's Module size ([scaled]); off for the automatic rescue, which must not touch what the person set. */
-    fun autoAlign(spec: FlexSpec, content: FlexContent, assets: FlexAssets, rescale: Boolean = true): FlexAutoResult {
+    /** Best fit never changes the card's Module size: sizes follow roles (see [FlexRole]), and the poster steps down by itself when its content does not fit. */
+    fun autoAlign(spec: FlexSpec, content: FlexContent, assets: FlexAssets): FlexAutoResult {
         if (spec.style.layoutMode == FlexLayoutMode.FREE) return FlexAutoResult(spec, false, "Free mode is placed by hand")
         val before = plan(spec, content, assets)
         val probe = Search(spec, content, assets, emptyList())
@@ -1401,55 +1529,16 @@ object FlexPainter {
                 chosen = Found(kept, p, search.score(p))
             }
         }
-        val rescaled = if (rescale) scaled(spec, chosen, content, assets, reading) else chosen
-        val resized = rescaled.spec.style.moduleScale != spec.style.moduleScale
-        chosen = rescaled
         if (chosen.spec == spec) return FlexAutoResult(spec, false, "Already the best fit", others)
         if (before.hidden.isEmpty() && !holdsAsMuch(spec, chosen.spec, content, assets)) return FlexAutoResult(spec, false, "Already the best fit", others)
         val now = search.score(before)
-        if (!resized && now - chosen.score < 0.005 && before.hidden.size <= chosen.plan.hidden.size) return FlexAutoResult(spec, false, "Already the best fit", others)
+        if (now - chosen.score < 0.005 && before.hidden.size <= chosen.plan.hidden.size) return FlexAutoResult(spec, false, "Already the best fit", others)
         val message = when {
             chosen.plan.hidden.size > before.hidden.size -> "Aligned; ${chosen.plan.hidden.size} block(s) don't fit this size"
             chosen.plan.minScale < LIMIT_SCALE + 0.05f -> "Aligned; it's a tight fit"
             else -> "Aligned"
         }
         return FlexAutoResult(chosen.spec, true, message, others)
-    }
-
-    /** The least Module size best fit chooses (a card the person set lower is not rescaled at all): the smallest text stays as large as [MIN_TILE_SCALE] allows. */
-    private const val WAND_MIN = 0.8f
-
-    /** How many Module sizes best fit tries between its least and [FLEX_MODULE_MAX] (besides the card's own). */
-    private const val WAND_TRIES = 6
-
-    /**
-     * Best fit also chooses the card's content scale: the Module size ([FlexStyle.moduleScale], the slider in the
-     * Layout section, saved with the card's style) that [TileScale] finds leaves the least of the card empty with
-     * nothing clipped or hidden, for the tiling [found] (laid out again at each size, which is cheap next to the search
-     * that found it). A size at which text would be drawn smaller than [MIN_TILE_SCALE] of the person's own
-     * size is not tried. A fixed card size only: a Free size card grows with its content. And only while the person has
-     * not moved the Module size slider ([FlexStyle.moduleScaleSet]): a size they set is kept, the wand only rearranges.
-     * A size best fit chose earlier is not theirs, so it does not lock the card (nor lower the floors, which are the
-     * default size's).
-     */
-    private fun scaled(spec: FlexSpec, found: Found, content: FlexContent, assets: FlexAssets, reading: List<Int>): Found {
-        if (spec.style.aspect == FlexAspect.FREE) return found
-        val base = spec.style.moduleScale
-        if (spec.style.moduleScaleSet) return found
-        val sizes = TileScale.candidates(base, WAND_MIN, FLEX_MODULE_MAX, WAND_TRIES)
-        val least = MIN_TILE_SCALE
-        val pick = TileScale.choose(sizes, base) { size ->
-            val next = found.spec.copy(style = found.spec.style.copy(moduleScale = size))
-            val p = plan(next, content, assets)
-            val covered = p.boxes.sumOf { it.width.toDouble() * it.height } / (p.contentWidth.toDouble() * p.contentHeight).coerceAtLeast(1.0)
-            val clipped = (if (p.clipped) 1 else 0) + max(0, p.hidden.size - found.plan.hidden.size)
-            val small = belowLeast(next, content, assets, p) + (if (size * p.minScale < least - 0.012f) 1 else 0)
-            TileScaleResult(1.0 - covered, clipped, small)
-        } ?: return found
-        if (pick.scale == base) return found
-        val next = found.spec.copy(style = found.spec.style.copy(moduleScale = pick.scale))
-        val p = plan(next, content, assets)
-        return Found(next, p, Search(next, content, assets, reading).score(p))
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1564,7 +1653,8 @@ object FlexPainter {
         plan: FlexPlan = plan(spec, content, assets),
         poses: FlexPoses? = null
     ) {
-        val st = spec.style
+        // A plan held at an earlier Module size (see [plan]) is drawn at that size.
+        val st = if (plan.moduleScale > 0f && plan.moduleScale != spec.style.moduleScale) spec.style.copy(moduleScale = plan.moduleScale) else spec.style
         val w = plan.width
         val h = plan.height
         val outer = canvas.save()
@@ -1577,6 +1667,9 @@ object FlexPainter {
         val layer = if (rounded) canvas.saveLayer(0f, 0f, w, h, null) else -1
 
         val ctx = Ctx(canvas, st, assets).also { it.fieldW = w; it.fieldH = h; it.cardW = w; it.cardH = h }
+        ctx.kit.heroFloor = heroFloorOf(spec)
+        ctx.kit.heroCap = heroCapOf(spec)
+        ctx.kit.titleCap = plan.titleCap
         val runtime = ctx.runtime
         if (runtime != null) {
             ctx.kit.backdrop.reset(st, assets.background, w, h)
@@ -1770,6 +1863,8 @@ object FlexPainter {
         val width: Float,
         val centered: Boolean,
         val rightAligned: Boolean,
+        /** How its lines break ([Layout.BREAK_STRATEGY_BALANCED] for titles). */
+        val strategy: Int,
         /** A formatted text (compared by identity): its runs carry their colours, so two of them never share a layout. */
         val tag: Any? = null
     )
@@ -1781,6 +1876,14 @@ object FlexPainter {
      * at the same time), so nothing in it needs a lock.
      */
     private class Kit {
+        /** The size (in card pixels) a title is kept at least at because a hero number is on the poster; 0 without one. Set by [plan], [planFree] and [draw]. */
+        var heroFloor = 0f
+
+        /** The most a hero number is drawn at, in card pixels at the standard module size: its title's size when that is smaller than the hero role. */
+        var heroCap = Float.MAX_VALUE
+
+        /** The biggest step a header's title is drawn at (see [FlexPlan.titleCap]). Set by [plan] and [draw]. */
+        var titleCap = 1f
         val inks = HashMap<InkKey, TextPaint>()
         val layouts = HashMap<LayoutKey, Laid>()
         val scratch = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -1837,16 +1940,24 @@ object FlexPainter {
 
         /** [s] as the poster's style shows text of [role] on the card being drawn: its template, case and colours. Plain: [s]. */
         fun text(role: FlexTextRole, s: String): CharSequence {
-            val f = runtime ?: return s
+            val g = glued(s)
+            val f = runtime ?: return g
             if (kit.styledTexts.size > KIT_LAYOUTS) kit.styledTexts.clear()
-            return f.styled(kit.styledTexts, role, tile, s, true)
+            return f.styled(kit.styledTexts, role, tile, g, true, bodyPx())
         }
+
+        /** The body text size in the units of the paints ([ink]): what a poster style's small tags are kept under. */
+        private fun bodyPx(): Float = FlexRole.design(FlexRole.BODY) * st.textScale
+
+        /** How wide [s] is on one line drawn with [p]: a formatted text's small tags count at their own size. */
+        fun width(s: CharSequence, p: TextPaint): Float = (s as? FormattedText)?.width(p) ?: p.measureText(s.toString())
 
         /** As [text] but without the template: only the poster style's case and text colour apply (labels that must stay as short as they are). */
         fun tone(role: FlexTextRole, s: String): CharSequence {
-            val f = runtime ?: return s
+            val g = glued(s)
+            val f = runtime ?: return g
             if (kit.styledTexts.size > KIT_LAYOUTS) kit.styledTexts.clear()
-            return f.styled(kit.styledTexts, role, tile, s, false)
+            return f.styled(kit.styledTexts, role, tile, g, false)
         }
 
         /** [a] and [b] (either may be null) with [sep] between, keeping any formatted colours. */
@@ -1975,7 +2086,8 @@ object FlexPainter {
             return q
         }
 
-        fun kicker(role: FlexTextRole = FlexTextRole.KICKER): TextPaint = ink(28f, true, st.accent, 1f, 0.12f, role)
+        /** The small accent line (a chart's heading, a stat card's kicker); [size] is a design size, pass [role] sizes through [roleSize]. */
+        fun kicker(role: FlexTextRole = FlexTextRole.KICKER, size: Float = 28f): TextPaint = ink(size, true, st.accent, 1f, 0.12f, role)
 
         fun lineH(p: Paint): Float = p.descent() - p.ascent()
 
@@ -1983,17 +2095,23 @@ object FlexPainter {
          * Text wrapped in a box [width] wide, on whole words only: no hyphens, no ellipsis, no line limit (a tile that
          * is too small shrinks its content or is cut, it never drops words). A word is never broken: when the box is
          * narrower than the longest word, the text is laid out as wide as that word (and cut at the tile's edge),
-         * and a dry run notes how much wider the box must be.
+         * and a dry run notes how much wider the box must be. Lines break for the best paragraph
+         * ([Layout.BREAK_STRATEGY_HIGH_QUALITY]); a title passes [Layout.BREAK_STRATEGY_BALANCED] so its lines come out
+         * about as long as each other.
          */
-        fun layout(s: CharSequence, p: TextPaint, width: Float, centered: Boolean, rightAligned: Boolean = right): Lines {
+        fun layout(
+            s: CharSequence, p: TextPaint, width: Float, centered: Boolean, rightAligned: Boolean = right,
+            strategy: Int = Layout.BREAK_STRATEGY_HIGH_QUALITY
+        ): Lines {
             val fm = s as? FormattedText
-            val key = LayoutKey(s.toString(), p, width, centered, rightAligned, fm)
+            val key = LayoutKey(s.toString(), p, width, centered, rightAligned, strategy, fm)
             kit.layouts[key]?.let { hit ->
                 if (dry && hit.widest > width) overflow = max(overflow, hit.widest - width)
                 return hit.lines
             }
             var widest = 0f
-            for (word in s.split(' ', '\n', '\t')) if (word.isNotEmpty()) widest = max(widest, p.measureText(word))
+            if (fm != null && fm.hasSmall) widest = fm.widestWord(p)
+            else for (word in s.split(' ', '\n', '\t')) if (word.isNotEmpty()) widest = max(widest, p.measureText(word))
             if (dry && widest > width) overflow = max(overflow, widest - width)
             val lw = if (widest > width + 1f) width else max(width, widest + 0.5f)
             val src: CharSequence = fm?.spanned ?: s
@@ -2006,6 +2124,7 @@ object FlexPainter {
                     }
                 )
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                .setBreakStrategy(strategy)
                 .setIncludePad(false)
                 .build()
             // A layout wider than its box overflows on the side its alignment points away from.
@@ -2032,9 +2151,12 @@ object FlexPainter {
         }
 
         /** Wrapped text in a box; returns its height. */
-        fun para(s: CharSequence, p: TextPaint, x: Float, y: Float, width: Float, centered: Boolean = center): Float {
+        fun para(
+            s: CharSequence, p: TextPaint, x: Float, y: Float, width: Float, centered: Boolean = center,
+            strategy: Int = Layout.BREAK_STRATEGY_HIGH_QUALITY
+        ): Float {
             if (s.isBlank()) return 0f
-            val l = layout(s, p, width, centered)
+            val l = layout(s, p, width, centered, right, strategy)
             drawLayout(l, x, y)
             return l.height.toFloat()
         }
@@ -2060,7 +2182,7 @@ object FlexPainter {
                 canvas.drawText(s.toString(), x, baseline, aligned(p, align))
                 return
             }
-            val total = p.measureText(s.plain)
+            val total = s.width(p)
             val x0 = when (align) {
                 Paint.Align.LEFT -> x
                 Paint.Align.CENTER -> x - total / 2f
@@ -2071,10 +2193,11 @@ object FlexPainter {
             var off = 0f
             for (i in s.segs.indices) {
                 val seg = s.segs[i]
-                if (seg.text.isEmpty()) continue
+                if (seg.text.isEmpty() || seg.para != 0 && seg.text == "\n") continue
                 s.styleRun(i, q)
+                s.sizeRun(i, q)
                 canvas.drawText(seg.text, x0 + off, baseline, q)
-                off += p.measureText(seg.text)
+                off += q.measureText(seg.text)
                 // Back to the paint's own colour for the next run.
                 q.set(p)
                 q.textAlign = Paint.Align.LEFT
@@ -2605,6 +2728,23 @@ object FlexPainter {
     /** How big a block's content is drawn before any fitting: its own size on top of the standard module scale. */
     private fun scaleOf(c: Ctx, b: FlexBlock): Float = b.size * FLEX_MODULE_SCALE * c.st.moduleScale
 
+    /** The design size of a paint that comes out at [px] card pixels at the standard module size (see [FlexRole]). */
+    private fun roleSize(px: Float): Float = FlexRole.design(px)
+
+    private const val NBSP = "\u00A0"
+    private val NUMBER_UNIT = Regex("(?<=[0-9]) (?=[\\p{L}%°])")
+
+    /**
+     * [s] with a number kept on the same line as its unit ("100 kg × 5", "12 Nov", "3 sets" never break inside) and a
+     * longer text's last two words kept together (no lone last word), by non-breaking spaces. Only spaces change.
+     */
+    private fun glued(s: String): String {
+        var out = if (s.indexOf(' ') < 0) s else NUMBER_UNIT.replace(s, NBSP).replace(" × ", "${NBSP}×${NBSP}")
+        val at = out.lastIndexOf(' ')
+        if (out.length > 40 && at > 0 && out.indexOf('\n') < 0) out = out.substring(0, at) + NBSP + out.substring(at + 1)
+        return out
+    }
+
     /**
      * A block, at its own size ([scaleOf]): everything inside scales together, so the box it takes
      * grows or shrinks with it and the card lays out around it.
@@ -2658,7 +2798,7 @@ object FlexPainter {
     private fun fmtDate(ms: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))
     private fun fmtDay(ms: Long): String = SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
     private fun one(v: Double): String = formatWeight((v * 10.0).roundToLong() / 10.0)
-    private fun setText(l: FlexLiftItem): String = "${formatWeight(l.weightKg)} kg × ${l.reps}"
+    private fun setText(l: FlexLiftItem): String = "${formatWeight(l.weightKg)}${NBSP}kg${NBSP}×${NBSP}${l.reps}"
     /** What an estimated 1RM was worked out from, e.g. "Calculated from 100 kg × 5 @ RPE 9". */
     private fun calcFrom(l: FlexLiftItem): String = "Calculated from ${calcSet(l)}"
     private fun calcSet(l: FlexLiftItem): String = setText(l) + (l.rpe?.let { " @ RPE ${formatWeight(it)}" } ?: "")
@@ -2676,14 +2816,14 @@ object FlexPainter {
      */
     private fun numberUnitWidth(c: Ctx, num: String, unit: String, size: Float, reference: String): Float {
         val numP = c.ink(size, true, c.st.accent)
-        val unitP = c.ink(30f, false, c.st.textColor, 0.7f)
+        val unitP = c.ink(roleSize(FlexRole.BODY), false, c.st.textColor, 0.7f)
         return max(numP.measureText(num), numP.measureText(reference)) + unitP.measureText(unit) + 12f
     }
 
     /** A big number with a small unit after it, sharing a baseline, placed per the block's alignment; returns its height. */
     private fun numberWithUnit(c: Ctx, x: Float, w: Float, y: Float, num: String, unit: String, size: Float): Float {
         val st = c.st
-        val unitP = c.ink(30f, false, st.textColor, 0.7f)
+        val unitP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.7f)
         val numP = c.ink(size, true, st.accent)
         val numW = numP.measureText(num)
         val unitW = unitP.measureText(unit) + 12f
@@ -2843,24 +2983,24 @@ object FlexPainter {
 
     /** A kicker line above the cells, e.g. "TOP SETS". */
     private fun headingCell(c: Ctx, text: String): StatCell {
-        val p = c.kicker()
+        val p = c.kicker(size = roleSize(FlexRole.BODY))
         val shown = c.text(FlexTextRole.KICKER, text)
-        return StatCell(p.measureText(shown.toString()), c.lineH(p)) { x, y, w, _ -> aligned(c, shown, p, x, w, y) }
+        return StatCell(c.width(shown, p), c.lineH(p)) { x, y, w, _ -> aligned(c, shown, p, x, w, y) }
     }
 
     /** A row of a list: a name (and a detail under it) on the left, a value on the right. */
-    private fun liftRow(c: Ctx, name: String, meta: String?, right: String, rightSize: Float): StatCell {
+    private fun liftRow(c: Ctx, name: String, meta: String?, right: String): StatCell {
         val st = c.st
-        val nameP = c.ink(36f, true, st.textColor, role = FlexTextRole.LIST_TITLE)
-        val metaP = c.ink(26f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
-        val rightP = c.ink(rightSize, true, st.accent, role = FlexTextRole.STAT_VALUE)
+        val nameP = c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.LIST_TITLE)
+        val metaP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val rightP = c.ink(roleSize(FlexRole.BODY), true, st.accent, role = FlexTextRole.STAT_VALUE)
         val nameT = c.text(FlexTextRole.LIST_TITLE, name)
         val metaT = meta?.let { c.text(FlexTextRole.LIST_DETAIL, it) }
         val rightT = c.text(FlexTextRole.STAT_VALUE, right)
-        val textW = max(nameP.measureText(nameT.toString()), metaT?.let { metaP.measureText(it.toString()) } ?: 0f)
+        val textW = max(c.width(nameT, nameP), metaT?.let { c.width(it, metaP) } ?: 0f)
         val textH = c.lineH(nameP) + (if (metaT != null) c.lineH(metaP) + 4f else 0f)
         val rowH = max(textH, c.lineH(rightP))
-        return StatCell(textW + 24f + rightP.measureText(rightT.toString()), rowH) { x, y, w, h ->
+        return StatCell(textW + 24f + c.width(rightT, rightP), rowH) { x, y, w, h ->
             val ty = y + (h - textH) / 2f
             c.line(nameT, nameP, x, ty, Paint.Align.LEFT)
             if (metaT != null) c.line(metaT, metaP, x, ty + c.lineH(nameP) + 4f, Paint.Align.LEFT)
@@ -2885,16 +3025,16 @@ object FlexPainter {
         val logo = s.logoUri?.let { c.assets.images[it] }
         val avatar = if (logo != null) 96f else 0f
         val gapX = if (logo != null) 24f else 0f
-        val numP = c.ink(80f, true, st.accent)
-        val unitP = c.ink(28f, false, st.textColor, 0.7f)
-        val nameP = c.ink(40f, true, st.textColor, role = FlexTextRole.LIST_TITLE)
-        val subP = c.ink(26f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val numP = c.ink(roleSize(FlexRole.STAT), true, st.accent)
+        val unitP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.7f)
+        val nameP = c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.LIST_TITLE)
+        val subP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val num = s.days.toString()
         val unit = if (s.days == 1) "day" else "days"
         val nameT = c.text(FlexTextRole.LIST_TITLE, s.name)
         val sub = if (b.flag && s.longest > 0) c.text(FlexTextRole.LIST_DETAIL, "Longest run: ${s.longest} days") else null
         val rightW = max(max(numP.measureText(num), numP.measureText("000")), unitP.measureText(unit))
-        val textW = max(nameP.measureText(nameT.toString()), sub?.let { subP.measureText(it.toString()) } ?: 0f)
+        val textW = max(c.width(nameT, nameP), sub?.let { c.width(it, subP) } ?: 0f)
         val textH = c.lineH(nameP) + (if (sub != null) c.lineH(subP) + 8f else 0f)
         val rightH = c.lineH(numP) + c.lineH(unitP) - 8f
         return StatCell(avatar + gapX + textW + 28f + rightW, max(max(textH, avatar), rightH)) { x, y, w, h ->
@@ -2914,19 +3054,19 @@ object FlexPainter {
 
     private fun streakTile(c: Ctx, b: FlexBlock, s: FlexStreakItem): StatCell {
         val st = c.st
-        val nameP = c.ink(32f, true, st.textColor, 0.85f, role = FlexTextRole.LIST_TITLE)
-        val numP = c.ink(110f, true, st.accent)
-        val longP = c.ink(24f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val nameP = c.ink(roleSize(FlexRole.BODY), true, st.textColor, 0.85f, role = FlexTextRole.LIST_TITLE)
+        val numP = c.ink(roleSize(FlexRole.STAT), true, st.accent)
+        val longP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val num = s.days.toString()
         val unit = if (s.days == 1) "day" else "days"
         val nameT = c.text(FlexTextRole.LIST_TITLE, s.name)
         val longest = if (b.flag && s.longest > 0) c.text(FlexTextRole.LIST_DETAIL, "Longest ${s.longest}") else null
-        val minW = maxOf(nameP.measureText(nameT.toString()), numberUnitWidth(c, num, unit, 110f, "000"), longest?.let { longP.measureText(it.toString()) } ?: 0f)
+        val minW = maxOf(c.width(nameT, nameP), numberUnitWidth(c, num, unit, roleSize(FlexRole.STAT), "000"), longest?.let { c.width(it, longP) } ?: 0f)
         val h = c.lineH(nameP) + 8f + c.lineH(numP) + (if (longest != null) 8f + c.lineH(longP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
             cy += aligned(c, nameT, nameP, x, w, cy) + 8f
-            cy += numberWithUnit(c, x, w, cy, num, unit, 110f)
+            cy += numberWithUnit(c, x, w, cy, num, unit, roleSize(FlexRole.STAT))
             if (longest != null) aligned(c, longest, longP, x, w, cy + 8f)
         }
     }
@@ -2934,16 +3074,16 @@ object FlexPainter {
     private fun streakHero(c: Ctx, b: FlexBlock, s: FlexStreakItem): StatCell {
         val st = c.st
         val name = c.text(FlexTextRole.KICKER, s.name.uppercase())
-        val nameP = c.ink(34f, true, st.accent, 1f, 0.08f, FlexTextRole.KICKER)
+        val nameP = c.ink(roleSize(FlexRole.BODY), true, st.accent, 1f, 0.08f, FlexTextRole.KICKER)
         val num = s.days.toString()
-        val numP = c.ink(300f, true, st.accent)
+        val numP = c.ink(heroSize(c), true, st.accent)
         val days = c.text(FlexTextRole.STAT_LABEL, if (s.days == 1) "DAY" else "DAYS")
-        val daysP = c.ink(44f, true, st.textColor, 0.8f, 0.2f, FlexTextRole.STAT_LABEL)
+        val daysP = c.ink(roleSize(FlexRole.BODY), true, st.textColor, 0.8f, 0.2f, FlexTextRole.STAT_LABEL)
         val longest = if (b.flag && s.longest > 0) c.text(FlexTextRole.LIST_DETAIL, "Longest run: ${s.longest} days") else null
-        val longP = c.ink(30f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val longP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val minW = maxOf(
-            nameP.measureText(name.toString()), max(numP.measureText(num), numP.measureText("000")),
-            daysP.measureText(days.toString()), longest?.let { longP.measureText(it.toString()) } ?: 0f
+            c.width(name, nameP), max(numP.measureText(num), numP.measureText("000")),
+            c.width(days, daysP), longest?.let { c.width(it, longP) } ?: 0f
         )
         val h = c.lineH(nameP) + 4f + c.lineH(numP) + c.lineH(daysP) + (if (longest != null) 12f + c.lineH(longP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
@@ -2962,24 +3102,24 @@ object FlexPainter {
         if (items.isEmpty()) return null
         if (b.variant == 0) return StatBlock(listOf(topSetHero(c, b, items.first())), 1)
         return StatBlock(
-            items.map { liftRow(c, it.name, if (b.flag) liftMeta(it) else null, setText(it), 42f) }, 1,
+            items.map { liftRow(c, it.name, if (b.flag) liftMeta(it) else null, setText(it)) }, 1,
             heading = headingCell(c, "TOP SETS"), gapY = 28f, cellPanels = false, outerPanel = true, rules = true
         )
     }
 
     private fun topSetHero(c: Ctx, b: FlexBlock, l: FlexLiftItem): StatCell {
         val st = c.st
-        val kickerP = c.kicker()
-        val nameP = c.ink(40f, true, st.textColor, 0.9f, role = FlexTextRole.LIST_TITLE)
+        val kickerP = c.kicker(size = roleSize(FlexRole.BODY))
+        val nameP = c.ink(roleSize(FlexRole.BODY), true, st.textColor, 0.9f, role = FlexTextRole.LIST_TITLE)
         val big = setText(l)
-        val bigP = c.ink(130f, true, st.accent, role = FlexTextRole.STAT_VALUE)
+        val bigP = c.ink(heroSize(c), true, st.accent, role = FlexTextRole.STAT_VALUE)
         val kickerT = c.text(FlexTextRole.KICKER, "TOP SET")
         val nameT = c.text(FlexTextRole.LIST_TITLE, l.name)
         val meta = if (b.flag) c.text(FlexTextRole.LIST_DETAIL, liftMeta(l)) else null
-        val metaP = c.ink(30f, false, st.textColor, 0.7f, role = FlexTextRole.LIST_DETAIL)
+        val metaP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.7f, role = FlexTextRole.LIST_DETAIL)
         val minW = maxOf(
-            kickerP.measureText(kickerT.toString()), nameP.measureText(nameT.toString()),
-            max(bigP.measureText(big), bigP.measureText("000.0 kg × 00")), meta?.let { metaP.measureText(it.toString()) } ?: 0f
+            c.width(kickerT, kickerP), c.width(nameT, nameP),
+            max(bigP.measureText(big), bigP.measureText("000.0 kg × 00")), meta?.let { c.width(it, metaP) } ?: 0f
         )
         val h = c.lineH(kickerP) + 8f + c.lineH(nameP) + 8f + c.lineH(bigP) + (if (meta != null) 8f + c.lineH(metaP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
@@ -3000,7 +3140,7 @@ object FlexPainter {
             0 -> StatBlock(listOf(oneRmHero(c, b, items.first())), 1)
             2 -> StatBlock(items.map { oneRmTile(c, b, it) }, 2)
             else -> StatBlock(
-                items.map { liftRow(c, it.name, if (b.flag) calcFrom(it) else null, "${one(it.e1rm)} kg", 52f) }, 1,
+                items.map { liftRow(c, it.name, if (b.flag) calcFrom(it) else null, "${one(it.e1rm)} kg") }, 1,
                 heading = headingCell(c, "ESTIMATED 1RM"), gapY = 28f, cellPanels = false, outerPanel = true, rules = true
             )
         }
@@ -3008,23 +3148,23 @@ object FlexPainter {
 
     private fun oneRmHero(c: Ctx, b: FlexBlock, l: FlexLiftItem): StatCell {
         val st = c.st
-        val kickerP = c.kicker()
+        val kickerP = c.kicker(size = roleSize(FlexRole.BODY))
         val num = one(l.e1rm)
-        val nameP = c.ink(42f, true, st.textColor, role = FlexTextRole.LIST_TITLE)
+        val nameP = c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.LIST_TITLE)
         val kickerT = c.text(FlexTextRole.KICKER, "ESTIMATED 1RM")
         val nameT = c.text(FlexTextRole.LIST_TITLE, l.name)
         val calc = if (b.flag) c.text(FlexTextRole.LIST_DETAIL, calcFrom(l)) else null
-        val calcP = c.ink(30f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val calcP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val minW = maxOf(
-            kickerP.measureText(kickerT.toString()), numberUnitWidth(c, num, "kg", 260f, "000.0"),
-            nameP.measureText(nameT.toString()), calc?.let { calcP.measureText(it.toString()) } ?: 0f
+            c.width(kickerT, kickerP), numberUnitWidth(c, num, "kg", heroSize(c), "000.0"),
+            c.width(nameT, nameP), calc?.let { c.width(it, calcP) } ?: 0f
         )
-        val h = c.lineH(kickerP) + 8f + c.lineH(c.ink(260f, true, st.accent)) + 8f + c.lineH(nameP) +
+        val h = c.lineH(kickerP) + 8f + c.lineH(c.ink(heroSize(c), true, st.accent)) + 8f + c.lineH(nameP) +
             (if (calc != null) 8f + c.lineH(calcP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
             cy += aligned(c, kickerT, kickerP, x, w, cy) + 8f
-            cy += numberWithUnit(c, x, w, cy, num, "kg", 260f) + 8f
+            cy += numberWithUnit(c, x, w, cy, num, "kg", heroSize(c)) + 8f
             cy += aligned(c, nameT, nameP, x, w, cy)
             if (calc != null) aligned(c, calc, calcP, x, w, cy + 8f)
         }
@@ -3032,18 +3172,18 @@ object FlexPainter {
 
     private fun oneRmTile(c: Ctx, b: FlexBlock, l: FlexLiftItem): StatCell {
         val st = c.st
-        val nameP = c.ink(30f, true, st.textColor, 0.85f, role = FlexTextRole.LIST_TITLE)
+        val nameP = c.ink(roleSize(FlexRole.BODY), true, st.textColor, 0.85f, role = FlexTextRole.LIST_TITLE)
         val num = one(l.e1rm)
-        val calcP = c.ink(24f, false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val calcP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
         val nameT = c.text(FlexTextRole.LIST_TITLE, l.name)
         // "Calculated from" and the set it came from are two labels, each on its own line: neither ever wraps.
         val calc = if (b.flag) listOf(c.text(FlexTextRole.LIST_DETAIL, "Calculated from"), c.text(FlexTextRole.LIST_DETAIL, calcSet(l))) else emptyList()
-        val minW = maxOf(nameP.measureText(nameT.toString()), numberUnitWidth(c, num, "kg", 100f, "000.0"), calc.maxOfOrNull { calcP.measureText(it.toString()) } ?: 0f)
-        val h = c.lineH(nameP) + 8f + c.lineH(c.ink(100f, true, st.accent)) + (if (calc.isNotEmpty()) 8f + calc.size * c.lineH(calcP) else 0f)
+        val minW = maxOf(c.width(nameT, nameP), numberUnitWidth(c, num, "kg", roleSize(FlexRole.STAT), "000.0"), calc.maxOfOrNull { c.width(it, calcP) } ?: 0f)
+        val h = c.lineH(nameP) + 8f + c.lineH(c.ink(roleSize(FlexRole.STAT), true, st.accent)) + (if (calc.isNotEmpty()) 8f + calc.size * c.lineH(calcP) else 0f)
         return StatCell(minW, h) { x, y, w, _ ->
             var cy = y
             cy += aligned(c, nameT, nameP, x, w, cy) + 8f
-            cy += numberWithUnit(c, x, w, cy, num, "kg", 100f)
+            cy += numberWithUnit(c, x, w, cy, num, "kg", roleSize(FlexRole.STAT))
             if (calc.isNotEmpty()) cy += 8f
             for (line in calc) cy += aligned(c, line, calcP, x, w, cy)
         }
@@ -3060,10 +3200,10 @@ object FlexPainter {
         val head = if (which.isNotBlank()) headingCell(c, which.uppercase()) else null
         if (b.variant == 1) {
             // One line: the stats as one sentence, which breaks only between stats when it is too long.
-            val p = c.ink(44f, true, st.textColor, role = FlexTextRole.STAT_VALUE)
+            val p = c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.STAT_VALUE)
             val cells = stats.map { s ->
                 val text = c.text(FlexTextRole.STAT_VALUE, "${s.value} ${s.label.lowercase()}")
-                StatCell(p.measureText(text.toString()), c.lineH(p)) { x, y, _, _ -> c.line(text, p, x, y, Paint.Align.LEFT) }
+                StatCell(c.width(text, p), c.lineH(p)) { x, y, _, _ -> c.line(text, p, x, y, Paint.Align.LEFT) }
             }
             return StatBlock(cells, stats.size, heading = head, gapY = 0f, cellPanels = false, separator = "  ·  ", sepPaint = p)
         }
@@ -3073,12 +3213,12 @@ object FlexPainter {
             n == 4 -> 2
             else -> 3
         }
-        val valueP = c.ink(50f, true, st.accent, role = FlexTextRole.STAT_VALUE)
-        val labelP = c.ink(24f, false, st.textColor, 0.65f, 0.08f, FlexTextRole.STAT_LABEL)
+        val valueP = c.ink(roleSize(FlexRole.STAT), true, st.accent, role = FlexTextRole.STAT_VALUE)
+        val labelP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, 0.08f, FlexTextRole.STAT_LABEL)
         val cells = stats.map { s ->
             val label = c.text(FlexTextRole.STAT_LABEL, s.label.uppercase())
             val value = c.text(FlexTextRole.STAT_VALUE, s.value)
-            val minW = max(max(valueP.measureText(value.toString()), valueP.measureText("00,000 kg")), labelP.measureText(label.toString()))
+            val minW = max(c.width(value, valueP), c.width(label, labelP))
             StatCell(minW, c.lineH(valueP) + 4f + c.lineH(labelP)) { x, y, w, _ ->
                 c.line(value, valueP, x + w / 2f, y, Paint.Align.CENTER)
                 c.line(label, labelP, x + w / 2f, y + c.lineH(valueP) + 4f, Paint.Align.CENTER)
@@ -3091,31 +3231,73 @@ object FlexPainter {
     // Titles and text
     // -----------------------------------------------------------------------------------------
 
+    /** The design size of a title card's title: Standard is the title role, Huge a quarter bigger, Compact the statistic role. */
+    private fun titleSize(b: FlexBlock): Float = roleSize(titleRole(b))
+
+    /** A title card's title in card pixels at the standard module size. */
+    private fun titleRole(b: FlexBlock): Float = when (b.variant) {
+        1 -> FlexRole.TITLE * 1.25f
+        2 -> FlexRole.STAT
+        else -> FlexRole.TITLE
+    }
+
+    /**
+     * How much of its role size a header's title is drawn at in a box [w] wide: the biggest of [FlexRole.TITLE_STEPS]
+     * (none that would put the title below the statistic role) at which it takes two lines at most and its longest
+     * word fits, the smallest step when none does. The kicker and the subtitle do not follow it, they stay at the
+     * body role.
+     */
+    private fun titleStep(c: Ctx, b: FlexBlock, shown: CharSequence, w: Float): Float {
+        val least = max(FlexRole.STAT, c.kit.heroFloor) - 0.5f
+        val all = FlexRole.TITLE_STEPS.filter { titleRole(b) * it >= least }.ifEmpty { listOf(1f) }
+        val steps = all.filter { it <= c.kit.titleCap + 0.001f }.ifEmpty { listOf(all.last()) }
+        val words = shown.split(' ', '\n', '\t')
+        val fm = shown as? FormattedText
+        // The tag lines of a corners template are not lines of the title, and small tags are no words of its size.
+        val tagLines = fm?.tagLines ?: 0
+        val overflow = c.overflow
+        val step = steps.firstOrNull { step ->
+            val paint = c.ink(titleSize(b) * step, true, c.st.textColor, role = FlexTextRole.TITLE)
+            val wordsFit = if (fm != null && fm.hasSmall) fm.widestWord(paint) <= w + 0.5f else words.none { paint.measureText(it) > w + 0.5f }
+            wordsFit &&
+                c.layout(shown, paint, w, false, strategy = Layout.BREAK_STRATEGY_BALANCED).layout.lineCount - tagLines <= 2
+        } ?: steps.last()
+        c.overflow = overflow
+        return step
+    }
+
     private fun header(c: Ctx, b: FlexBlock, ct: FlexContent, x: Float, y: Float, w: Float): Float {
         val st = c.st
         val title = b.text.ifBlank { ct.title }
         var h = 0f
         if (ct.kicker.isNotBlank()) {
-            h += c.para(c.text(FlexTextRole.KICKER, ct.kicker.uppercase()), c.ink(30f, true, st.accent, 1f, 0.12f, FlexTextRole.KICKER), x, y + h, w)
+            h += c.para(c.text(FlexTextRole.KICKER, ct.kicker.uppercase()), c.ink(roleSize(FlexRole.BODY), true, st.accent, 1f, 0.12f, FlexTextRole.KICKER), x, y + h, w)
             h += 16f
         }
         if (title.isNotBlank()) {
-            val size = when (b.variant) {
-                1 -> 124f
-                2 -> 56f
-                else -> 84f
-            }
-            h += c.para(c.text(FlexTextRole.TITLE, title), c.ink(size, true, st.textColor, role = FlexTextRole.TITLE), x, y + h, w)
+            val shown = c.text(FlexTextRole.TITLE, title)
+            val step = titleStep(c, b, shown, w)
+            // A word too long for the box at the smallest step is broken across lines, the tile is not shrunk for it.
+            val overflow = c.overflow
+            h += c.para(shown, c.ink(titleSize(b) * step, true, st.textColor, role = FlexTextRole.TITLE), x, y + h, w, strategy = Layout.BREAK_STRATEGY_BALANCED)
+            c.overflow = overflow
         }
         // The subtitle and the date are two kinds of text, so each gets its own format before they are joined.
-        val sub = c.join(
-            "  ·  ",
-            ct.subtitle.takeIf { it.isNotBlank() }?.let { c.text(FlexTextRole.SUBTITLE, it) },
-            ct.dateText.takeIf { b.flag && it.isNotBlank() }?.let { c.text(FlexTextRole.DATE, it) }
-        )
+        val subT = ct.subtitle.takeIf { it.isNotBlank() }?.let { c.text(FlexTextRole.SUBTITLE, it) }
+        val dateT = ct.dateText.takeIf { b.flag && it.isNotBlank() }?.let { c.text(FlexTextRole.DATE, it) }
+        val subP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.7f, role = FlexTextRole.SUBTITLE)
+        if (subT is FormattedText && subT.tagLines > 0 && dateT != null) {
+            // A subtitle with its tags in the corners has lines of its own, so the date goes under it, not after it.
+            h += 12f
+            h += c.para(subT, subP, x, y + h, w)
+            h += 8f
+            h += c.para(dateT, c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.7f, role = FlexTextRole.DATE), x, y + h, w)
+            return h
+        }
+        val sub = c.join("  ·  ", subT, dateT)
         if (sub.isNotBlank()) {
             h += 12f
-            h += c.para(sub, c.ink(34f, false, st.textColor, 0.7f, role = FlexTextRole.SUBTITLE), x, y + h, w)
+            h += c.para(sub, subP, x, y + h, w)
         }
         return h
     }
@@ -3137,12 +3319,12 @@ object FlexPainter {
                             append(ex.sets.size).append(if (ex.sets.size == 1) " set" else " sets")
                             if (best != null) append(" · ").append(best.text(false))
                         }
-                        val rightP = c.ink(28f, false, st.textColor, 0.75f, role = FlexTextRole.LIST_DETAIL)
+                        val rightP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.75f, role = FlexTextRole.LIST_DETAIL)
                         val rightT = c.text(FlexTextRole.LIST_DETAIL, right)
-                        val rightW = min(rightP.measureText(rightT.toString()), iw * 0.5f)
+                        val rightW = min(c.width(rightT, rightP), iw * 0.5f)
                         // The name keeps at least 100 px beside the sets.
                         c.needs(rightW + 20f + 100f, iw)
-                        val nameL = c.layout(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(34f, true, st.textColor, role = FlexTextRole.LIST_TITLE), (iw - rightW - 20f).coerceAtLeast(100f), false)
+                        val nameL = c.layout(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.LIST_TITLE), (iw - rightW - 20f).coerceAtLeast(100f), false)
                         val rightL = c.layout(rightT, rightP, rightW + 2f, false)
                         val rowH = max(nameL.height, rightL.height).toFloat()
                         c.drawLayout(nameL, ix, iy + h + (rowH - nameL.height) / 2f)
@@ -3150,22 +3332,22 @@ object FlexPainter {
                         h += rowH
                     }
                     2 -> {
-                        h += c.para(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(38f, true, st.textColor, role = FlexTextRole.LIST_TITLE), ix, iy + h, iw)
+                        h += c.para(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.LIST_TITLE), ix, iy + h, iw)
                         if (best != null) {
                             h += 4f
-                            h += c.para(c.text(FlexTextRole.LIST_DETAIL, "Best: ${best.text(b.flag)}"), c.ink(32f, true, st.accent, role = FlexTextRole.LIST_DETAIL), ix, iy + h, iw)
+                            h += c.para(c.text(FlexTextRole.LIST_DETAIL, "Best: ${best.text(b.flag)}"), c.ink(roleSize(FlexRole.BODY), true, st.accent, role = FlexTextRole.LIST_DETAIL), ix, iy + h, iw)
                         }
                     }
                     else -> {
-                        h += c.para(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(40f, true, st.textColor, role = FlexTextRole.LIST_TITLE), ix, iy + h, iw)
+                        h += c.para(c.text(FlexTextRole.LIST_TITLE, ex.name), c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.LIST_TITLE), ix, iy + h, iw)
                         h += 8f
                         val shown = ex.sets.take(8)
-                        val setP = c.ink(30f, false, st.textColor, 0.8f, role = FlexTextRole.LIST_DETAIL)
+                        val setP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.8f, role = FlexTextRole.LIST_DETAIL)
                         shown.forEachIndexed { n, set ->
                             h += c.para(c.text(FlexTextRole.LIST_DETAIL, "${n + 1}.  ${set.text(b.flag)}"), setP, ix, iy + h, iw, false) + 4f
                         }
                         if (ex.sets.size > shown.size) {
-                            h += c.para(c.text(FlexTextRole.LIST_DETAIL, "+ ${ex.sets.size - shown.size} more"), c.ink(26f, false, st.textColor, 0.55f, role = FlexTextRole.LIST_DETAIL), ix, iy + h, iw, false)
+                            h += c.para(c.text(FlexTextRole.LIST_DETAIL, "+ ${ex.sets.size - shown.size} more"), c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.55f, role = FlexTextRole.LIST_DETAIL), ix, iy + h, iw, false)
                         }
                     }
                 }
@@ -3186,15 +3368,15 @@ object FlexPainter {
             items.forEachIndexed { i, r ->
                 if (i > 0) h += if (compact) 12f else 20f
                 val right = if (b.flag) (r.target ?: "${r.sets} sets") else "${r.sets} sets"
-                val rightP = c.ink(if (compact) 30f else 36f, true, st.accent, role = FlexTextRole.LIST_DETAIL)
+                val rightP = c.ink(roleSize(FlexRole.BODY), true, st.accent, role = FlexTextRole.LIST_DETAIL)
                 val rightT = c.text(FlexTextRole.LIST_DETAIL, right)
                 // The target is one line on the right, given at most 45% of the row; the name keeps at least 100 px.
-                val rightFull = rightP.measureText(rightT.toString())
+                val rightFull = c.width(rightT, rightP)
                 c.needs(rightFull / 0.45f, iw)
                 val rightW = min(rightFull, iw * 0.45f)
                 c.needs(rightW + 20f + 100f, iw)
-                val nameL = c.layout(c.text(FlexTextRole.LIST_TITLE, r.name), c.ink(if (compact) 32f else 38f, true, st.textColor, role = FlexTextRole.LIST_TITLE), (iw - rightW - 20f).coerceAtLeast(100f), false)
-                val tagL = if (!compact && !r.tag.isNullOrBlank()) c.layout(c.text(FlexTextRole.LIST_DETAIL, r.tag), c.ink(26f, false, st.textColor, 0.6f, role = FlexTextRole.LIST_DETAIL), iw, false) else null
+                val nameL = c.layout(c.text(FlexTextRole.LIST_TITLE, r.name), c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.LIST_TITLE), (iw - rightW - 20f).coerceAtLeast(100f), false)
+                val tagL = if (!compact && !r.tag.isNullOrBlank()) c.layout(c.text(FlexTextRole.LIST_DETAIL, r.tag), c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.6f, role = FlexTextRole.LIST_DETAIL), iw, false) else null
                 val textH = nameL.height + (tagL?.let { it.height + 4f } ?: 0f)
                 val rowH = max(textH, c.lineH(rightP))
                 val ty = iy + h + (rowH - textH) / 2f
@@ -3252,7 +3434,7 @@ object FlexPainter {
 
     private fun graphHeadW(c: Ctx, g: GraphData): Float {
         val p = c.kicker(FlexTextRole.CHART_LABEL)
-        val widest = g.series.maxOfOrNull { p.measureText(c.text(FlexTextRole.CHART_LABEL, graphTitle(it)).toString()) } ?: 0f
+        val widest = g.series.maxOfOrNull { c.width(c.text(FlexTextRole.CHART_LABEL, graphTitle(it)), p) } ?: 0f
         return if (g.series.size > 1) widest + GRAPH_SWATCH + 12f else widest
     }
 
@@ -3467,24 +3649,24 @@ object FlexPainter {
         if (note.isBlank()) return 0f
         val date = if (b.flag) ct.dateText else ""
         if (b.variant == 1) {
-            var h = c.para(c.text(FlexTextRole.BODY, note), c.ink(46f, false, st.textColor, 0.95f, role = FlexTextRole.BODY), x, y, w)
+            var h = c.para(c.text(FlexTextRole.BODY, note), c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.95f, role = FlexTextRole.BODY), x, y, w)
             if (date.isNotBlank()) {
                 h += 12f
-                h += c.para(c.text(FlexTextRole.DATE, date), c.ink(28f, false, st.textColor, 0.6f, role = FlexTextRole.DATE), x, y + h, w)
+                h += c.para(c.text(FlexTextRole.DATE, date), c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.6f, role = FlexTextRole.DATE), x, y + h, w)
             }
             return h
         }
         return c.panel(x, y, w) { ix, iy, iw ->
-            val markP = c.ink(130f, true, st.accent, role = FlexTextRole.BODY)
+            val markP = c.ink(roleSize(FlexRole.STAT), true, st.accent, role = FlexTextRole.BODY)
             var h = 0f
             val ax = c.alignX(ix, iw)
             val al = c.paintAlign()
             c.line("“", markP, ax, iy, al)
             h += c.lineH(markP) * 0.55f
-            h += c.para(c.text(FlexTextRole.BODY, note), c.ink(46f, false, st.textColor, role = FlexTextRole.BODY), ix, iy + h, iw)
+            h += c.para(c.text(FlexTextRole.BODY, note), c.ink(roleSize(FlexRole.BODY), false, st.textColor, role = FlexTextRole.BODY), ix, iy + h, iw)
             if (date.isNotBlank()) {
                 h += 16f
-                h += c.para(c.join("", "— ", c.text(FlexTextRole.DATE, date)), c.ink(28f, false, st.textColor, 0.6f, role = FlexTextRole.DATE), ix, iy + h, iw)
+                h += c.para(c.join("", "— ", c.text(FlexTextRole.DATE, date)), c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.6f, role = FlexTextRole.DATE), ix, iy + h, iw)
             }
             h
         }
@@ -3498,7 +3680,7 @@ object FlexPainter {
             1 -> {
                 val bar = 8f
                 val gap = 24f
-                val l = c.layout(c.text(FlexTextRole.BODY, s), c.ink(48f, false, st.textColor, role = FlexTextRole.BODY), w - bar - gap, false)
+                val l = c.layout(c.text(FlexTextRole.BODY, s), c.ink(roleSize(FlexRole.BODY), false, st.textColor, role = FlexTextRole.BODY), w - bar - gap, false)
                 if (!c.dry) {
                     c.fill.color = st.accent
                     c.fill.alpha = 255
@@ -3507,8 +3689,8 @@ object FlexPainter {
                 c.drawLayout(l, x + bar + gap, y)
                 l.height.toFloat()
             }
-            2 -> c.para(c.text(FlexTextRole.BODY, s), c.ink(104f, true, st.textColor, role = FlexTextRole.BODY), x, y, w)
-            else -> c.para(c.text(FlexTextRole.BODY, s), c.ink(46f, false, st.textColor, 0.92f, role = FlexTextRole.BODY), x, y, w)
+            2 -> c.para(c.text(FlexTextRole.BODY, s), c.ink(roleSize(FlexRole.STAT), true, st.textColor, role = FlexTextRole.BODY), x, y, w)
+            else -> c.para(c.text(FlexTextRole.BODY, s), c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.92f, role = FlexTextRole.BODY), x, y, w)
         }
     }
 }

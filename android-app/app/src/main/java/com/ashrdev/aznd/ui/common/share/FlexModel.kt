@@ -233,7 +233,7 @@ enum class FlexVAlign(val label: String) { TOP("Top"), CENTER("Middle"), BOTTOM(
 enum class FlexPanel(val label: String) { NONE("None"), FILLED("Filled"), OUTLINE("Outline"), GLASS("Glass") }
 
 enum class FlexLayoutMode(val label: String, val note: String) {
-    SPLIT("Tiles", "Drop a block between rows for a row of its own, or on a side of a tile to share its space. Every module is drawn at one size that fills the card; drag a tile's bar to size it yourself."),
+    SPLIT("Tiles", "Drop a block between rows for a row of its own, or on a side of a tile to share its space. Titles, statistics and text keep their sizes and a full card steps them all down together; spare room goes to a photo. Drag a tile's bar to size a tile yourself."),
     FREE("Free", "Place and size every block anywhere, like a slide. Blocks can overlap; later ones sit on top.")
 }
 
@@ -311,8 +311,8 @@ data class FlexStyle(
     /** Module size, the person's: every block's content is drawn at this on top of [FLEX_MODULE_SCALE] and its own size. */
     val moduleScale: Float = FLEX_MODULE_DEFAULT,
     /**
-     * The person moved the Module size slider: best fit keeps [moduleScale] then. While it is false the size is
-     * best fit's to choose (it may have set [moduleScale] itself), and the Auto button next to the slider clears it.
+     * The person moved the Module size slider. Sizes follow roles, so best fit never changes [moduleScale]; this only
+     * says whether the slider is at the default (false) or was moved, and the Auto button next to the slider clears it.
      */
     val moduleScaleSet: Boolean = false,
     val layoutMode: FlexLayoutMode = FlexLayoutMode.SPLIT,
@@ -663,7 +663,8 @@ data class FlexSetLine(
     fun text(showRpe: Boolean): String {
         val main = when {
             seconds > 0 -> "$seconds s"
-            weightKg > 0.0 -> "${formatWeight(weightKg)} kg × $reps"
+            // Non-breaking spaces: the weight and the reps never part across lines.
+            weightKg > 0.0 -> "${formatWeight(weightKg)}\u00A0kg\u00A0×\u00A0$reps"
             else -> "$reps reps"
         }
         val withWeight = if (seconds > 0 && weightKg > 0.0) "$main @ ${formatWeight(weightKg)} kg" else main

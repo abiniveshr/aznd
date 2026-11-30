@@ -14,6 +14,12 @@ import kotlin.math.min
 /*
  * Flex's ruleset for the common tiling engine (ui/common/tiling).
  *
+ *  - Sizes follow roles, not room: a title is drawn at [FlexRole.TITLE], a statistic's value at [FlexRole.STAT], everything
+ *    else at [FlexRole.BODY] (the painter draws each at that size at scale 1). Nothing grows past that to fill a card
+ *    ([zoom] stops at 1): spare room stays empty (below the content), or goes to a picture, which stays small until the text
+ *    has its natural size (see [TileZoom.absorb]). When the content does not fit, the whole poster steps
+ *    down together between a few sizes ([FlexRole.STEPS]); a title may also step down on its own ([FlexRole.TITLE_STEPS]).
+ *    The Module size and Text size sliders scale the roles (they are part of the drawn size, see [FlexPainter]).
  *  - Full width: a card is stacked, one module under the other and edge to edge, unless splitting pays for itself.
  *    A split (side by side) costs [SPLIT]; it is kept centred ([OFF_CENTRE]) unless a part needs more room, and its
  *    parts are kept equally tall ([UNEVEN]), so the modules in a row shrink together. Statistics are the best
@@ -41,9 +47,16 @@ object FlexTileRules : TileRules {
     override val pictureOverflow = 1.6f
     override val pairsSmall = true
     override val spreadGap = 0.05f
-    override val sparseBoost = 3.2f
-    override val zoom = TileZoom(min = 0.45f, limit = 0.8f, max = 3.2f)
-    const val TITLE_ZOOM_MAX = 2.6f
+    // Nothing grows to fill a card: no sparse-card boost, no growth past the role size (zoom.max 1), the rows keep their card's size.
+    override val sparseBoost = 1f
+    // The content budget (level 1) is the smallest step: a card only loses cards when they cannot fit at the least size.
+    override val zoom = TileZoom(min = FlexRole.STEPS.first(), limit = FlexRole.STEPS.first(), max = 1f, steps = FlexRole.STEPS, absorb = true)
+
+    override val rowKeepsLevel = true
+    override val spareBelow = true
+    override val weightsExact = true
+    override val splitByTallest = true
+    override val statKeepsSize = true
 
     /** Titles and text are never shrunk below this. Same as [FlexPainter.MIN_TILE_SCALE]. */
     override val textMinScale = 0.6f
@@ -55,17 +68,17 @@ object FlexTileRules : TileRules {
      */
     const val BUDGET_SCALE = 0.6f
 
-    /** Statistics have no wrapping to fall back on, so they may shrink a little further than text, but not below what reads (about 12 px on a 1080 px card). */
-    override val statMinScale = 0.55f
+    /** Statistics are not shrunk below this either: the same floor as text, so every role has the least size of the poster's smallest step. */
+    override val statMinScale = 0.6f
 
     /**
-     * A tile's content takes up its cell: it is drawn bigger than its size (the block's own and the module size) when
-     * the cell has room, up to this. The size control of the block's menu sets where it starts.
+     * A tile's content could take up its cell, drawn bigger than its size (the block's own and the module size) when
+     * the cell has room, up to this. Flex keeps the role sizes instead: 1 (no growth).
      */
-    override val fillMax = 2.6f
+    override val fillMax = 1f
 
-    /** A title grows less: past this it shouts. Its cell is never given more height than it takes at this. */
-    override val fillTitle = 1.6f
+    /** A title does not grow either: it is drawn at its role size ([FlexRole.TITLE]). */
+    override val fillTitle = 1f
 
     /**
      * A picture hugs a side of its cell it nearly reaches: when the room left beside it (or above and below it) is at
@@ -81,10 +94,12 @@ object FlexTileRules : TileRules {
     override val titleKeep = 0.92f
 
     /**
-     * A statistic keeps the columns it has while it only has to shrink to this; past it, fewer columns (when they let it
-     * be bigger) come first. A grid that would shrink by a few percent does not reshuffle into more rows.
+     * A statistic keeps the columns it has while they fit at this scale or more (a poster step: 0.8 is two steps
+     * down); below it, fewer columns come first. Three statistics that fit in one row at a smaller size stay in one row
+     * instead of leaving an empty slot in a 2 + 1 grid.
      */
-    override val reflowKeep = 0.92f
+    override val reflowKeep = 0.8f
+    override val reflowIsFloor = true
 
     override val drawableLeastTiles = 1.5f
     override val drawableLeastShare = 0.2f
@@ -94,7 +109,7 @@ object FlexTileRules : TileRules {
     const val HIDDEN = 25.0
 
     /** Putting modules side by side instead of one under the other (per extra part): a card stays stacked unless the height it saves pays for it. */
-    const val SPLIT = 0.15
+    const val SPLIT = 0.5
 
     /** Side by side, a part's share off the equal share (0 = all equal, 1 = the most it can be): centre is preferred. */
     const val OFF_CENTRE = 1.2
@@ -127,6 +142,12 @@ object FlexTileRules : TileRules {
      * looks free on a wide card, however little of the cell it draws.
      */
     const val HOLLOW = 3.0
+
+    /**
+     * A title that wraps into more lines in its cell than across the card, per extra share of its height: a title keeps to
+     * the two lines it has across the card (it steps down in size before it takes a third, see [FlexRole.TITLE_STEPS]).
+     */
+    const val TITLE_WRAP = 14.0
 
     /** A title at the top that had to give up the air above it (all of it). */
     const val NO_AIR = 0.6
@@ -225,7 +246,7 @@ object FlexTileRules : TileRules {
                 val at = fit.scale.coerceAtLeast(0.3f)
                 val full = item.height(space.width / at).toDouble().coerceAtLeast(1.0)
                 val wrapped = item.height(cw / at) / full
-                c += 4.0 * min(max(0.0, wrapped - 1.0), 3.0)
+                c += TITLE_WRAP * min(max(0.0, wrapped - 1.0), 3.0)
                 c += 2.0 * waste
                 if (!top) c += 0.5
                 else if (air && item.inset > 0f) c += NO_AIR * (1.0 - fit.inset / item.inset).coerceIn(0.0, 1.0)
@@ -241,6 +262,29 @@ object FlexTileRules : TileRules {
         }
         return c
     }
+}
+
+/**
+ * The three text sizes of a poster, in card pixels (the short side of a card is 1080, so they hold on every shape). The
+ * painter draws a title at [TITLE], a statistic's value at [STAT] and everything else (body text, labels, list rows,
+ * captions, the kicker) at [BODY], each at the Module size and Text size the person set.
+ */
+object FlexRole {
+    const val TITLE = 144f
+    const val STAT = 80f
+    const val BODY = 36f
+
+    /** A single big number (a streak's days, a 1RM) in a card of its own: between the title and the statistics. */
+    const val HERO = 112f
+
+    /** What the painter passes to a text paint to get [px] on the card at the standard module size ([FLEX_MODULE_SCALE]). */
+    fun design(px: Float): Float = px / FLEX_MODULE_SCALE
+
+    /** The sizes the whole poster steps between (a share of the role sizes), biggest last; the least is the floor of text. */
+    val STEPS = floatArrayOf(0.6f, 0.7f, 0.8f, 0.9f, 1f)
+
+    /** The sizes a title steps between on its own, biggest first (the poster's steps: 144, 130, 115, 101 and 86 px). */
+    val TITLE_STEPS = floatArrayOf(1f, 0.9f, 0.8f, 0.7f, 0.6f, STAT / TITLE)
 }
 
 internal val FlexFit = TileFitter(FlexTileRules)

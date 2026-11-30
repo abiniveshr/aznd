@@ -91,7 +91,8 @@ private fun builtIn(
 
 /**
  * The blueprint a screen ships with (its "<Screen> share" preset): hand-designed, at most one photo slot (a slot turns itself off when the item has no picture),
- * the optional extras (Text, a second stat) off. [FlexPreset.HOME] has no blueprint (its Share opens the Presets list); it gets
+ * the optional extras (Text, a second stat) off. They follow the poster's roles ([FlexRole]): a title, a few statistics, a list in
+ * body size, spare room left empty or given to the photo: a photo card leads the poster and takes the room the text leaves. [FlexPreset.HOME] has no blueprint (its Share opens the Presets list); it gets
  * a small overview only so the function is total.
  */
 fun flexBuiltInBlueprint(source: FlexPreset): FlexSpec = when (source) {
@@ -101,10 +102,12 @@ fun flexBuiltInBlueprint(source: FlexPreset): FlexSpec = when (source) {
             builtIn(1, FlexBlockType.HEADER, variant = 0),
             builtIn(2, FlexBlockType.PHOTO, variant = 0),
             builtIn(3, FlexBlockType.WORKOUT_STATS, variant = 0, flag = false, stat = FlexWorkoutStat.SESSION),
-            builtIn(4, FlexBlockType.WORKOUT_STATS, variant = 0, limit = 1, stat = FlexWorkoutStat.TOP_SET),
-            builtIn(5, FlexBlockType.EXERCISES, variant = 2, limit = 6, flag = false),
+            builtIn(4, FlexBlockType.WORKOUT_STATS, enabled = false, variant = 0, limit = 1, stat = FlexWorkoutStat.TOP_SET),
+            builtIn(5, FlexBlockType.EXERCISES, variant = 1, limit = 6, flag = false),
             builtIn(6, FlexBlockType.TEXT, enabled = false, text = "Another one done.")
-        )
+        ),
+        // The photo leads and takes the room the text leaves; with no photo the title leads and the room stays empty.
+        layout = col(leaf(2), leaf(1), leaf(3), leaf(5))
     )
 
     FlexPreset.WORKOUT -> FlexSpec(
@@ -119,7 +122,7 @@ fun flexBuiltInBlueprint(source: FlexPreset): FlexSpec = when (source) {
     FlexPreset.EXERCISE -> FlexSpec(
         flexStyleOf(FlexPalettes.Ocean, FlexAspect.PORTRAIT),
         listOf(
-            builtIn(1, FlexBlockType.HEADER, variant = 2),
+            builtIn(1, FlexBlockType.HEADER, variant = 0),
             builtIn(2, FlexBlockType.WORKOUT_STATS, variant = 0, limit = 1, stat = FlexWorkoutStat.ONE_RM),
             // "This exercise's 1RM": the editor draws the sample exercise's series, sharing swaps in the shared exercise's own.
             builtIn(3, FlexBlockType.GRAPH, graph = FlexGraphConfig(listOf(FLEX_SCREEN_EXERCISE_1RM), FlexGraphRange.ALL)),
@@ -131,7 +134,7 @@ fun flexBuiltInBlueprint(source: FlexPreset): FlexSpec = when (source) {
     FlexPreset.STREAK_DAY -> FlexSpec(
         flexStyleOf(FlexPalettes.Violet, FlexAspect.PORTRAIT),
         listOf(
-            builtIn(1, FlexBlockType.HEADER, variant = 1),
+            builtIn(1, FlexBlockType.HEADER, variant = 0),
             builtIn(2, FlexBlockType.STREAKS, variant = 2, limit = 1),
             builtIn(3, FlexBlockType.PHOTO, variant = 0),
             builtIn(4, FlexBlockType.DAY_NOTE, variant = 0),
@@ -168,9 +171,9 @@ fun flexComparisonPresets(): List<FlexComparisonPreset> {
                 listOf(
                     builtIn(1, FlexBlockType.HEADER, text = "Then vs now"),
                     // "Then" first: the Session stats say which session and day they are ("Show session & date").
-                    builtIn(2, FlexBlockType.WORKOUT_STATS, variant = 0, flag = true, stat = FlexWorkoutStat.SESSION, group = FLEX_GROUP_THEN),
+                    builtIn(2, FlexBlockType.WORKOUT_STATS, variant = 1, flag = true, stat = FlexWorkoutStat.SESSION, group = FLEX_GROUP_THEN),
                     builtIn(3, FlexBlockType.EXERCISES, variant = 2, limit = 4, flag = false, group = FLEX_GROUP_THEN),
-                    builtIn(4, FlexBlockType.WORKOUT_STATS, variant = 0, flag = true, stat = FlexWorkoutStat.SESSION, group = FLEX_GROUP_NOW),
+                    builtIn(4, FlexBlockType.WORKOUT_STATS, variant = 1, flag = true, stat = FlexWorkoutStat.SESSION, group = FLEX_GROUP_NOW),
                     builtIn(5, FlexBlockType.EXERCISES, variant = 2, limit = 4, flag = false, group = FLEX_GROUP_NOW)
                 )
             )
