@@ -72,7 +72,6 @@ internal fun FlexAddPage(
 ) {
     // An assigned preset's editor (a blueprint, no library): a Photo card is a slot for the shared item's photos.
     val photoSlot = screens.isNotEmpty() && library == null
-    val exerciseScreen = FlexPreset.EXERCISE in screens
     val groups = remember(content, library) {
         FlexCategory.entries.mapNotNull { cat ->
             // The 3D body model stays hidden until the model is real.
@@ -164,10 +163,9 @@ internal fun FlexAddPage(
     if (type != null) {
         val newId = spec.nextBlockId()
         AddCardDialog(
-            start = spec.copy(blocks = spec.blocks + newCardOf(type, spec, newId, exerciseScreen, photoSlot)),
+            start = spec.copy(blocks = spec.blocks + newCardOf(type, spec, newId, photoSlot)),
             newId = newId,
             content = content,
-            fixedGraphVariable = exerciseScreen,
             photoSlot = photoSlot,
             onCancel = { picked = null },
             onAdd = onAdd
@@ -180,7 +178,6 @@ private fun newCardOf(
     type: FlexBlockType,
     spec: FlexSpec,
     id: Int,
-    screenGraph: Boolean,
     photoSlot: Boolean
 ): FlexBlock {
     val stats = FlexWorkoutStat.entries.toList()
@@ -195,8 +192,8 @@ private fun newCardOf(
         stat = if (type == FlexBlockType.WORKOUT_STATS) stat else FlexWorkoutStat.entries.first(),
         // A new Session stats card starts without the "workout & date" line (the title usually says it).
         flag = !(type == FlexBlockType.WORKOUT_STATS && stat == FlexWorkoutStat.SESSION),
-        // The Exercise blueprint's graph always plots that exercise's one rep max (a placeholder the share resolves).
-        graph = if (type == FlexBlockType.GRAPH && screenGraph) FlexGraphConfig(variables = listOf(FLEX_SCREEN_EXERCISE_1RM)) else FlexGraphConfig(),
+        // A Graph card starts with no metric: the Add popup asks what it shows before the card can be added.
+        graph = FlexGraphConfig(),
         cal = FlexCalendarSpec(source = ""),
         // A new photo card starts with no picture (null keys would be the screen's own photo); the + on the poster picks one.
         // A blueprint's photo card is a slot: null keys draw the sample picture, the share fills it with the item's photo.
@@ -213,7 +210,6 @@ private fun AddCardDialog(
     start: FlexSpec,
     newId: Int,
     content: FlexContent,
-    fixedGraphVariable: Boolean,
     photoSlot: Boolean,
     onCancel: () -> Unit,
     onAdd: (FlexSpec, Int) -> Boolean
@@ -255,7 +251,6 @@ private fun AddCardDialog(
                     mode = FlexConfigMode.ADD,
                     onChange = { _, transform -> draft = transform(draft) },
                     onSelect = { id -> if (id != null && draft.blocks.any { it.id == id }) focus = id },
-                    fixedGraphVariable = fixedGraphVariable,
                     photoSlot = photoSlot
                 )
             }
@@ -266,7 +261,8 @@ private fun AddCardDialog(
                 horizontalArrangement = Arrangement.spacedBy(Space.lg)
             ) {
                 OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                Button(onClick = { onAdd(draft, shown) }, modifier = Modifier.weight(1f)) { Text("Add") }
+                // A Graph card cannot be added until it says what it shows.
+                Button(enabled = newId !in draft.invalidGraphCards(), onClick = { onAdd(draft, shown) }, modifier = Modifier.weight(1f)) { Text("Add") }
             }
         }
     }
@@ -289,10 +285,10 @@ private fun addIconOf(type: FlexBlockType): ImageVector = when (type) {
 private fun addNoteOf(type: FlexBlockType): String = when (type) {
     FlexBlockType.HEADER -> "Title and date"
     FlexBlockType.STREAKS -> "Current and longest runs"
-    FlexBlockType.WORKOUT_STATS -> "Top set, one rep max or session totals"
+    FlexBlockType.WORKOUT_STATS -> "Top set, one rep max, session or period totals"
     FlexBlockType.EXERCISES -> "Exercises with their sets"
     FlexBlockType.WORKOUT_PLAN -> "The workout's exercises"
-    FlexBlockType.GRAPH -> "Any variable over time, with an optional second"
+    FlexBlockType.GRAPH -> "A metric over a time window, with an optional comparison"
     FlexBlockType.DAY_NOTE -> "The note for the day"
     FlexBlockType.PHOTO -> "A picture"
     FlexBlockType.TEXT -> "Your own words"

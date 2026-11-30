@@ -100,9 +100,13 @@ internal fun specToJson(spec: FlexSpec): JSONObject {
                 .put("calIndex", b.cal.index)
                 .put("calSource", b.cal.source)
                 .put("calWeek", b.cal.weekStart)
+                .put("calBack", b.cal.back)
                 .put("stat", b.stat.name)
-                .put("graphVars", JSONArray(b.graph.variables))
-                .put("graphRange", b.graph.range.name)
+                .put("graph", graphToJson(b.graph))
+                .put("time", timeToJson(b.time))
+                .put("focus", b.focus.name)
+                .put("measure", b.measure.name)
+                .also { o -> b.then?.let { o.put("then", compareToJson(it)) } }
                 // Written only when set, so a card without a group is stored as it always was.
                 .also { if (b.group != 0) it.put("group", b.group) }
         )
@@ -225,6 +229,8 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
     for (i in 0 until arr.length()) {
         val b = arr.getJSONObject(i)
         val type = FlexBlockType.entries.firstOrNull { it.name == b.optString("type") } ?: continue
+        val graph = b.optJSONObject("graph")?.let { graphFromJson(it, "vars", keepSubjects = false) }
+            ?: FlexMetrics.fromLegacy(b.optJSONArray("graphVars")?.let { a -> List(a.length()) { idx -> a.optString(idx) }.filter { it.isNotBlank() } }.orEmpty(), keepSubjects = false)
         val keys = if (b.has("keys") && !b.isNull("keys")) {
             val k = b.getJSONArray("keys")
             List(k.length()) { idx -> k.getString(idx) }
@@ -264,13 +270,19 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
                 year = b.optInt("calYear", 0).coerceIn(0, 9999),
                 index = b.optInt("calIndex", 0).coerceIn(0, 12),
                 source = b.optString("calSource", ""),
-                weekStart = b.optInt("calWeek", Calendar.MONDAY).let { if (it == Calendar.SUNDAY) Calendar.SUNDAY else Calendar.MONDAY }
+                weekStart = b.optInt("calWeek", Calendar.MONDAY).let { if (it == Calendar.SUNDAY) Calendar.SUNDAY else Calendar.MONDAY },
+                back = b.optInt("calBack", 0).coerceIn(0, 1000)
             ),
             stat = enumOr(b.optString("stat"), FlexWorkoutStat.TOP_SET),
-            graph = FlexGraphConfig(
-                variables = b.optJSONArray("graphVars")?.let { a -> List(a.length()) { idx -> a.optString(idx) }.filter { it.isNotBlank() }.take(2) }.orEmpty(),
-                range = enumOr(b.optString("graphRange"), FlexGraphRange.MONTHS_3)
-            ),
+            // A card saved with "graphVars" and "graphRange" keeps its kind of metric (the subject is asked from now on) and its range as a window.
+            graph = graph,
+            time = b.optJSONObject("time")?.let { timeFromJson(it) }
+                ?: FlexTime(span = enumOr(b.optString("graphRange"), FlexGraphRange.MONTHS_3).span),
+            focus = enumOr(b.optString("focus"), FlexFocus.CHANGE),
+            // A card saved before the Compare choice compares by the metric it had (1RM or best set).
+            measure = FlexMeasure.entries.firstOrNull { it.name == b.optString("measure") }
+                ?: graph.lines.firstOrNull()?.kind?.measureOf() ?: FlexMeasure.ONE_RM,
+            then = b.optJSONObject("then")?.let { compareFromJson(it) },
             group = b.optInt("group", 0).coerceAtLeast(0)
         )
     }

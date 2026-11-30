@@ -15,7 +15,6 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import com.ashrdev.aznd.domain.workout.formatWeight
 import com.ashrdev.aznd.ui.calendar.CalendarGridPlan
 import com.ashrdev.aznd.ui.calendar.CalendarView
 import com.ashrdev.aznd.ui.calendar.MonthKey
@@ -312,7 +311,11 @@ object FlexPainter {
         val hero = spec.blocks.any { b ->
             b.enabled && when (b.type) {
                 FlexBlockType.STREAKS -> b.variant == 2
-                FlexBlockType.WORKOUT_STATS -> b.variant == 0 && (b.stat == FlexWorkoutStat.TOP_SET || b.stat == FlexWorkoutStat.ONE_RM)
+                FlexBlockType.WORKOUT_STATS -> when (b.stat) {
+                    FlexWorkoutStat.TOP_SET, FlexWorkoutStat.ONE_RM -> b.variant == 0
+                    FlexWorkoutStat.PERIOD, FlexWorkoutStat.METRIC -> b.variant == 2
+                    FlexWorkoutStat.SESSION -> false
+                }
                 else -> false
             }
         }
@@ -1548,6 +1551,12 @@ object FlexPainter {
     /** A chart is not held to the half-card limit, but never taller than this (a stretched chart reads badly). */
     private const val CHART_MAX_H = 720f
 
+    /**
+     * Nor taller than this share of the card's height: a chart is the biggest thing a card can hold, and left alone it would take every
+     * bit of spare room and squeeze the text next to it. The room it does not take stays empty (spare room is not filled).
+     */
+    private const val CHART_MAX_SHARE = 0.45f
+
     /** The shape a chart has when nothing limits it: about what it used to be drawn at across a card. */
     private const val CHART_RATIO = 1.85f
 
@@ -1623,7 +1632,9 @@ object FlexPainter {
             val datesH = if (b.flag) CHART_DATES_H else 0f
             val minW = (max(axisW + CHART_PLOT_W, labelW) + 2 * pad) * k
             val minH = (head + CHART_PLOT_H + datesH + 2 * pad) * k
-            DrawableShape(true, CHART_RATIO, 0.9f, 5f, minW, minH, NO_CAP, max(CHART_MAX_H, minH), greedy = false, crops = false)
+            // A card of free size has no height to take a share of.
+            val tallest = if (c.st.aspect.height > 0) min(CHART_MAX_H, c.st.aspect.height * CHART_MAX_SHARE) else CHART_MAX_H
+            DrawableShape(true, CHART_RATIO, 0.9f, 5f, minW, minH, NO_CAP, max(tallest, minH), greedy = false, crops = false)
         }
         // Not a drawable: nothing to draw as one.
         else -> DrawableShape(false, 1f, 1f, 1f, 0f, 0f, NO_CAP, NO_CAP, greedy = false, crops = false)
@@ -2797,13 +2808,13 @@ object FlexPainter {
 
     private fun fmtDate(ms: Long): String = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))
     private fun fmtDay(ms: Long): String = SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
-    private fun one(v: Double): String = formatWeight((v * 10.0).roundToLong() / 10.0)
-    private fun setText(l: FlexLiftItem): String = "${formatWeight(l.weightKg)}${NBSP}kg${NBSP}×${NBSP}${l.reps}"
+    private fun one(v: Double): String = flexNumber(v)
+    private fun setText(l: FlexLiftItem): String = "${flexWeight(l.weightKg)}${NBSP}kg${NBSP}×${NBSP}${l.reps}"
     /** What an estimated 1RM was worked out from, e.g. "Calculated from 100 kg × 5 @ RPE 9". */
     private fun calcFrom(l: FlexLiftItem): String = "Calculated from ${calcSet(l)}"
-    private fun calcSet(l: FlexLiftItem): String = setText(l) + (l.rpe?.let { " @ RPE ${formatWeight(it)}" } ?: "")
+    private fun calcSet(l: FlexLiftItem): String = setText(l) + (l.rpe?.let { " @ RPE ${flexWeight(it)}" } ?: "")
     private fun liftMeta(l: FlexLiftItem): String =
-        listOfNotNull(l.rpe?.let { "RPE ${formatWeight(it)}" }, fmtDate(l.dateMs)).joinToString(" · ")
+        listOfNotNull(l.rpe?.let { "RPE ${flexWeight(it)}" }, fmtDate(l.dateMs)).joinToString(" · ")
 
     /** One line [s] in [p] at [top], placed in [x], [w] by the block's alignment; returns its height. */
     private fun aligned(c: Ctx, s: CharSequence, p: TextPaint, x: Float, w: Float, top: Float): Float =
@@ -2976,7 +2987,7 @@ object FlexPainter {
         FlexBlockType.WORKOUT_STATS -> when (b.stat) {
             FlexWorkoutStat.TOP_SET -> topSet(c, b, ct)
             FlexWorkoutStat.ONE_RM -> oneRm(c, b, ct)
-            FlexWorkoutStat.SESSION -> sessionStats(c, b, ct)
+            FlexWorkoutStat.SESSION, FlexWorkoutStat.PERIOD, FlexWorkoutStat.METRIC -> sessionStats(c, b, ct)
         }
         else -> null
     }
@@ -2986,6 +2997,35 @@ object FlexPainter {
         val p = c.kicker(size = roleSize(FlexRole.BODY))
         val shown = c.text(FlexTextRole.KICKER, text)
         return StatCell(c.width(shown, p), c.lineH(p)) { x, y, w, _ -> aligned(c, shown, p, x, w, y) }
+    }
+
+    /**
+     * The lines over a Workout stats card (Session stats, Period totals, Metric change): a kicker and a small line under it, each only
+     * when there is something to say, in two lines so a long name never makes the card wider than it is. The kicker is the part's own
+     * ([FlexContent.kicker]: "THEN" / "NOW" of a pair) else, with "Show ..." on, what the stats are about (the session, the metric); the
+     * small line is the day or window. Null when there is nothing to show.
+     */
+    private fun statHead(c: Ctx, b: FlexBlock, ct: FlexContent): StatCell? {
+        val top = ct.kicker.ifBlank { if (b.flag) ct.title else "" }
+        val bottom = if (b.flag) ct.dateText else ""
+        return headLines(c, top, bottom)
+    }
+
+    /** A kicker line over a small detail line (either may be blank); null when both are. */
+    private fun headLines(c: Ctx, top: String, bottom: String): StatCell? {
+        if (top.isBlank() && bottom.isBlank()) return null
+        val kickerP = c.kicker(size = roleSize(FlexRole.BODY))
+        val detailP = c.ink(roleSize(FlexRole.BODY), false, c.st.textColor, 0.7f, role = FlexTextRole.LIST_DETAIL)
+        val topT = top.takeIf { it.isNotBlank() }?.let { c.text(FlexTextRole.KICKER, it.uppercase()) }
+        val bottomT = bottom.takeIf { it.isNotBlank() }?.let { c.text(FlexTextRole.LIST_DETAIL, it) }
+        val minW = max(topT?.let { c.width(it, kickerP) } ?: 0f, bottomT?.let { c.width(it, detailP) } ?: 0f)
+        val gap = if (topT != null && bottomT != null) 4f else 0f
+        val h = (if (topT != null) c.lineH(kickerP) else 0f) + gap + (if (bottomT != null) c.lineH(detailP) else 0f)
+        return StatCell(minW, h) { x, y, w, _ ->
+            var cy = y
+            if (topT != null) cy += aligned(c, topT, kickerP, x, w, cy) + gap
+            if (bottomT != null) aligned(c, bottomT, detailP, x, w, cy)
+        }
     }
 
     /** A row of a list: a name (and a detail under it) on the left, a value on the right. */
@@ -3193,19 +3233,33 @@ object FlexPainter {
 
     private fun sessionStats(c: Ctx, b: FlexBlock, ct: FlexContent): StatBlock? {
         val stats = ct.stats
+        val head = statHead(c, b, ct)
+        // Compared by Session: the exercise's sets then and now, side by side.
+        ct.setsCompare?.let { return setsCompareBlock(c, b, it, head) }
         if (stats.isEmpty()) return null
         val st = c.st
-        // "Show session & date": a small line over the stats that names the session and its day (two posters of two sessions).
-        val which = if (b.flag) listOf(ct.title, ct.dateText).filter { it.isNotBlank() }.joinToString("  ·  ") else ""
-        val head = if (which.isNotBlank()) headingCell(c, which.uppercase()) else null
         if (b.variant == 1) {
             // One line: the stats as one sentence, which breaks only between stats when it is too long.
             val p = c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.STAT_VALUE)
             val cells = stats.map { s ->
-                val text = c.text(FlexTextRole.STAT_VALUE, "${s.value} ${s.label.lowercase()}")
+                val text = c.text(FlexTextRole.STAT_VALUE, "${s.value} ${s.label.lowercase()}" + (if (s.note.isBlank()) "" else " (${s.note})"))
                 StatCell(c.width(text, p), c.lineH(p)) { x, y, _, _ -> c.line(text, p, x, y, Paint.Align.LEFT) }
             }
             return StatBlock(cells, stats.size, heading = head, gapY = 0f, cellPanels = false, separator = "  ·  ", sepPaint = p)
+        }
+        if (b.variant == 2 && b.stat == FlexWorkoutStat.SESSION) {
+            // Rows: one line per stat, its label on the left and its value on the right (a narrow column of a pair).
+            val cells = stats.map { s -> liftRow(c, s.label, null, s.value) }
+            return StatBlock(cells, 1, heading = head, gapY = 10f, cellPanels = false, outerPanel = true)
+        }
+        if (b.variant == 2) {
+            // Hero: the first stat (the one that leads) big, the others as small lines under it.
+            val rowP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.8f, role = FlexTextRole.STAT_LABEL)
+            val rows = stats.drop(1).map { s ->
+                val text = c.text(FlexTextRole.STAT_LABEL, "${s.label}  ${s.value}" + (if (s.note.isBlank()) "" else "  ·  ${s.note}"))
+                StatCell(c.width(text, rowP), c.lineH(rowP)) { x, y, w, _ -> aligned(c, text, rowP, x, w, y) }
+            }
+            return StatBlock(listOf(statHero(c, stats.first())) + rows, 1, heading = head, gapY = 8f, cellPanels = false, outerPanel = true)
         }
         val n = stats.size
         val cols = when {
@@ -3215,16 +3269,74 @@ object FlexPainter {
         }
         val valueP = c.ink(roleSize(FlexRole.STAT), true, st.accent, role = FlexTextRole.STAT_VALUE)
         val labelP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, 0.08f, FlexTextRole.STAT_LABEL)
+        val noteP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.8f, role = FlexTextRole.LIST_DETAIL)
         val cells = stats.map { s ->
             val label = c.text(FlexTextRole.STAT_LABEL, s.label.uppercase())
             val value = c.text(FlexTextRole.STAT_VALUE, s.value)
-            val minW = max(c.width(value, valueP), c.width(label, labelP))
-            StatCell(minW, c.lineH(valueP) + 4f + c.lineH(labelP)) { x, y, w, _ ->
+            // The comparison ("+3,400 vs last month") is a small line under the label; a stat without one has none.
+            val note = s.note.takeIf { it.isNotBlank() }?.let { c.text(FlexTextRole.LIST_DETAIL, it) }
+            val minW = maxOf(c.width(value, valueP), c.width(label, labelP), note?.let { c.width(it, noteP) } ?: 0f)
+            val h = c.lineH(valueP) + 4f + c.lineH(labelP) + (if (note != null) 4f + c.lineH(noteP) else 0f)
+            StatCell(minW, h) { x, y, w, _ ->
                 c.line(value, valueP, x + w / 2f, y, Paint.Align.CENTER)
                 c.line(label, labelP, x + w / 2f, y + c.lineH(valueP) + 4f, Paint.Align.CENTER)
+                if (note != null) c.line(note, noteP, x + w / 2f, y + c.lineH(valueP) + 4f + c.lineH(labelP) + 4f, Paint.Align.CENTER)
             }
         }
         return StatBlock(cells, cols, heading = head)
+    }
+
+    /** The most sets a Session comparison lists on each side; the rest are counted ("+2 more"). */
+    private const val SETS_SHOWN = 6
+
+    /** A Metric change card compared by Session: Then and Now side by side (one under the other when the card is narrow), each a column of sets. */
+    private fun setsCompareBlock(c: Ctx, b: FlexBlock, cmp: FlexSetsCompare, head: StatCell?): StatBlock {
+        val cells = listOf(setsColumn(c, b, "THEN", cmp.then), setsColumn(c, b, "NOW", cmp.now))
+        return StatBlock(cells, 2, heading = head, gapX = 40f, cellPanels = false)
+    }
+
+    /** One side of a Session comparison: its kicker ("THEN" / "NOW"), its day and the sets, one per line. */
+    private fun setsColumn(c: Ctx, b: FlexBlock, label: String, side: FlexSetsSide?): StatCell {
+        val st = c.st
+        val kickerP = c.kicker(size = roleSize(FlexRole.BODY))
+        val dateP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.7f, role = FlexTextRole.LIST_DETAIL)
+        val setP = c.ink(roleSize(FlexRole.BODY), true, st.textColor, role = FlexTextRole.LIST_TITLE)
+        val moreP = c.ink(roleSize(FlexRole.BODY), false, st.textColor, 0.65f, role = FlexTextRole.LIST_DETAIL)
+        val kickerT = c.text(FlexTextRole.KICKER, label)
+        val dateT = c.text(FlexTextRole.LIST_DETAIL, side?.dateText ?: "No session")
+        val shown = side?.sets.orEmpty().take(SETS_SHOWN).map { c.text(FlexTextRole.LIST_TITLE, it.text(b.flag)) }
+        val more = (side?.sets?.size ?: 0) - shown.size
+        val moreT = if (more > 0) c.text(FlexTextRole.LIST_DETAIL, "+$more more") else null
+        val minW = maxOf(
+            c.width(kickerT, kickerP), c.width(dateT, dateP),
+            shown.maxOfOrNull { c.width(it, setP) } ?: 0f, moreT?.let { c.width(it, moreP) } ?: 0f
+        )
+        val lineGap = 6f
+        val h = c.lineH(kickerP) + 4f + c.lineH(dateP) + 12f + shown.size * (c.lineH(setP) + lineGap) + (if (moreT != null) c.lineH(moreP) else 0f)
+        return StatCell(minW, h) { x, y, w, _ ->
+            var cy = y
+            cy += aligned(c, kickerT, kickerP, x, w, cy) + 4f
+            cy += aligned(c, dateT, dateP, x, w, cy) + 12f
+            for (line in shown) cy += aligned(c, line, setP, x, w, cy) + lineGap
+            if (moreT != null) aligned(c, moreT, moreP, x, w, cy)
+        }
+    }
+
+    /** The leading stat of a Period totals / Metric change card in the Hero look: its label over a big value. */
+    private fun statHero(c: Ctx, s: FlexStat): StatCell {
+        val kickerP = c.kicker(size = roleSize(FlexRole.BODY))
+        val bigP = c.ink(heroSize(c), true, c.st.accent, role = FlexTextRole.STAT_VALUE)
+        val noteP = c.ink(roleSize(FlexRole.BODY), false, c.st.textColor, 0.8f, role = FlexTextRole.LIST_DETAIL)
+        val kickerT = c.text(FlexTextRole.KICKER, s.label.uppercase())
+        val bigT = c.text(FlexTextRole.STAT_VALUE, s.value)
+        val noteT = s.note.takeIf { it.isNotBlank() }?.let { c.text(FlexTextRole.LIST_DETAIL, it) }
+        val minW = maxOf(c.width(kickerT, kickerP), c.width(bigT, bigP), noteT?.let { c.width(it, noteP) } ?: 0f)
+        val h = c.lineH(kickerP) + 8f + c.lineH(bigP) + (if (noteT != null) 8f + c.lineH(noteP) else 0f)
+        return StatCell(minW, h) { x, y, w, _ ->
+            var cy = y + aligned(c, kickerT, kickerP, x, w, y) + 8f
+            cy += aligned(c, bigT, bigP, x, w, cy)
+            if (noteT != null) aligned(c, noteT, noteP, x, w, cy + 8f)
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -3391,23 +3503,33 @@ object FlexPainter {
 
     // ---- Graph ----
 
-    /** What a Graph card plots: the series it picked that have points in its range (up to two), oldest point first. */
+    /** What a Graph card plots: the series of its lines that have points in its window (up to two), oldest point first, and the earlier window of a comparison. */
     private class GraphData(val picked: Boolean, val series: List<FlexGraphSeries>, val points: List<List<FlexChartPoint>>)
 
     private fun graphData(b: FlexBlock, ct: FlexContent): GraphData {
-        val ids = b.graph.variables.take(2)
-        val resolved = ids.map { if (it == FLEX_SCREEN_EXERCISE_1RM) ct.graphs.firstOrNull { g -> g.group == FlexGraphLoader.GROUP_EXERCISE }?.id ?: it else it }
-        val cutoff = b.graph.range.days?.let { System.currentTimeMillis() - it * 86_400_000L }
+        val anchor = ct.anchor()
+        val days = b.time.main(anchor)
+        val lines = b.graph.lines.take(2)
         val series = ArrayList<FlexGraphSeries>(2)
         val points = ArrayList<List<FlexChartPoint>>(2)
-        for (id in resolved) {
-            val g = ct.graphs.firstOrNull { it.id == id } ?: continue
-            val inRange = g.points.filter { cutoff == null || it.timeMs >= cutoff }.sortedBy { it.timeMs }
-            if (inRange.isEmpty()) continue
+        for (line in lines) {
+            val g = ct.seriesOf(line) ?: continue
+            val inWindow = g.inDays(days)
+            if (inWindow.isEmpty()) continue
             series.add(g)
-            points.add(inRange)
+            points.add(inWindow)
         }
-        return GraphData(ids.isNotEmpty(), series, points)
+        // A comparison: the same series in the earlier window, moved forward onto the main window's dates (a card compares one metric).
+        val earlier = b.time.earlier(anchor)
+        if (earlier != null && lines.size == 1 && series.size == 1) {
+            val before = series[0].inDays(earlier)
+            val shift = (days.end - earlier.end) * 86_400_000L
+            if (before.isNotEmpty()) {
+                series.add(series[0].copy(id = series[0].id + "#earlier", label = "${series[0].label} \u00b7 ${b.time.compare?.gap?.label().orEmpty()}"))
+                points.add(before.map { FlexChartPoint(it.timeMs + shift, it.value) })
+            }
+        }
+        return GraphData(lines.isNotEmpty(), series, points)
     }
 
     private fun graphTitle(s: FlexGraphSeries): String = (if (s.unit.isBlank()) s.label else "${s.label} (${s.unit})").uppercase()
@@ -3447,7 +3569,7 @@ object FlexPainter {
         val ix = pad
         val iw = w - 2 * pad
         if (g.series.isEmpty()) {
-            graphEmpty(c, if (g.picked) "No data in this range" else "Pick what to graph", ix, pad, iw, h - 2 * pad)
+            graphEmpty(c, if (g.picked) "No data in this range" else "Choose what this graph shows", ix, pad, iw, h - 2 * pad)
             return
         }
         val colors = graphColors(c.st)
@@ -3500,7 +3622,7 @@ object FlexPainter {
         return when {
             a >= 100_000.0 -> "${(v / 1000.0).roundToLong()}k"
             a >= 10_000.0 -> "${one(v / 1000.0)}k"
-            a >= 100.0 -> v.roundToLong().toString()
+            a >= 100.0 -> flexCount(v.roundToLong())
             else -> one(v)
         }
     }

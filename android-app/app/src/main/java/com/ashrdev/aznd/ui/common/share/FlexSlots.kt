@@ -17,7 +17,11 @@ data class FlexBinding(
     val photoUri: String? = null,           // PHOTO
     val text: String? = null,               // TEXT text, HEADER title
     val dateMs: Long? = null,               // HEADER date, null = today
-    val graph: FlexGraphConfig? = null,     // GRAPH, null = the card's own
+    val graph: FlexGraphConfig? = null,     // GRAPH, Metric change: the metric lines with their subjects, null = the card's own
+    val time: FlexTime? = null,             // GRAPH, Period totals, Metric change: the windows, null = the card's own
+    val then: FlexCompare? = null,          // a Then session card: its gap, link and steps, null = the card's own
+    val measure: FlexMeasure? = null,       // Metric change of an exercise: 1RM, best set or session, null = the card's own
+    val focus: FlexFocus? = null,           // Metric change: which number leads, null = the card's own
     val cal: FlexCalendarSpec? = null,      // CALENDAR (source + period), null = the card's own
     /** DAY_NOTE and the calendar's month: the streak day a share started from ("yyyy-MM-dd"), null = the streak's latest note. */
     val dayKey: String? = null
@@ -26,7 +30,7 @@ data class FlexBinding(
 typealias FlexBindings = Map<Int, FlexBinding>   // by FlexBlock.id
 
 /** What a card needs the person to choose; the order of the entries is not the poster order. */
-enum class FlexDataNeed { TITLE, TEXT, SESSION, SESSION_EXERCISES, LIFTS, WORKOUT, STREAKS, GRAPH, PHOTO, CALENDAR, DAY_NOTE }
+enum class FlexDataNeed { TITLE, TEXT, SESSION, SESSION_EXERCISES, LIFTS, WORKOUT, STREAKS, GRAPH, PHOTO, CALENDAR, DAY_NOTE, PERIOD }
 
 /**
  * The choice this card asks for; null = nothing to choose: a disabled card, the 3D model (hidden until it is real), and a
@@ -39,7 +43,12 @@ fun FlexBlock.dataNeed(): FlexDataNeed? {
         FlexBlockType.HEADER -> FlexDataNeed.TITLE
         FlexBlockType.TEXT -> FlexDataNeed.TEXT
         FlexBlockType.STREAKS -> FlexDataNeed.STREAKS
-        FlexBlockType.WORKOUT_STATS -> if (stat == FlexWorkoutStat.SESSION) FlexDataNeed.SESSION else FlexDataNeed.LIFTS
+        FlexBlockType.WORKOUT_STATS -> when (stat) {
+            FlexWorkoutStat.SESSION -> FlexDataNeed.SESSION
+            FlexWorkoutStat.PERIOD -> FlexDataNeed.PERIOD
+            FlexWorkoutStat.METRIC -> FlexDataNeed.GRAPH
+            else -> FlexDataNeed.LIFTS
+        }
         FlexBlockType.EXERCISES -> FlexDataNeed.SESSION_EXERCISES
         FlexBlockType.WORKOUT_PLAN -> FlexDataNeed.WORKOUT
         FlexBlockType.GRAPH -> FlexDataNeed.GRAPH
@@ -65,16 +74,36 @@ data class FlexShareContext(val source: FlexPreset, val a: Long, val b: Long, va
  * The kinds of card data a share from this screen fills in by itself (the title and text cards need none and are not listed):
  *  - Workout session: the session ([FlexDataNeed.SESSION]), its exercises, its top sets ([FlexDataNeed.LIFTS] fed by the session) and its photo
  *  - Workout: the workout's plan
- *  - Exercise: that exercise's lifts and its one rep max graph
+ *  - Exercise: that exercise's lifts
  *  - Streak day: the streak, its day note and its photo
  * Home supplies nothing. Any other card on a poster shared from a screen stays an empty slot until the person fills it.
+ * A Graph card is not in this list: it is supplied when the screen supplies the kind of subject its metric asks for
+ * ([suppliesSubjects], [suppliedBy]).
  */
 fun FlexPreset.supplies(): Set<FlexDataNeed> = when (this) {
     FlexPreset.HOME -> emptySet()
     FlexPreset.SESSION -> setOf(FlexDataNeed.SESSION, FlexDataNeed.SESSION_EXERCISES, FlexDataNeed.LIFTS, FlexDataNeed.PHOTO)
     FlexPreset.WORKOUT -> setOf(FlexDataNeed.WORKOUT)
-    FlexPreset.EXERCISE -> setOf(FlexDataNeed.LIFTS, FlexDataNeed.GRAPH)
+    FlexPreset.EXERCISE -> setOf(FlexDataNeed.LIFTS)
     FlexPreset.STREAK_DAY -> setOf(FlexDataNeed.STREAKS, FlexDataNeed.DAY_NOTE, FlexDataNeed.PHOTO)
+}
+
+/**
+ * The kinds of subject a share from this screen fills into the graphs (see FlexMetrics.kt): the exercise of Exercise, the streak of Streak day,
+ * the workout of Workout. A workout session supplies none yet (no metric is about a workout).
+ */
+fun FlexPreset.suppliesSubjects(): Set<FlexSubjectKind> = when (this) {
+    FlexPreset.HOME, FlexPreset.SESSION -> emptySet()
+    FlexPreset.WORKOUT -> setOf(FlexSubjectKind.WORKOUT)
+    FlexPreset.EXERCISE -> setOf(FlexSubjectKind.EXERCISE)
+    FlexPreset.STREAK_DAY -> setOf(FlexSubjectKind.STREAK)
+}
+
+/** Whether a share from [screen] fills this card by itself: its kind of data is supplied, or (a graph) its metric's kind of subject is. */
+fun FlexBlock.suppliedBy(screen: FlexPreset): Boolean {
+    val need = dataNeed() ?: return false
+    if (readsMetric) return graph.lines.any { line -> line.kind?.let { it.asksSubject && it.subject in screen.suppliesSubjects() } == true }
+    return need in screen.supplies()
 }
 
 /** The supplied data in words, for the reason under a screen that cannot be assigned ("the session, its exercises ..."). */
@@ -82,7 +111,7 @@ private fun FlexPreset.suppliesText(): String = when (this) {
     FlexPreset.HOME -> "nothing"
     FlexPreset.SESSION -> "the session, its exercises, its top sets or its photo"
     FlexPreset.WORKOUT -> "the workout's plan"
-    FlexPreset.EXERCISE -> "the exercise's lifts or its 1RM graph"
+    FlexPreset.EXERCISE -> "the exercise's lifts or a graph of an exercise"
     FlexPreset.STREAK_DAY -> "the streak, its day note or its photo"
 }
 
@@ -91,20 +120,31 @@ private fun FlexPreset.suppliesText(): String = when (this) {
  * least one card on that shows data the screen supplies ([supplies]). Cards of other kinds do not matter.
  */
 fun FlexSpec.assignBlocker(screen: FlexPreset): String? {
-    val supplied = screen.supplies()
-    if (blocks.any { b -> b.dataNeed()?.let { it in supplied } == true }) return null
+    if (blocks.any { it.suppliedBy(screen) }) return null
     return "Needs a card for ${screen.suppliesText()}."
+}
+
+/** The day windows end on for a share that is about a day (a streak day: its date), else null: the session or today decides ([flexAnchorKey]). */
+fun FlexShareContext.anchorDay(): String? = if (source == FlexPreset.STREAK_DAY) s.takeIf { it.isNotBlank() } else null
+
+/** The subjects this share holds, by kind: the shared exercise (when [exerciseName] is known), streak or workout. */
+internal fun FlexShareContext.subjectsOf(exerciseName: String?): Map<FlexSubjectKind, String> = when (source) {
+    FlexPreset.EXERCISE -> if (exerciseName != null) mapOf(FlexSubjectKind.EXERCISE to exerciseName) else emptyMap()
+    FlexPreset.STREAK_DAY -> mapOf(FlexSubjectKind.STREAK to a.toString())
+    FlexPreset.WORKOUT -> mapOf(FlexSubjectKind.WORKOUT to a.toString())
+    else -> emptyMap()
 }
 
 /**
  * What a share from [source] puts in [block] from the share alone: the session, workout, exercise or streak (day) it started
  * on. Null when the screen supplies nothing for the card, or needs more than the share holds: a title's text and date, a
- * graph's variable and a photo come from the library and the item's pictures (see prepareScreenShare). [exerciseName] is
+ * graph's own subject when the screen has none of that kind, and a photo come from the library and the item's pictures (see prepareScreenShare). [exerciseName] is
  * the shared exercise's name (the EXERCISE share's `b`, looked up by the caller).
  */
 fun FlexShareContext.supplyFor(block: FlexBlock, exerciseName: String?): FlexBinding? {
     val need = block.dataNeed() ?: return null
-    if (need !in source.supplies()) return null
+    if (!block.suppliedBy(source)) return null
+    if (block.readsMetric) return FlexBinding(graph = block.graph.withSubjects(subjectsOf(exerciseName)))
     return when (source) {
         FlexPreset.SESSION -> when (need) {
             FlexDataNeed.SESSION, FlexDataNeed.SESSION_EXERCISES, FlexDataNeed.LIFTS -> FlexBinding(sessionId = a)
@@ -132,12 +172,12 @@ fun FlexShareContext.supplyFor(block: FlexBlock, exerciseName: String?): FlexBin
  * an empty list of lifts or streaks is "Auto", a choice the person made; null is nothing chosen.
  */
 fun FlexBlock.isUnfilled(binding: FlexBinding?): Boolean = when (dataNeed()) {
-    null, FlexDataNeed.TITLE, FlexDataNeed.TEXT -> false
+    null, FlexDataNeed.TITLE, FlexDataNeed.TEXT, FlexDataNeed.PERIOD -> false
     FlexDataNeed.SESSION, FlexDataNeed.SESSION_EXERCISES -> binding?.sessionId == null
     FlexDataNeed.LIFTS -> binding?.exerciseNames == null && binding?.sessionId == null
     FlexDataNeed.WORKOUT -> binding?.workoutId == null
     FlexDataNeed.STREAKS -> binding?.streakIds == null
-    FlexDataNeed.GRAPH -> binding?.graph?.variables.isNullOrEmpty()
+    FlexDataNeed.GRAPH -> !chosenGraph(binding).isFilled
     FlexDataNeed.PHOTO -> binding?.photoUri.isNullOrBlank()
     FlexDataNeed.CALENDAR -> binding?.cal == null
     FlexDataNeed.DAY_NOTE -> binding?.noteStreakId == null
@@ -146,12 +186,12 @@ fun FlexBlock.isUnfilled(binding: FlexBinding?): Boolean = when (dataNeed()) {
 /**
  * Where the choice dialog of an empty card starts: nothing picked, except what the dialog itself shows as its first option and
  * the person confirms with Done: "Auto" for lifts and streaks, the card's own period for a calendar (when there are days to show),
- * and a graph keeps its range but has no variable yet.
+ * and a graph starts as the preset made it: its metric fixed, its subject still to be asked.
  */
 fun FlexBlock.startingChoice(hasCalendars: Boolean): FlexBinding = when (dataNeed()) {
     FlexDataNeed.LIFTS -> FlexBinding(exerciseNames = emptyList())
     FlexDataNeed.STREAKS -> FlexBinding(streakIds = emptyList())
-    FlexDataNeed.GRAPH -> FlexBinding(graph = graph.copy(variables = emptyList()))
+    FlexDataNeed.GRAPH -> FlexBinding(graph = graph)
     FlexDataNeed.CALENDAR -> if (hasCalendars) FlexBinding(cal = cal) else FlexBinding()
     else -> FlexBinding()
 }
@@ -162,7 +202,7 @@ internal fun FlexBinding.withoutData(b: FlexBlock): FlexBinding = when (b.dataNe
     FlexDataNeed.LIFTS -> copy(sessionId = null, exerciseNames = null)
     FlexDataNeed.WORKOUT -> copy(workoutId = null)
     FlexDataNeed.STREAKS -> copy(streakIds = null)
-    FlexDataNeed.GRAPH -> copy(graph = graph?.copy(variables = emptyList()))
+    FlexDataNeed.GRAPH -> copy(graph = (graph ?: b.graph).let { g -> g.copy(lines = g.lines.map { it.copy(subject = null) }) })
     FlexDataNeed.DAY_NOTE -> copy(noteStreakId = null)
     FlexDataNeed.PHOTO -> copy(photoUri = null)
     else -> this
@@ -206,16 +246,35 @@ fun FlexSpec.bound(bindings: FlexBindings): FlexSpec = copy(blocks = blocks.map 
     when (b.type) {
         FlexBlockType.HEADER -> if (v.text != null) b.copy(text = v.text) else b
         FlexBlockType.TEXT -> if (v.text != null) b.copy(text = v.text) else b
-        FlexBlockType.GRAPH -> if (v.graph != null) b.copy(graph = v.graph) else b
+        FlexBlockType.GRAPH -> b.withChoice(v)
         FlexBlockType.CALENDAR -> if (v.cal != null) b.copy(cal = v.cal) else b
         // A binding without a picture leaves the block as it is: an empty photo card (see [FLEX_NO_PHOTO]) stays empty.
         FlexBlockType.PHOTO -> if (v.photoUri != null) b.copy(keys = listOf(v.photoUri)) else b
-        FlexBlockType.WORKOUT_STATS -> if (b.stat == FlexWorkoutStat.SESSION) b else b.copy(keys = v.exerciseNames?.takeIf { it.isNotEmpty() })
+        FlexBlockType.WORKOUT_STATS -> when (b.stat) {
+            FlexWorkoutStat.SESSION -> b
+            FlexWorkoutStat.PERIOD, FlexWorkoutStat.METRIC -> b.withChoice(v)
+            else -> b.copy(keys = v.exerciseNames?.takeIf { it.isNotEmpty() })
+        }
         FlexBlockType.EXERCISES -> b.copy(keys = v.exerciseNames?.takeIf { it.isNotEmpty() })
         FlexBlockType.STREAKS -> b.copy(keys = v.streakIds?.takeIf { it.isNotEmpty() }?.map { "s$it" })
         else -> b
     }
-})
+}).followingMeasure()
+
+/** The card with the metric and windows the person chose (see [FlexBinding.graph], [FlexBinding.time]); what they did not choose stays the card's own. */
+private fun FlexBlock.withChoice(v: FlexBinding): FlexBlock {
+    val chosen = copy(graph = chosenGraph(v), time = v.time ?: time, focus = v.focus ?: focus)
+    return if (hasMeasure) chosen.withMeasure(measureFor(v)) else chosen
+}
+
+/**
+ * The graph this card shows for [binding]: the person's (the subjects they chose) when it asks for the same kinds of metric as the
+ * card, which the preset fixes; else the card's own.
+ */
+internal fun FlexBlock.chosenGraph(binding: FlexBinding?): FlexGraphConfig {
+    val chosen = binding?.graph ?: return graph
+    return if (chosen.lines.map { it.metric } == graph.lines.map { it.metric }) chosen else graph
+}
 
 /**
  * [next] (made from the poster as it is drawn, [shown]: the preset's spec with the person's data choices applied by
@@ -238,13 +297,16 @@ internal fun rebaseSpec(next: FlexSpec, shown: FlexSpec, base: FlexSpec): FlexSp
             limit = if (b.limit == s.limit) o.limit else b.limit,
             text = if (b.text == s.text) o.text else b.text,
             graph = if (b.graph == s.graph) o.graph else b.graph,
+            time = if (b.time == s.time) o.time else b.time,
+            measure = if (b.measure == s.measure) o.measure else b.measure,
+            focus = if (b.focus == s.focus) o.focus else b.focus,
             cal = if (b.cal == s.cal) o.cal else b.cal
         )
     })
 }
 
 /** Whether the card shows one session (the one in its [FlexBinding.sessionId]). */
-private val FlexBlock.showsSession: Boolean
+internal val FlexBlock.showsSession: Boolean
     get() = type == FlexBlockType.EXERCISES || type == FlexBlockType.WORKOUT_STATS && stat == FlexWorkoutStat.SESSION
 
 /**

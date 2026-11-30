@@ -46,7 +46,7 @@ class FlexPresetStore(context: Context) {
     fun flaggedFor(screen: FlexPreset): List<FlexCardPreset> = all().filter { screen in it.menus }
 
     /**
-     * Assigns preset [id] to [menus] (HOME is ignored). A screen it gains has its photo and graph cards put into
+     * Assigns preset [id] to [menus] (HOME is ignored). A screen it gains has its photo cards put into
      * blueprint form ([asMenuBlueprint]; the old spec goes on the history). Null when [id] is not stored.
      */
     fun setMenus(id: Long, menus: Set<FlexPreset>): FlexCardPreset? = synchronized(LOCK) {
@@ -57,7 +57,7 @@ class FlexPresetStore(context: Context) {
         var spec = old.spec
         var history = old.history
         if ((flagged - old.menus).isNotEmpty()) {
-            val next = spec.asMenuBlueprint(flagged)
+            val next = spec.asMenuBlueprint()
             if (next != spec) {
                 history = (listOf(spec) + history).take(FLEX_PRESET_HISTORY)
                 spec = next

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.AssetManager
 import android.graphics.Typeface
 import android.os.Build
-import com.ashrdev.aznd.domain.workout.formatWeight
 import com.ashrdev.aznd.ui.theme.FillBase
 import com.ashrdev.aznd.ui.theme.FillStyle
 import com.ashrdev.aznd.ui.theme.GradientKind
@@ -248,13 +247,17 @@ data class FlexPalette(
     val panel: Int
 )
 
+/**
+ * The colour sets. Every gradient end keeps the text and the accent at 4.5 : 1 or more (the WCAG limit for small text), so a small
+ * label stays readable on either end of the background: the bright ends of Ocean and Sunset were darkened to meet it.
+ */
 object FlexPalettes {
     val Midnight = FlexPalette("midnight", "Midnight", 0xFF0F1220.toInt(), 0xFF1B2140.toInt(), 0xFFF4F6FF.toInt(), 0xFF7C9CFF.toInt(), 0xFFFFFFFF.toInt())
     val Ember = FlexPalette("ember", "Ember", 0xFF1A0B08.toInt(), 0xFF5A1E0F.toInt(), 0xFFFFF3EA.toInt(), 0xFFFF8A4C.toInt(), 0xFFFFFFFF.toInt())
     val Forest = FlexPalette("forest", "Forest", 0xFF07140E.toInt(), 0xFF14442C.toInt(), 0xFFEFFAF3.toInt(), 0xFF5CE0A0.toInt(), 0xFFFFFFFF.toInt())
     val Violet = FlexPalette("violet", "Violet", 0xFF140A24.toInt(), 0xFF4A1F7A.toInt(), 0xFFF6EEFF.toInt(), 0xFFC58CFF.toInt(), 0xFFFFFFFF.toInt())
-    val Ocean = FlexPalette("ocean", "Ocean", 0xFF031B34.toInt(), 0xFF0B6E8E.toInt(), 0xFFEAF9FF.toInt(), 0xFF3DD6D0.toInt(), 0xFFFFFFFF.toInt())
-    val Sunset = FlexPalette("sunset", "Sunset", 0xFF2B0F3A.toInt(), 0xFFD9482B.toInt(), 0xFFFFF7EE.toInt(), 0xFFFFD166.toInt(), 0xFFFFFFFF.toInt())
+    val Ocean = FlexPalette("ocean", "Ocean", 0xFF031B34.toInt(), 0xFF074D63.toInt(), 0xFFEAF9FF.toInt(), 0xFF3DD6D0.toInt(), 0xFFFFFFFF.toInt())
+    val Sunset = FlexPalette("sunset", "Sunset", 0xFF2B0F3A.toInt(), 0xFF97321E.toInt(), 0xFFFFF7EE.toInt(), 0xFFFFD166.toInt(), 0xFFFFFFFF.toInt())
     val Paper = FlexPalette("paper", "Paper", 0xFFFAF7F0.toInt(), 0xFFEDE6D6.toInt(), 0xFF1F1B16.toInt(), 0xFFC2410C.toInt(), 0xFF000000.toInt())
     val MonoDark = FlexPalette("mono_dark", "Mono dark", 0xFF000000.toInt(), 0xFF1A1A1A.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt())
     val MonoLight = FlexPalette("mono_light", "Mono light", 0xFFFFFFFF.toInt(), 0xFFE9E9E9.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt())
@@ -463,15 +466,23 @@ val FlexBlockType.category: FlexCategory
  * their variants, detail switch and whether they list items ([FlexBlock.keys] / [FlexBlock.limit]).
  */
 enum class FlexWorkoutStat(val label: String) {
-    TOP_SET("Top set"), ONE_RM("One rep max"), SESSION("Session stats")
+    TOP_SET("Top set"), ONE_RM("One rep max"), SESSION("Session stats"),
+    /** Totals over a window (sessions, volume, sets, time), with the change against an earlier window; see FlexSeriesMath.kt. */
+    PERIOD("Period totals"),
+    /** One metric's value now, in an earlier window, and the change between them; see [FlexBlock.focus]. */
+    METRIC("Metric change")
 }
+
+/** Which number of a Metric change card leads (comes first, and is the hero in the Hero look). */
+enum class FlexFocus(val label: String) { NOW("Now"), THEN("Earlier"), CHANGE("Change") }
 
 /** The variant names of a [FlexWorkoutStat] (index = [FlexBlock.variant]). */
 val FlexWorkoutStat.variants: List<String>
     get() = when (this) {
         FlexWorkoutStat.TOP_SET -> listOf("Hero", "Rows")
         FlexWorkoutStat.ONE_RM -> listOf("Hero", "Rows", "Tiles")
-        FlexWorkoutStat.SESSION -> listOf("Tiles", "One line")
+        FlexWorkoutStat.SESSION -> listOf("Tiles", "One line", "Rows")
+        FlexWorkoutStat.PERIOD, FlexWorkoutStat.METRIC -> listOf("Tiles", "One line", "Hero")
     }
 
 /** The label of the detail switch of a [FlexWorkoutStat]; null when it has none. */
@@ -480,10 +491,11 @@ val FlexWorkoutStat.flagLabel: String?
         FlexWorkoutStat.TOP_SET -> "Show RPE and date"
         FlexWorkoutStat.ONE_RM -> "Show \"calculated from\""
         FlexWorkoutStat.SESSION -> "Show session & date"
+        FlexWorkoutStat.PERIOD, FlexWorkoutStat.METRIC -> "Show what & when"
     }
 
 /** True when the stat lists items to pick between (the lifts), so "max items" and item picking make sense. */
-val FlexWorkoutStat.listy: Boolean get() = this != FlexWorkoutStat.SESSION
+val FlexWorkoutStat.listy: Boolean get() = this == FlexWorkoutStat.TOP_SET || this == FlexWorkoutStat.ONE_RM
 
 /** The variant names to offer for this card: its stat's for a WORKOUT_STATS card, else its type's. */
 val FlexBlock.variantLabels: List<String>
@@ -496,24 +508,6 @@ val FlexBlock.flagText: String?
 /** Whether this card lists items (see [FlexBlockType.listy]; a WORKOUT_STATS card asks its stat). */
 val FlexBlock.isListy: Boolean
     get() = if (type == FlexBlockType.WORKOUT_STATS) stat.listy else type.listy
-
-/** How far back a GRAPH card looks; [days] null is everything. */
-enum class FlexGraphRange(val label: String, val days: Int?) {
-    WEEKS_4("4 weeks", 28), MONTHS_3("3 months", 91), MONTHS_6("6 months", 182), YEAR("1 year", 365), ALL("All time", null)
-}
-
-/**
- * A graph variable that stands for "this screen's exercise 1RM": only the Exercise blueprint (FlexDefaults) uses it. The painter
- * plots the first "Exercise 1RM" series of the content for it (the sample exercise in the editor); sharing replaces it with
- * the shared exercise's own series id.
- */
-const val FLEX_SCREEN_EXERCISE_1RM = "e1rm:@screen"
-
-/** GRAPH: [variables] holds 0 to 2 [FlexGraphSeries] ids (first = main, second = "compare with"); empty = not set up yet. */
-data class FlexGraphConfig(
-    val variables: List<String> = emptyList(),
-    val range: FlexGraphRange = FlexGraphRange.MONTHS_3
-)
 
 /**
  * One piece of a card. A block is generic on purpose (every field is a plain value), so a card can be
@@ -562,8 +556,19 @@ data class FlexBlock(
     val cal: FlexCalendarSpec = FlexCalendarSpec(),
     /** WORKOUT_STATS: what it shows (its [variant] and [flag] mean what that stat's did as a card of its own). */
     val stat: FlexWorkoutStat = FlexWorkoutStat.TOP_SET,
-    /** GRAPH: what it plots and over what range. */
+    /** GRAPH and Metric change: what it plots (the kind of metric, and its subject once asked). */
     val graph: FlexGraphConfig = FlexGraphConfig(),
+    /** The card's windows: a graph's range, the span of Period totals and Metric change, and the earlier window of a comparison (see FlexTime.kt). */
+    val time: FlexTime = FlexTime(),
+    /** Metric change: which number leads. */
+    val focus: FlexFocus = FlexFocus.CHANGE,
+    /** Metric change of an exercise's 1RM or best set: how it is compared (see FlexMeasure.kt); [FlexBlock.withMeasure] keeps the card's metric in step. */
+    val measure: FlexMeasure = FlexMeasure.ONE_RM,
+    /**
+     * A session card (Session stats, Exercises) that shows the session of the same workout nearest to the date of the
+     * card's partner group, [FlexCompare.gap] earlier: "Then" of Then vs now. Null = the person picks the session.
+     */
+    val then: FlexCompare? = null,
     /**
      * Cards with the same group, other than 0, hold one piece of data together (a session's stats and its exercises,
      * say): on a tiled poster they are always neighbours in one row or one column, whichever the tiling engine picks
@@ -664,11 +669,11 @@ data class FlexSetLine(
         val main = when {
             seconds > 0 -> "$seconds s"
             // Non-breaking spaces: the weight and the reps never part across lines.
-            weightKg > 0.0 -> "${formatWeight(weightKg)}\u00A0kg\u00A0×\u00A0$reps"
+            weightKg > 0.0 -> "${flexWeight(weightKg)}\u00A0kg\u00A0×\u00A0$reps"
             else -> "$reps reps"
         }
-        val withWeight = if (seconds > 0 && weightKg > 0.0) "$main @ ${formatWeight(weightKg)} kg" else main
-        return if (showRpe && rpe != null) "$withWeight · RPE ${formatWeight(rpe)}" else withWeight
+        val withWeight = if (seconds > 0 && weightKg > 0.0) "$main @ ${flexWeight(weightKg)} kg" else main
+        return if (showRpe && rpe != null) "$withWeight · RPE ${flexWeight(rpe)}" else withWeight
     }
 }
 
@@ -676,7 +681,8 @@ data class FlexExerciseItem(val name: String, val sets: List<FlexSetLine>, val b
 
 data class FlexWorkoutPlanItem(val name: String, val sets: Int, val target: String?, val tag: String? = null)
 
-data class FlexStat(val label: String, val value: String)
+/** One statistic: a [label] and its [value]; [note] is a small line under them (a comparison: "+3,400 vs last month"), empty for none. */
+data class FlexStat(val label: String, val value: String, val note: String = "")
 
 data class FlexChartPoint(val timeMs: Long, val value: Double)
 
@@ -692,7 +698,11 @@ data class FlexGraphSeries(
     val bars: Boolean,
     val group: String,
     val points: List<FlexChartPoint>,
-    val startAtZero: Boolean = true
+    val startAtZero: Boolean = true,
+    /** The [FlexMetric] id and the subject this series is of ([FlexMetrics.parse] of [id]; "" / null for a metric without one); [subjectName] is how the subject is listed. */
+    val metric: String = "",
+    val subject: String? = null,
+    val subjectName: String = ""
 )
 
 /** A picture a screen offers a card besides its own photo: [label] says where it is from (a workout and day, a saved day). */
@@ -723,6 +733,8 @@ data class FlexContent(
     /** The day the screen is about (a day key, "" for none) and today: a Calendar block that has no period of its own shows the month of the first, else of today. */
     val calendarDay: String = "",
     val calendarToday: String = "",
+    /** The date windows end on, a day key: the shared item's (session, streak day); "" = today (see [anchor]). */
+    val anchorDay: String = "",
     /**
      * Pictures the screen can put on the card as photo blocks besides [photoUri] (which an ordinary photo block shows
      * by itself): the other days' photos of a streak, the photos of recent workouts. Those that fit are on the card by
@@ -735,7 +747,9 @@ data class FlexContent(
      * What one card shows when it differs from the rest, by [FlexBlock.id] (two cards showing two different workouts). A part
      * is a whole content of its own, read for that card alone; its own parts are ignored. Empty: every card reads this content.
      */
-    val parts: Map<Int, FlexContent> = emptyMap()
+    val parts: Map<Int, FlexContent> = emptyMap(),
+    /** A Metric change card in the Session measure: the exercise's sets then and now (see FlexMeasure.kt). Only in the part of that card. */
+    val setsCompare: FlexSetsCompare? = null
 ) {
     /** The content the card with this id reads: its own part, else this content. */
     fun forBlock(id: Int): FlexContent = parts[id] ?: this
@@ -744,7 +758,7 @@ data class FlexContent(
     fun has(type: FlexBlockType): Boolean = when (type) {
         FlexBlockType.HEADER, FlexBlockType.TEXT, FlexBlockType.PHOTO -> true
         FlexBlockType.STREAKS -> streaks.isNotEmpty()
-        FlexBlockType.WORKOUT_STATS -> lifts.isNotEmpty() || stats.isNotEmpty()
+        FlexBlockType.WORKOUT_STATS -> lifts.isNotEmpty() || stats.isNotEmpty() || setsCompare != null
         FlexBlockType.EXERCISES -> exercises.isNotEmpty()
         FlexBlockType.WORKOUT_PLAN -> workoutPlan.isNotEmpty()
         FlexBlockType.GRAPH -> graphs.isNotEmpty()

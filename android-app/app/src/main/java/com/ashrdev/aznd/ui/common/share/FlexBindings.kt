@@ -6,7 +6,6 @@ import com.ashrdev.aznd.data.workout.SessionWithSets
 import com.ashrdev.aznd.data.workout.SetMode
 import com.ashrdev.aznd.domain.streaks.displayDate
 import com.ashrdev.aznd.domain.streaks.parseKey
-import com.ashrdev.aznd.ui.calendar.CalendarZoom
 import com.ashrdev.aznd.ui.calendar.todayDayKey
 import com.ashrdev.aznd.ui.streaks.StreakViewModel
 import com.ashrdev.aznd.ui.workout.WorkoutViewModel
@@ -20,7 +19,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Calendar
 
 // ---------------------------------------------------------------------------------------------
 // Bindings: what each card of a poster shows when it is exported (the Use screen's data choices).
@@ -56,67 +54,9 @@ object FlexBindingStore {
     }
 }
 
-private fun JSONObject.str(name: String): String? = if (has(name) && !isNull(name)) getString(name) else null
-private fun JSONObject.lng(name: String): Long? = if (has(name) && !isNull(name)) getLong(name) else null
-
-private fun bindingToJson(b: FlexBinding): JSONObject {
-    val o = JSONObject()
-    b.sessionId?.let { o.put("sessionId", it) }
-    b.exerciseNames?.let { o.put("exerciseNames", JSONArray(it)) }
-    b.workoutId?.let { o.put("workoutId", it) }
-    b.streakIds?.let { ids -> o.put("streakIds", JSONArray().also { a -> ids.forEach { a.put(it) } }) }
-    b.noteStreakId?.let { o.put("noteStreakId", it) }
-    b.photoUri?.let { o.put("photoUri", it) }
-    b.text?.let { o.put("text", it) }
-    b.dateMs?.let { o.put("dateMs", it) }
-    b.graph?.let { g -> o.put("graph", JSONObject().put("vars", JSONArray(g.variables)).put("range", g.range.name)) }
-    b.cal?.let { c ->
-        o.put(
-            "cal",
-            JSONObject().put("zoom", c.zoom.name).put("year", c.year).put("index", c.index)
-                .put("source", c.source).put("week", c.weekStart)
-        )
-    }
-    b.dayKey?.let { o.put("dayKey", it) }
-    return o
-}
-
-private inline fun <reified T : Enum<T>> enumNamed(name: String?, default: T): T =
-    enumValues<T>().firstOrNull { it.name == name } ?: default
-
-private fun bindingFromJson(o: JSONObject): FlexBinding {
-    val names = o.optJSONArray("exerciseNames")?.let { a -> List(a.length()) { a.getString(it) } }
-    val streakIds = o.optJSONArray("streakIds")?.let { a -> List(a.length()) { a.getLong(it) } }
-    val graph = o.optJSONObject("graph")?.let { g ->
-        FlexGraphConfig(
-            variables = g.optJSONArray("vars")?.let { a -> List(a.length()) { a.optString(it) }.filter { it.isNotBlank() }.take(2) }.orEmpty(),
-            range = enumNamed(g.optString("range"), FlexGraphRange.MONTHS_3)
-        )
-    }
-    val cal = o.optJSONObject("cal")?.let { c ->
-        FlexCalendarSpec(
-            zoom = enumNamed(c.optString("zoom"), CalendarZoom.MONTH),
-            year = c.optInt("year", 0).coerceIn(0, 9999),
-            index = c.optInt("index", 0).coerceIn(0, 12),
-            source = c.optString("source", ""),
-            weekStart = c.optInt("week", Calendar.MONDAY).let { if (it == Calendar.SUNDAY) Calendar.SUNDAY else Calendar.MONDAY }
-        )
-    }
-    return FlexBinding(
-        sessionId = o.lng("sessionId"), exerciseNames = names, workoutId = o.lng("workoutId"), streakIds = streakIds,
-        noteStreakId = o.lng("noteStreakId"), photoUri = o.str("photoUri"), text = o.str("text"), dateMs = o.lng("dateMs"),
-        graph = graph, cal = cal, dayKey = o.str("dayKey")
-    )
-}
-
 // ---------------------------------------------------------------------------------------------
 // The library: the user's real data the data choices (FlexDataChoice) pick from.
 // ---------------------------------------------------------------------------------------------
-
-data class FlexSessionInfo(
-    val id: Long, val name: String, val startedAt: Long, val volumeKg: Double,
-    val exerciseNames: List<String>, val workoutId: Long?
-)
 
 /** [id] is the workout (template) id, as the WORKOUT share route's `a`. */
 data class FlexWorkoutInfo(val id: Long, val name: String, val exerciseCount: Int)
@@ -250,8 +190,8 @@ class FlexLibrary(
  *    it; with no Session card they follow the rule above among themselves.
  *  - The cards of a group ([FlexBlock.group]) count as one in the two rules above and all show the same session.
  *  - single-lift cards (One rep max / Top set with limit 1), when there are two or more: the top lift, the 2nd, ...
- *  - a Graph of two exercise 1RMs: the same two lifts (the first two single-lift cards' picks, else the top two lifts).
- *  - a Streak calendar / graph: the top streak (library.streaks[0]).
+ *  - a Graph of two exercise metrics still to be asked: the same two lifts (the first two single-lift cards' picks, else the top two lifts).
+ *  - a Streak calendar: the top streak (library.streaks[0]).
  */
 fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindings, share: FlexShareContext?): FlexBindings {
     val out = LinkedHashMap<Int, FlexBinding>()
@@ -299,9 +239,9 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
 
     // Distinct lifts: the top lifts by their best 1RM (the exercise series), else A-Z; single-lift cards take them in order.
     val ranked: List<String> = run {
-        val withSeries = library.graphs.filter { it.group == FlexGraphLoader.GROUP_EXERCISE }
+        val withSeries = library.graphs.filter { it.metric == "e1rm" }
             .mapNotNull { g ->
-                val name = g.id.removePrefix("e1rm:")
+                val name = g.subject.orEmpty()
                 if (name in exerciseNames) name to (g.points.maxOfOrNull { it.value } ?: 0.0) else null
             }
             .sortedByDescending { it.second }.map { it.first }
@@ -347,33 +287,21 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
                 else last.streakIds?.filter { it in streakIds }?.takeIf { it.isNotEmpty() }
             )
             FlexDataNeed.GRAPH -> {
-                var g = last.graph
-                // The Exercise blueprint's "this exercise's 1RM" placeholder: the shared exercise's series, else the first exercise series.
-                val own = resolveScreenExercise(b.graph, ctxExercise, src == FlexPreset.EXERCISE, library)
-                if (g == null && own != null) g = own
-                if (g == null) g = remapGraph(b.graph, library)     // a card designed on sample data points at real ones
-                // A graph of two exercise 1RMs follows the same two lifts as the lift cards.
-                if (last.graph == null && ctxExercise == null && pairLifts.size == 2) {
-                    val vars = (g ?: b.graph).variables
-                    if (vars.size == 2 && vars.all { it.startsWith("e1rm:") }) {
-                        g = (g ?: b.graph).copy(variables = pairLifts.map { FlexGraphLoader.exerciseId(it) })
-                    }
+                // The metric is the card's; the subject is the shared item's. Two exercise lines still to be asked take the same
+                // two lifts as the lift cards.
+                val subjects = HashMap<FlexSubjectKind, String>()
+                ctxExercise?.let { subjects[FlexSubjectKind.EXERCISE] = it }
+                ctxStreak?.let { subjects[FlexSubjectKind.STREAK] = it.id.toString() }
+                ctxWorkout?.let { subjects[FlexSubjectKind.WORKOUT] = it.id.toString() }
+                var g = b.chosenGraph(last).withSubjects(subjects)
+                val open = g.lines.filter { it.kind?.subject == FlexSubjectKind.EXERCISE && it.subject == null }
+                if (ctxExercise == null && pairLifts.size == 2 && open.size == 2) {
+                    var next = 0
+                    g = g.copy(lines = g.lines.map { l -> if (l in open) l.copy(subject = pairLifts[next++]) else l })
                 }
-                if (ctxExercise != null) {
-                    val id = FlexGraphLoader.exerciseId(ctxExercise)
-                    if (library.graphs.any { it.id == id }) {
-                        val vars = (g ?: b.graph).variables
-                        val i = vars.indexOfFirst { it.startsWith("e1rm:") }
-                        val next = when {
-                            vars.isEmpty() -> listOf(id)
-                            i >= 0 -> vars.toMutableList().also { it[i] = id }.distinct()
-                            else -> vars
-                        }
-                        g = (g ?: b.graph).copy(variables = next)
-                    }
-                }
-                FlexBinding(graph = g)
+                FlexBinding(graph = g, time = last.time)
             }
+            FlexDataNeed.PERIOD -> FlexBinding(time = last.time)
             FlexDataNeed.PHOTO -> {
                 val own = when {
                     ctxSession != null -> library.photos.firstOrNull { it.group == FlexLibrary.GROUP_WORKOUTS && it.dateMs == ctxSession.startedAt && it.label.startsWith(ctxSession.name) }
@@ -404,48 +332,6 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
     return out
 }
 
-/**
- * [g] with [FLEX_SCREEN_EXERCISE_1RM] replaced by the shared exercise's 1RM series ([exerciseName], when its series exists), else
- * by the first Exercise-1RM series of the library; dropped when there is none. Null when [g] has no placeholder.
- */
-private fun resolveScreenExercise(g: FlexGraphConfig, exerciseName: String?, fromExercise: Boolean, library: FlexLibrary): FlexGraphConfig? {
-    if (FLEX_SCREEN_EXERCISE_1RM !in g.variables) return null
-    val named = exerciseName?.let { FlexGraphLoader.exerciseId(it) }?.takeIf { id -> library.graphs.any { it.id == id } }
-    val own = if (fromExercise) named else named ?: library.graphs.firstOrNull { it.group == FlexGraphLoader.GROUP_EXERCISE }?.id
-    return g.copy(variables = g.variables.mapNotNull { if (it == FLEX_SCREEN_EXERCISE_1RM) own else it }.distinct())
-}
-
-/**
- * A graph card's variables with the ones the real data lacks replaced by real equivalents: "e1rm:x" by the first exercise
- * 1RM series, "streak:id:kind" always by the same kind of the top streak. Dashboard ids and ids that exist stay. Null when nothing changed.
- */
-private fun remapGraph(g: FlexGraphConfig, library: FlexLibrary): FlexGraphConfig? {
-    if (FLEX_SCREEN_EXERCISE_1RM in g.variables) return null     // see resolveScreenExercise: never turned into some other exercise here
-    val have = library.graphs.map { it.id }.toSet()
-    val used = g.variables.filter { it in have }.toMutableSet()
-    val topStreak = library.streaks.firstOrNull()?.id
-    var changed = false
-    val next = g.variables.mapNotNull { v ->
-        // A streak graph designed on sample data shows the same kind of graph of the top streak.
-        if (v.startsWith("streak:") && topStreak != null) {
-            val top = FlexGraphLoader.streakId(topStreak, v.substringAfterLast(':'))
-            val repl = top.takeIf { it in have && (it !in used || it == v) } ?: if (v in have) v else null
-            if (repl != v) changed = true
-            return@mapNotNull repl?.also { used += it }
-        }
-        if (v in have) return@mapNotNull v
-        val repl: String? = when {
-            v.startsWith("e1rm:") ->
-                library.graphs.firstOrNull { it.group == FlexGraphLoader.GROUP_EXERCISE && it.id !in used }?.id
-            v.startsWith("streak:") -> null                     // no streak at all
-            else -> v                                           // a dashboard id (calories, ...): kept as it is
-        }
-        if (repl != v) changed = true
-        repl?.also { used += it }
-    }
-    return if (changed) g.copy(variables = next) else null
-}
-
 // ---------------------------------------------------------------------------------------------
 // Content for the choices
 // ---------------------------------------------------------------------------------------------
@@ -460,7 +346,9 @@ suspend fun loadBoundContent(
     bindings: FlexBindings,
     library: FlexLibrary,
     workout: WorkoutViewModel,
-    streaks: StreakViewModel
+    streaks: StreakViewModel,
+    /** The streak day a share started from ("yyyy-MM-dd"), null for other shares: the date windows end on, if no session says otherwise. */
+    shareDay: String? = null
 ): FlexContent = withContext(Dispatchers.Default) {
     // An empty slot (see isUnfilled) is not loaded: it has no data, and no other card may take its place.
     val cards = spec.blocks.filter { it.enabled && it.dataNeed() != null && !it.isUnfilled(bindings[it.id]) }
@@ -484,6 +372,9 @@ suspend fun loadBoundContent(
     } else emptyList()
 
     val dayKey = cards.firstNotNullOfOrNull { bindingOf(it).dayKey }
+    // Windows end on the date of what the poster is about: the streak day, else the latest session its cards show, else today.
+    val sessionStarts = cards.mapNotNull { c -> bindingOf(c).sessionId?.let { id -> library.sessions.firstOrNull { it.id == id }?.startedAt } }
+    val anchorDay = flexAnchorKey(sessionStarts, dayKey ?: shareDay)
     val shared = FlexContent(
         kicker = "",
         title = "",
@@ -491,7 +382,8 @@ suspend fun loadBoundContent(
         streaks = streakItems,
         graphs = library.graphs,
         calendars = library.calendars,
-        calendarDay = dayKey.orEmpty(),
+        calendarDay = dayKey ?: anchorDay,
+        anchorDay = anchorDay,
         calendarToday = today,
         photos = library.photos.map { FlexPhoto(it.uri, it.label) },
         photoUri = primary?.photoUri
@@ -519,7 +411,7 @@ suspend fun loadBoundContent(
         val v = bindingOf(b)
         when (b.dataNeed()) {
             // The workout's name and day travel with the stats (the card's "Show session & date" line).
-            FlexDataNeed.SESSION -> sessionOf(v.sessionId)?.let { parts[b.id] = shared.copy(stats = it.stats, title = it.title, dateText = it.dateText) }
+            FlexDataNeed.SESSION -> sessionOf(v.sessionId)?.let { parts[b.id] = shared.copy(stats = it.stats, title = it.title, dateText = it.dateText, kicker = spec.pairKicker(b)) }
             FlexDataNeed.SESSION_EXERCISES -> sessionOf(v.sessionId)?.let { parts[b.id] = shared.copy(exercises = it.exercises) }
             FlexDataNeed.LIFTS -> {
                 val chosen = v.exerciseNames
@@ -557,10 +449,47 @@ suspend fun loadBoundContent(
             }
             FlexDataNeed.PHOTO -> parts[b.id] = shared.copy(photoUri = v.photoUri ?: shared.photoUri)
             FlexDataNeed.TITLE -> parts[b.id] = titlePart(shared, v, cards, bindings, primary, library, workout, streaks)
-            else -> {}     // TEXT, GRAPH and CALENDAR read the shared fields; their choices live on the block (see bound)
+            // Metric change reads a metric's series over its windows; a Graph card plots the shared series itself (see bound).
+            FlexDataNeed.GRAPH -> if (b.type == FlexBlockType.WORKOUT_STATS) {
+                metricPart(shared, b, v, library.sessions) { id: Long? -> sessionOf(id) }?.let { parts[b.id] = it }
+            }
+            FlexDataNeed.PERIOD -> {
+                val time = v.time ?: b.time
+                parts[b.id] = shared.copy(
+                    stats = periodStats(library.graphs, time, shared.anchor()), title = "Activity", dateText = time.mainText(shared.anchor())
+                )
+            }
+            else -> {}     // TEXT and CALENDAR read the shared fields; their choices live on the block (see bound)
         }
     }
     shared.copy(parts = parts)
+}
+
+/**
+ * A Metric change card's part: its stats (see [metricStats]), the metric's name and the window in words. Null when the series is missing.
+ * Compared by Session ([FlexMeasure.SESSION]) it holds the exercise's sets in the two sessions instead ([FlexContent.setsCompare]); [load]
+ * reads a session's content by its id.
+ */
+private suspend fun metricPart(
+    shared: FlexContent, b: FlexBlock, v: FlexBinding, sessions: List<FlexSessionInfo>, load: suspend (Long?) -> FlexContent?
+): FlexContent? {
+    val line = b.metricLine(v) ?: return null
+    val metric = line.kind ?: return null
+    val time = v.time ?: b.time
+    val anchor = shared.anchor()
+    val exercise = line.subject
+    if (b.hasMeasure && b.measureFor(v) == FlexMeasure.SESSION && exercise != null) {
+        val pair = exerciseSessions(sessions, exercise, anchor, time.earlier(anchor)?.end)
+        suspend fun side(info: FlexSessionInfo?): FlexSetsSide? {
+            if (info == null) return null
+            val item = load(info.id)?.exercises?.firstOrNull { it.name.equals(exercise, ignoreCase = true) } ?: return null
+            return FlexSetsSide(FlexContentLoader.date(info.startedAt), item.sets)
+        }
+        val compare = FlexSetsCompare(exercise, side(pair.then), side(pair.now))
+        return shared.copy(setsCompare = compare, title = exercise, dateText = time.compare?.gap?.label().orEmpty())
+    }
+    val series = shared.seriesOf(line) ?: return null
+    return shared.copy(stats = metricStats(series, metric, time, anchor, v.focus ?: b.focus), title = series.label, dateText = time.mainText(anchor))
 }
 
 /** A title card's part: its kicker, default title (when the card has no text of its own) and date. */

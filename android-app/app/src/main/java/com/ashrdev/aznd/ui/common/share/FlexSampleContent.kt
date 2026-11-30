@@ -79,7 +79,7 @@ object FlexSampleContent {
             starter(FlexBlockType.HEADER),
             starter(FlexBlockType.PHOTO),
             starter(FlexBlockType.WORKOUT_STATS, limit = 1, stat = FlexWorkoutStat.ONE_RM),
-            starter(FlexBlockType.GRAPH, graph = FlexGraphConfig(listOf(FlexGraphLoader.exerciseId("Exercise A")), FlexGraphRange.MONTHS_6))
+            starter(FlexBlockType.GRAPH, graph = FlexGraphConfig(listOf(FlexGraphLine("e1rm"))), time = FlexTime(FlexSpan(6, FlexTimeUnit.MONTH)))
         ).filter { content.has(it.type) }
         val blocks = wanted.mapIndexed { i, b -> b.copy(id = i + 1) }
         return FlexSpec(flexStyleOf(FlexPalettes.Midnight, FlexAspect.PORTRAIT), blocks)
@@ -89,8 +89,9 @@ object FlexSampleContent {
         type: FlexBlockType,
         limit: Int = 3,
         stat: FlexWorkoutStat = FlexWorkoutStat.TOP_SET,
-        graph: FlexGraphConfig = FlexGraphConfig()
-    ) = FlexBlock(id = 0, type = type, enabled = true, variant = 0, keys = null, limit = limit, text = "", flag = true, stat = stat, graph = graph)
+        graph: FlexGraphConfig = FlexGraphConfig(),
+        time: FlexTime = FlexTime()
+    ) = FlexBlock(id = 0, type = type, enabled = true, variant = 0, keys = null, limit = limit, text = "", flag = true, stat = stat, graph = graph, time = time)
 
     // ---------------------------------------------------------------------------------------------
 
@@ -190,12 +191,12 @@ object FlexSampleContent {
             (0 until count).map { i -> FlexChartPoint(now - (count - 1 - i).toLong() * step * day, f(i)) }
         fun wave(i: Int, mid: Double, amp: Double, period: Double = 6.0): Double = mid + amp * Math.sin(i * 2.0 * Math.PI / period)
         fun series(id: String, label: String, unit: String, bars: Boolean, group: String, points: List<FlexChartPoint>, zero: Boolean = true) =
-            FlexGraphSeries(id, label, unit, bars, group, points, zero)
+            FlexGraphSeries(id, label, unit, bars, group, points, zero).tagged()
 
         val out = ArrayList<FlexGraphSeries>()
-        val nutrition = FlexGraphLoader.GROUP_NUTRITION
-        val body = FlexGraphLoader.GROUP_BODY
-        val workout = FlexGraphLoader.GROUP_WORKOUT
+        val nutrition = FlexMetrics.GROUP_NUTRITION
+        val body = FlexMetrics.GROUP_BODY
+        val workout = FlexMetrics.GROUP_WORKOUT
         out += series("calories", "Calories eaten", "kcal", true, nutrition, daily(60) { wave(it, 2000.0, 300.0) })
         out += series("protein", "Protein", "g", true, nutrition, daily(60) { wave(it, 150.0, 20.0, 5.0) })
         out += series("carbs", "Carbs", "g", true, nutrition, daily(60) { wave(it, 250.0, 40.0, 7.0) })
@@ -213,8 +214,12 @@ object FlexSampleContent {
         )
         for ((name, start, step) in lifts) {
             out += series(
-                FlexGraphLoader.exerciseId(name), "$name 1RM", "kg", false, FlexGraphLoader.GROUP_EXERCISE,
+                FlexGraphLine("e1rm", name).seriesId().orEmpty(), "$name 1RM", "kg", false, FlexMetrics.GROUP_EXERCISE,
                 every(7, 16) { start + it * step + wave(it, 0.0, 1.5, 3.0) }, zero = false
+            )
+            out += series(
+                FlexGraphLine("top_set", name).seriesId().orEmpty(), "$name best set", "kg", false, FlexMetrics.GROUP_EXERCISE,
+                every(7, 16) { start * 0.8 + it * step + wave(it, 0.0, 1.0, 4.0) }, zero = false
             )
         }
 
@@ -238,9 +243,9 @@ object FlexSampleContent {
             progress += FlexChartPoint(t, run.toDouble())
         }
         if (run > 0) runs += FlexChartPoint(now, run.toDouble())
-        val streaks = FlexGraphLoader.GROUP_STREAKS
-        out += series(FlexGraphLoader.streakId(1L, "progress"), "Streak A progress", "days", false, streaks, progress)
-        out += series(FlexGraphLoader.streakId(1L, "runs"), "Streak A runs", "days", true, streaks, runs)
+        val streaks = FlexMetrics.GROUP_STREAKS
+        out += series(FlexGraphLine("streak_progress", "1").seriesId().orEmpty(), "Streak A progress", "days", false, streaks, progress)
+        out += series(FlexGraphLine("streak_runs", "1").seriesId().orEmpty(), "Streak A runs", "days", true, streaks, runs)
         return out
     }
 

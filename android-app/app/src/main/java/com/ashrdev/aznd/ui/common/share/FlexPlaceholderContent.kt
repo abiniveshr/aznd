@@ -43,13 +43,13 @@ object FlexPlaceholderContent {
             workoutPlan = List(MAX_ITEMS) { FlexWorkoutPlanItem("Exercise", 0, null) },
             stats = listOf(
                 FlexStat("Duration", formatDuration(0)),
-                FlexStat("Volume", "${"%,d".format(0L)} kg"),
+                FlexStat("Volume", "${flexCount(0L)} kg"),
                 FlexStat("Sets", "0"),
                 FlexStat("Exercises", "0")
             ),
             graphs = listOf(
-                FlexGraphSeries(GRAPH_A, "Graph", "", false, "", graphPoints(now, 10.0, 1.0), startAtZero = false),
-                FlexGraphSeries(GRAPH_B, "Graph 2", "", false, "", graphPoints(now, 14.0, 0.4), startAtZero = false)
+                FlexGraphSeries(GRAPH_A, "Graph", "", false, "", graphPoints(now, 10.0, 1.0), startAtZero = false, metric = GRAPH_A),
+                FlexGraphSeries(GRAPH_B, "Graph 2", "", false, "", graphPoints(now, 14.0, 0.4), startAtZero = false, metric = GRAPH_B)
             ),
             dayNote = "Your note",
             photoUri = null,
@@ -57,6 +57,34 @@ object FlexPlaceholderContent {
             calendarDay = "",
             calendarToday = today
         )
+    }
+
+    /**
+     * [content] for the cards of [spec]: the same placeholder, plus a part of its own for each Period totals and Metric change card,
+     * whose stats are not the session's (zeros, in the order the card leads with), so a thumbnail reads like the card it stands for.
+     */
+    fun contentFor(spec: FlexSpec): FlexContent {
+        val base = content()
+        val parts = HashMap<Int, FlexContent>()
+        for (b in spec.blocks) {
+            if (b.type != FlexBlockType.WORKOUT_STATS) continue
+            if (b.stat == FlexWorkoutStat.PERIOD) {
+                val stats = listOf(FlexStat("Sessions", "0"), FlexStat("Volume", "0 kg"), FlexStat("Sets", "0"), FlexStat("Time", "0 min"))
+                parts[b.id] = base.copy(stats = stats, title = "Activity", dateText = b.time.span.label())
+            } else if (b.stat == FlexWorkoutStat.METRIC) {
+                val earlier = b.time.compare?.gap?.label()?.replaceFirstChar { it.uppercase() }
+                val now = FlexStat("Now", "0")
+                val change = FlexStat("Change", "0")
+                val stats = when {
+                    earlier == null -> if (b.focus == FlexFocus.CHANGE) listOf(change, now) else listOf(now, change)
+                    b.focus == FlexFocus.NOW -> listOf(now, FlexStat(earlier, "0"), change)
+                    b.focus == FlexFocus.THEN -> listOf(FlexStat(earlier, "0"), now, change)
+                    else -> listOf(change, now, FlexStat(earlier, "0"))
+                }
+                parts[b.id] = base.copy(stats = stats, title = "Metric", dateText = b.time.span.label())
+            }
+        }
+        return if (parts.isEmpty()) base else base.copy(parts = parts)
     }
 
     /** A gentle rising line: eight points, three days apart, [step] higher each time with a small wobble. */
@@ -70,14 +98,14 @@ object FlexPlaceholderContent {
     /**
      * [spec] with the choices that point at the person's own things cleared, so each card shows [content]: lists take the
      * first items up to their limit, photo cards become the empty photo look, graphs plot the two placeholder lines
-     * (as many as the card had variables, at least one). A Text card's text and a Header card's own text stay: they are
+     * (as many as the card had lines, at least one). A Text card's text and a Header card's own text stay: they are
      * part of the design.
      */
     fun specFor(spec: FlexSpec): FlexSpec = spec.copy(blocks = spec.blocks.map { b ->
         when (b.type) {
             FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.STREAKS -> b.copy(keys = null)
             FlexBlockType.PHOTO -> b.copy(keys = listOf(FLEX_NO_PHOTO))
-            FlexBlockType.GRAPH -> b.copy(graph = b.graph.copy(variables = listOf(GRAPH_A, GRAPH_B).take(b.graph.variables.size.coerceIn(1, 2))))
+            FlexBlockType.GRAPH -> b.copy(graph = FlexGraphConfig(listOf(FlexGraphLine(GRAPH_A), FlexGraphLine(GRAPH_B)).take(b.graph.lines.size.coerceIn(1, 2))))
             else -> b
         }
     })

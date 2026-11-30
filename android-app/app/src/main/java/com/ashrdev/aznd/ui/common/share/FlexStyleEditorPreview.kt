@@ -99,7 +99,7 @@ internal fun styleEdBlocks(content: FlexContent, types: Set<FlexBlockType>): Lis
             flag = t != FlexBlockType.WORKOUT_STATS,
             text = if (t == FlexBlockType.TEXT) "Body text" else "",
             graph = if (t == FlexBlockType.GRAPH) {
-                FlexGraphConfig(listOf(FlexGraphLoader.exerciseId("Exercise A")), FlexGraphRange.MONTHS_6)
+                FlexGraphConfig(listOf(FlexGraphLine("e1rm", "Exercise A")))
             } else {
                 FlexGraphConfig()
             }

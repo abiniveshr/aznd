@@ -97,8 +97,6 @@ internal fun FlexCardConfig(
      * here, since the data choice would override them.
      */
     dataBound: Boolean = false,
-    /** A Graph card has no variable / compare pickers (the Exercise blueprint always plots that exercise's 1RM); its range stays. */
-    fixedGraphVariable: Boolean = false,
     /** Blueprint editor: a Photo card is "the screen's photo #n" (nothing to pick); a hint says so instead of the photo picker. */
     photoSlot: Boolean = false,
     /** Whether the card's first fold starts open: false when a fold above this panel (the Use screen's "Data") is the open one. */
@@ -172,7 +170,7 @@ internal fun FlexCardConfig(
                     val ownSummary = listOfNotNull(
                         when (type) {
                             FlexBlockType.WORKOUT_STATS -> block.stat.label
-                            FlexBlockType.GRAPH -> content.graphs.firstOrNull { it.id == block.graph.variables.firstOrNull() }?.label
+                            FlexBlockType.GRAPH -> block.graph.lines.firstOrNull()?.kind?.label
                             FlexBlockType.CALENDAR ->
                                 zoomName(block.cal.view(flexCalendarAnchor(content.calendarDay, content.calendarToday)).zoom)
                             FlexBlockType.PHOTO -> if (photoSlot) "Screen's photo" else if (block.keys != null) "Picked photo" else null
@@ -187,10 +185,11 @@ internal fun FlexCardConfig(
                                 spec = spec,
                                 content = content,
                                 stats = FlexWorkoutStat.entries.toList(),
+                                dataBound = dataBound,
                                 edit = { c, f -> edit(c, f) },
                                 onAddStat = { stat -> addAfter { from, id -> from.copy(id = id, stat = stat, variant = 0, keys = null) } }
                             )
-                            FlexBlockType.GRAPH -> if (!dataBound) GraphOptions(block, content, fixedGraphVariable) { f -> edit { it.copy(graph = f(it.graph)) } }
+                            FlexBlockType.GRAPH -> if (!dataBound) GraphOptions(block) { f -> edit(false, f) }
                             FlexBlockType.CALENDAR -> if (!dataBound) CalendarOptions(
                                 block = block,
                                 spec = spec,
@@ -356,10 +355,14 @@ private fun ConfigLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** One line of help under a control (why something is off or empty). */
+/** One line of help under a control (why something is off or empty); [warn] draws it as a problem to fix. */
 @Composable
-private fun ConfigHint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ConfigHint(text: String, warn: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 /** The card's look variant: a segmented row for up to four, a dropdown for more, nothing for one. */
@@ -415,6 +418,8 @@ private fun WorkoutStatsOptions(
     content: FlexContent,
     /** The stats this card may show; the card's current stat is always listed. */
     stats: List<FlexWorkoutStat>,
+    /** The Use screen's Data fold picks the card's data (metric subject, window): only the card's look options stay here. */
+    dataBound: Boolean,
     edit: (continuous: Boolean, (FlexBlock) -> FlexBlock) -> Unit,
     onAddStat: (FlexWorkoutStat) -> Unit
 ) {
@@ -437,9 +442,39 @@ private fun WorkoutStatsOptions(
         }
     }
     if (next == null) ConfigHint("Every stat this card can show is on the poster already.")
+    if (stat == FlexWorkoutStat.METRIC) {
+        if (!dataBound) {
+            val line = block.graph.lines.firstOrNull()
+            FlexMetricField("Metric", line?.kind) { m ->
+                // 1RM and Best set are also the Compare choices below: picking one here sets that choice.
+                edit(false) { it.copy(graph = FlexGraphConfig(listOf(FlexGraphLine(m.id))), measure = m.measureOf() ?: it.measure) }
+            }
+            val kind = line?.kind
+            if (kind != null && kind.asksSubject) ConfigHint(kind.subjectNote())
+            else if (kind == null) ConfigHint("Choose what this card shows.", warn = true)
+            // With a data fold (the Use screen) these two are chosen there: the same controls are not offered twice.
+            if (block.hasMeasure) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    ConfigLabel("Compare")
+                    FlexSegmented(FlexMeasure.entries.toList(), block.measure, { m: FlexMeasure -> m.label }) { m: FlexMeasure ->
+                        edit(false) { it.withMeasure(m) }
+                    }
+                }
+            }
+            if (!(block.hasMeasure && block.measure == FlexMeasure.SESSION)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    ConfigLabel("Leads with")
+                    FlexSegmented(FlexFocus.entries.toList(), block.focus, { f: FlexFocus -> f.label }) { f: FlexFocus -> edit(false) { it.copy(focus = f) } }
+                }
+            }
+        }
+    }
+    if (!dataBound && (stat == FlexWorkoutStat.METRIC || stat == FlexWorkoutStat.PERIOD)) {
+        FlexTimeEdit(block.time, allowCompare = true) { t -> edit(false) { it.copy(time = t) } }
+    }
     val empty = when (stat) {
         FlexWorkoutStat.TOP_SET, FlexWorkoutStat.ONE_RM -> content.lifts.isEmpty()
-        FlexWorkoutStat.SESSION -> content.stats.isEmpty()
+        FlexWorkoutStat.SESSION, FlexWorkoutStat.PERIOD, FlexWorkoutStat.METRIC -> content.stats.isEmpty()
     }
     if (empty) ConfigHint("There is no ${stat.label.lowercase()} to show here.")
 }
@@ -448,87 +483,38 @@ private fun WorkoutStatsOptions(
 // Graph
 // ---------------------------------------------------------------------------------------------
 
-private const val DAY_MS = 24L * 60 * 60 * 1000
-
-/** Whether [series] has a point inside [range] (counted back from now). */
-private fun hasPointsIn(series: FlexGraphSeries, range: FlexGraphRange): Boolean {
-    val days = range.days ?: return series.points.isNotEmpty()
-    val from = System.currentTimeMillis() - days * DAY_MS
-    return series.points.any { it.timeMs >= from }
-}
-
-/** How a variable is listed in the pickers: its name, its unit, and "no data" when it has no points at all. */
-private fun seriesName(s: FlexGraphSeries): String {
-    val named = if (s.unit.isNotBlank()) "${s.label} (${s.unit})" else s.label
-    return if (s.points.isEmpty()) "$named · no data" else named
-}
-
-/** "No Bodyweight data in the last 3 months", for a variable with nothing in the graph's range. */
-private fun noDataText(series: FlexGraphSeries, range: FlexGraphRange): String =
-    if (range.days == null) "No ${series.label} data yet."
-    else "No ${series.label} data in the last ${range.label.lowercase().removePrefix("1 ")}."
-
 /**
- * A Graph card: the variable (every graph the app has, under its group's heading; "Pick a variable" until one is
- * picked), what to compare it with (Nothing or any other variable) and the range. A variable with no points in the
- * range gets a line saying so.
+ * A Graph card in the preset editor: what it shows (the kind of metric: "Choose what this graph shows" until one is picked; its subject, the
+ * exercise or streak, is asked when the poster is made), an optional second metric to compare with, and the time window with its optional
+ * earlier-window comparison. A card compares either another metric or an earlier window of the first, not both.
  */
 @Composable
-private fun GraphOptions(
-    block: FlexBlock,
-    content: FlexContent,
-    rangeOnly: Boolean,
-    editGraph: ((FlexGraphConfig) -> FlexGraphConfig) -> Unit
-) {
-    if (rangeOnly) {
-        DropdownField("Range", FlexGraphRange.entries, block.graph.range, { it.label }) { r -> editGraph { it.copy(range = r) } }
-        return
+private fun GraphOptions(block: FlexBlock, edit: ((FlexBlock) -> FlexBlock) -> Unit) {
+    val first = block.graph.lines.getOrNull(0)
+    val second = block.graph.lines.getOrNull(1)
+    if (!block.graph.isChosen) ConfigHint("Choose what this graph shows.", warn = true)
+    FlexMetricField("Shows", first?.kind) { m ->
+        edit { b -> b.copy(graph = FlexGraphConfig(listOf(FlexGraphLine(m.id)) + b.graph.lines.drop(1))) }
     }
-    val graphs = content.graphs
-    val cfg = block.graph
-    val first = cfg.variables.getOrNull(0)
-    val second = cfg.variables.getOrNull(1)
-    val main = graphs.firstOrNull { it.id == first }
-    val other = graphs.firstOrNull { it.id == second }
-
-    if (graphs.isEmpty()) ConfigHint("There are no graphs to show yet.")
+    block.graph.lines.mapNotNull { it.kind }.filter { it.asksSubject }.distinctBy { it.subject }.forEach { ConfigHint(it.subjectNote()) }
     FlexPickField(
-        label = "Variable",
-        valueText = main?.label ?: if (first != null) "No longer available" else "Pick a variable",
-        options = graphs,
-        optionLabel = { seriesName(it) },
-        isSelected = { it.id == first },
-        placeholder = main == null,
-        group = { it.group }
+        label = "Compare with another metric",
+        valueText = second?.kind?.label ?: "Nothing",
+        options = listOf<FlexMetric?>(null) + FlexMetrics.all,
+        optionLabel = { it?.listName ?: "Nothing" },
+        isSelected = { it?.id == second?.metric },
+        group = { it?.group ?: "" },
+        enabled = first != null && block.time.compare == null
     ) { picked ->
-        editGraph { g -> g.copy(variables = listOfNotNull(picked.id, g.variables.getOrNull(1)?.takeIf { it != picked.id })) }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-        Box(modifier = Modifier.weight(1f)) {
-            FlexPickField(
-                label = "Compare with",
-                valueText = other?.label ?: if (second != null) "No longer available" else "Nothing",
-                options = listOf<FlexGraphSeries?>(null) + graphs.filter { it.id != first },
-                optionLabel = { if (it == null) "Nothing" else seriesName(it) },
-                isSelected = { it?.id == second },
-                group = { it?.group ?: "" },
-                enabled = first != null
-            ) { picked ->
-                editGraph { g ->
-                    val main0 = g.variables.firstOrNull()
-                    if (main0 == null) g else g.copy(variables = listOfNotNull(main0, picked?.id?.takeIf { it != main0 }))
-                }
-            }
-        }
-        Box(modifier = Modifier.weight(1f)) {
-            DropdownField("Range", FlexGraphRange.entries, cfg.range, { it.label }) { r -> editGraph { it.copy(range = r) } }
+        edit { b ->
+            val main = b.graph.lines.firstOrNull() ?: return@edit b
+            b.copy(graph = FlexGraphConfig(listOfNotNull(main, picked?.let { m -> FlexGraphLine(m.id) })))
         }
     }
-    val missing = remember(main, other, cfg.range) {
-        listOfNotNull(main, other).filter { !hasPointsIn(it, cfg.range) }.map { noDataText(it, cfg.range) }
+    FlexTimeEdit(block.time, allowCompare = second == null) { t ->
+        edit { b -> b.copy(time = t, graph = if (t.compare != null) b.graph.copy(lines = b.graph.lines.take(1)) else b.graph) }
     }
-    if (first == null) ConfigHint("Pick a variable first to compare it with another.")
-    missing.forEach { ConfigHint(it) }
+    if (first == null) ConfigHint("Pick a metric first to compare it with another.")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -573,6 +559,7 @@ private fun CalendarOptions(
             placeholder = picked == null
         ) { s -> edit { it.copy(source = s.key) } }
     }
+    FlexCalendarStepper(cal, view, first, last) { next -> edit { next } }
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         ConfigLabel("Shows a")
         FlexSegmented(listOf(CalendarZoom.MONTH, CalendarZoom.QUADRANT, CalendarZoom.YEAR), view.zoom, { zoomName(it) }) { zoom ->

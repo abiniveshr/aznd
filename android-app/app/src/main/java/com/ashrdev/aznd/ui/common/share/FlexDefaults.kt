@@ -24,15 +24,13 @@ fun FlexPreset.defaultsName(): String = when (this) {
 }
 
 /**
- * This poster in blueprint form for a preset assigned to [screens]: a Photo card is an empty slot (the shared item's picture
- * goes in it) and, with Exercise among the screens, a Graph card plots "this exercise's 1RM" ([FLEX_SCREEN_EXERCISE_1RM]).
+ * This poster in blueprint form for a preset assigned to a screen: a Photo card is an empty slot (the shared item's picture
+ * goes in it). A Graph card needs no change: it already fixes its kind of metric and leaves the subject to the screen.
  */
-fun FlexSpec.asMenuBlueprint(screens: Set<FlexPreset>): FlexSpec {
+fun FlexSpec.asMenuBlueprint(): FlexSpec {
     val next = blocks.map { b ->
         when {
             b.type == FlexBlockType.PHOTO -> if (b.keys == null && b.text.isEmpty()) b else b.copy(keys = null, text = "")
-            b.type == FlexBlockType.GRAPH && FlexPreset.EXERCISE in screens ->
-                b.copy(graph = b.graph.copy(variables = listOf(FLEX_SCREEN_EXERCISE_1RM)))
             else -> b
         }
     }
@@ -67,9 +65,8 @@ suspend fun prepareScreenShare(
     val wasOn = blueprint.blocks.associate { it.id to it.enabled }
     // Every card (except the 3D model) is bound as if on, so a card the blueprint or the data turned off has its data ready.
     val all = blueprint.copy(blocks = blueprint.blocks.filter { it.type != FlexBlockType.MODEL }.map { it.copy(enabled = true) })
-    val supplied = source.supplies()
-    /** Whether this screen fills the card's data itself; the title and text cards need none. */
-    fun supplies(b: FlexBlock): Boolean = b.dataNeed()?.let { it in supplied } == true
+    /** Whether this screen fills the card's data itself (a Graph card: the subject of its metric); the title and text cards need none. */
+    fun supplies(b: FlexBlock): Boolean = b.suppliedBy(source)
     // The titles' names come from the defaults; every other card keeps only what the screen supplies (no "smart" defaults).
     val base = defaultBindings(all, library, emptyMap(), share).filter { (id, _) ->
         all.blocks.firstOrNull { it.id == id }?.let { b -> supplies(b) || b.dataNeed() == FlexDataNeed.TITLE } == true
@@ -92,15 +89,6 @@ suspend fun prepareScreenShare(
             // The card's own text; a Title with none shows the item's name (what the defaults hold).
             FlexBlockType.HEADER -> v = v.copy(text = b.text.ifBlank { v.text.orEmpty() }.ifBlank { null })
             FlexBlockType.TEXT -> v = v.copy(text = b.text)
-            FlexBlockType.GRAPH -> if (supplies(b)) {
-                val vars = b.graph.variables.mapNotNull { id ->
-                    if (id != FLEX_SCREEN_EXERCISE_1RM) id
-                    else exerciseName?.let { FlexGraphLoader.exerciseId(it) }?.takeIf { e -> library.graphs.any { it.id == e } }
-                }
-                val g = b.graph.copy(variables = vars)
-                nb = b.copy(graph = g)
-                v = v.copy(graph = g)
-            }
             FlexBlockType.PHOTO -> {
                 val uri = photoOf[b.id]
                 v = v.copy(photoUri = uri)
@@ -108,11 +96,14 @@ suspend fun prepareScreenShare(
             }
             else -> {}
         }
+        // A graph keeps its kind of metric; the screen's own item is its subject (the binding holds it, the preset does not).
+        if (b.readsMetric && supplies(b)) v = v.copy(graph = b.graph.withSubjects(share.subjectsOf(exerciseName)))
         // The item is the screen's own, whether or not the library lists it.
         if (supplies(b)) when (source) {
             FlexPreset.SESSION -> v = v.copy(sessionId = share.a)
             FlexPreset.WORKOUT -> v = v.copy(workoutId = share.a)
-            FlexPreset.EXERCISE -> if (b.type == FlexBlockType.WORKOUT_STATS) v = v.copy(exerciseNames = exerciseName?.let { listOf(it) })
+            FlexPreset.EXERCISE ->
+                if (b.type == FlexBlockType.WORKOUT_STATS && b.dataNeed() == FlexDataNeed.LIFTS) v = v.copy(exerciseNames = exerciseName?.let { listOf(it) })
             FlexPreset.STREAK_DAY -> when (b.type) {
                 FlexBlockType.STREAKS -> v = v.copy(streakIds = listOf(share.a))
                 FlexBlockType.DAY_NOTE -> v = v.copy(noteStreakId = share.a, dayKey = share.s.takeIf { it.isNotBlank() })
@@ -123,8 +114,11 @@ suspend fun prepareScreenShare(
         bindings[b.id] = v
         nb
     }
+    // A Then session card (Then vs now) shows the session of the same workout nearest to the Now session's date, a gap earlier.
+    val following = bindings.followingNow(all, library.sessions)
+    if (following !== bindings) following.forEach { (id, v) -> bindings[id] = v }
     val bound = all.copy(blocks = blocks)
-    val content = loadBoundContent(context, bound, bindings, library, workout, streaks)
+    val content = loadBoundContent(context, bound, bindings, library, workout, streaks, shareDay = share.anchorDay())
 
     val finalBlocks = blocks.map { b ->
         val v = bindings.getValue(b.id)
@@ -132,13 +126,14 @@ suspend fun prepareScreenShare(
         val hasData = when (b.type) {
             FlexBlockType.HEADER -> true
             FlexBlockType.TEXT -> b.text.isNotBlank()
-            FlexBlockType.WORKOUT_STATS ->
-                if (b.stat == FlexWorkoutStat.SESSION) part.stats.isNotEmpty()
-                else part.lifts.isNotEmpty() && (source != FlexPreset.EXERCISE || exerciseName != null)
+            FlexBlockType.WORKOUT_STATS -> when (b.stat) {
+                FlexWorkoutStat.SESSION, FlexWorkoutStat.PERIOD, FlexWorkoutStat.METRIC -> part.stats.isNotEmpty()
+                else -> part.lifts.isNotEmpty() && (source != FlexPreset.EXERCISE || exerciseName != null)
+            }
             FlexBlockType.EXERCISES -> part.exercises.isNotEmpty()
             FlexBlockType.WORKOUT_PLAN -> part.workoutPlan.isNotEmpty()
             FlexBlockType.STREAKS -> !v.streakIds.isNullOrEmpty() && part.streaks.isNotEmpty()
-            FlexBlockType.GRAPH -> hasGraphData(b.graph, content)
+            FlexBlockType.GRAPH -> hasGraphData(b, v, content)
             FlexBlockType.DAY_NOTE -> part.dayNote.isNotBlank()
             FlexBlockType.PHOTO -> v.photoUri != null
             FlexBlockType.CALENDAR -> part.calendars.isNotEmpty()
@@ -155,12 +150,10 @@ suspend fun prepareScreenShare(
     return FlexScreenShare(spec, bindings)
 }
 
-/** True when one of the graph's variables has points in its range. */
-private fun hasGraphData(g: FlexGraphConfig, content: FlexContent): Boolean {
-    val cutoff = g.range.days?.let { System.currentTimeMillis() - it * 86_400_000L }
-    return g.variables.any { id ->
-        content.graphs.firstOrNull { it.id == id }?.points?.any { cutoff == null || it.timeMs >= cutoff } == true
-    }
+/** True when one of the graph's lines has points in the card's window. */
+private fun hasGraphData(b: FlexBlock, v: FlexBinding, content: FlexContent): Boolean {
+    val days = (v.time ?: b.time).main(content.anchor())
+    return b.chosenGraph(v).lines.any { line -> content.seriesOf(line)?.inDays(days)?.isNotEmpty() == true }
 }
 
 /** The pictures of the shared item, in order (distinct uris). Empty for a workout and an exercise. */

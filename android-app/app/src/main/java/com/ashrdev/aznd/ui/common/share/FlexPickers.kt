@@ -607,79 +607,107 @@ internal fun FlexStreaksPicker(streaks: List<FlexStreakInfo>, ids: List<Long>?, 
 // Graph
 // ---------------------------------------------------------------------------------------------
 
-private const val DAY_MS = 24L * 60 * 60 * 1000
-
-private fun hasPointsIn(series: FlexGraphSeries, range: FlexGraphRange): Boolean {
-    val days = range.days ?: return series.points.isNotEmpty()
-    val from = System.currentTimeMillis() - days * DAY_MS
-    return series.points.any { it.timeMs >= from }
+/** Pick one kind of metric (grouped under its heading); [selected] null while none is chosen. */
+@Composable
+internal fun FlexMetricField(label: String, selected: FlexMetric?, enabled: Boolean = true, onPick: (FlexMetric) -> Unit) {
+    FlexPickField(
+        label = label,
+        valueText = selected?.label ?: "Choose what this graph shows",
+        options = FlexMetrics.all,
+        optionLabel = { it.listName },
+        isSelected = { it.id == selected?.id },
+        placeholder = selected == null,
+        group = { it.group },
+        enabled = enabled,
+        onSelect = onPick
+    )
 }
 
-private fun graphName(s: FlexGraphSeries): String {
-    val named = if (s.unit.isNotBlank()) "${s.label} (${s.unit})" else s.label
-    return if (s.points.isEmpty()) "$named · no data" else named
+/** The subject of one graph line: the exercise or streak whose series it plots, picked among those that have data. */
+@Composable
+private fun SubjectField(label: String, kind: FlexMetric, line: FlexGraphLine, graphs: List<FlexGraphSeries>, onPick: (String) -> Unit) {
+    val options = graphs.filter { it.metric == kind.id }
+    val current = options.firstOrNull { it.subject == line.subject }
+    if (options.isEmpty()) {
+        PickerHint("No ${kind.subject.label.lowercase()} has data for this graph yet.")
+    } else {
+        FlexPickField(
+            label = label,
+            valueText = current?.subjectName ?: line.subject ?: "Choose ${kind.subject.label.lowercase()}",
+            options = options,
+            optionLabel = { it.subjectName },
+            isSelected = { it.subject == line.subject },
+            placeholder = line.subject == null
+        ) { picked -> picked.subject?.let(onPick) }
+    }
 }
 
-/** A Graph card's variable, what to compare it with and the range (the card panel's own choices). */
+/**
+ * A Graph card (or a Metric change card) when the poster is made: the metric is the preset's, so this asks for the subject of each
+ * line that has one (the exercise, the streak; not when the screen supplies it, [subjectFixed]) and moves the window
+ * ([FlexTimeUse], ending at [anchor]).
+ */
 @Composable
 internal fun FlexGraphPicker(
     block: FlexBlock,
     binding: FlexBinding,
     graphs: List<FlexGraphSeries>,
-    onChange: (FlexBinding) -> Unit,
-    /** Only the range is offered: the variable is fixed by the screen the poster was shared from. */
-    rangeOnly: Boolean = false
+    anchor: Int,
+    subjectFixed: Boolean,
+    onChange: (FlexBinding) -> Unit
 ) {
-    val cfg = binding.graph ?: block.graph
-    val first = cfg.variables.getOrNull(0)
-    val second = cfg.variables.getOrNull(1)
-    val main = graphs.firstOrNull { it.id == first }
-    val other = graphs.firstOrNull { it.id == second }
-    fun edit(f: (FlexGraphConfig) -> FlexGraphConfig) = onChange(binding.copy(graph = f(cfg)))
-
-    if (rangeOnly) {
-        DropdownField("Range", FlexGraphRange.entries, cfg.range, { it.label }) { r -> edit { it.copy(range = r) } }
-        return
-    }
+    val cfg = block.chosenGraph(binding)
+    val time = binding.time ?: block.time
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        if (graphs.isEmpty()) PickerHint("There are no graphs to show yet.")
-        FlexPickField(
-            label = "Variable",
-            valueText = main?.label ?: if (first != null) "No longer available" else "Pick a variable",
-            options = graphs,
-            optionLabel = { graphName(it) },
-            isSelected = { it.id == first },
-            placeholder = main == null,
-            group = { it.group }
-        ) { picked ->
-            edit { g -> g.copy(variables = listOfNotNull(picked.id, g.variables.getOrNull(1)?.takeIf { it != picked.id })) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            Box(modifier = Modifier.weight(1f)) {
-                FlexPickField(
-                    label = "Compare with",
-                    valueText = other?.label ?: if (second != null) "No longer available" else "Nothing",
-                    options = listOf<FlexGraphSeries?>(null) + graphs.filter { it.id != first },
-                    optionLabel = { if (it == null) "Nothing" else graphName(it) },
-                    isSelected = { it?.id == second },
-                    group = { it?.group ?: "" },
-                    enabled = first != null
-                ) { picked ->
-                    edit { g ->
-                        val main0 = g.variables.firstOrNull()
-                        if (main0 == null) g else g.copy(variables = listOfNotNull(main0, picked?.id?.takeIf { it != main0 }))
-                    }
+        if (!cfg.isChosen) PickerHint("This graph has no metric yet. Edit the preset to choose what it shows.")
+        cfg.lines.forEachIndexed { i, line ->
+            val kind = line.kind
+            if (kind != null && kind.asksSubject && !subjectFixed) {
+                val same = cfg.lines.filter { it.kind?.subject == kind.subject }
+                val nth = cfg.lines.take(i).count { it.kind?.subject == kind.subject } + 1
+                SubjectField(if (same.size > 1) "${kind.subject.label} $nth" else kind.subject.label, kind, line, graphs) { subject ->
+                    onChange(binding.copy(graph = cfg.copy(lines = cfg.lines.mapIndexed { j, l -> if (j == i) l.copy(subject = subject) else l })))
                 }
             }
-            Box(modifier = Modifier.weight(1f)) {
-                DropdownField("Range", FlexGraphRange.entries, cfg.range, { it.label }) { r -> edit { it.copy(range = r) } }
+        }
+        if (cfg.isChosen && block.type == FlexBlockType.WORKOUT_STATS && block.stat == FlexWorkoutStat.METRIC) {
+            MetricCardChoices(block, binding, time, onChange)
+        }
+        if (cfg.isChosen) {
+            FlexTimeUse(time, anchor) { t -> onChange(binding.copy(graph = cfg, time = t)) }
+            val line = cfg.lines.first()
+            val series = graphs.firstOrNull { it.id == line.seriesId() }
+            if (series != null && series.inDays(time.main(anchor)).isEmpty()) PickerHint("No ${series.label} data in this window.")
+        }
+    }
+}
+
+/**
+ * What a Metric change card lets the person choose when the poster is made, besides its subject and window: for an exercise, what it
+ * compares ([FlexMeasure]: 1RM, best set or the whole session), and which number leads ([FlexFocus]; not for a session comparison,
+ * which shows sets). The card's own choices (editor) are the starting point.
+ */
+@Composable
+private fun MetricCardChoices(block: FlexBlock, binding: FlexBinding, time: FlexTime, onChange: (FlexBinding) -> Unit) {
+    val measure = block.measureFor(binding)
+    val bySession = block.hasMeasure && measure == FlexMeasure.SESSION
+    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        if (block.hasMeasure) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                PickerLabel("Compare")
+                FlexSegmented(FlexMeasure.entries.toList(), measure, { m: FlexMeasure -> m.label }) { m: FlexMeasure ->
+                    onChange(binding.copy(measure = m))
+                }
+                if (bySession && time.compare == null) PickerHint("Turn on a comparison below to see the earlier session.")
             }
         }
-        listOfNotNull(main, other).filter { !hasPointsIn(it, cfg.range) }.forEach {
-            PickerHint(
-                if (cfg.range.days == null) "No ${it.label} data yet."
-                else "No ${it.label} data in the last ${cfg.range.label.lowercase().removePrefix("1 ")}."
-            )
+        if (!bySession) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                PickerLabel("Leads with")
+                FlexSegmented(FlexFocus.entries.toList(), binding.focus ?: block.focus, { f: FlexFocus -> f.label }) { f: FlexFocus ->
+                    onChange(binding.copy(focus = f))
+                }
+            }
         }
     }
 }
@@ -811,6 +839,7 @@ internal fun FlexCalendarPicker(block: FlexBlock, binding: FlexBinding, sources:
         } else if (source != null) {
             PickerHint("Days shown: ${source.label}")
         }
+        FlexCalendarStepper(cal, view, first, last) { c -> onChange(binding.copy(cal = c)) }
         PickerLabel("Shows a")
         FlexSegmented(listOf(CalendarZoom.MONTH, CalendarZoom.QUADRANT, CalendarZoom.YEAR), view.zoom, { periodName(it) }) { zoom ->
             edit { c ->

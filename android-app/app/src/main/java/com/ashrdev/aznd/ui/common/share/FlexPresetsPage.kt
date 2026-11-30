@@ -484,7 +484,7 @@ private suspend fun thumbnailOf(context: Context, preset: FlexCardPreset): Bitma
     thumbCache.get(key)?.let { return it }
     return thumbLock.withLock {
         thumbCache.get(key) ?: run {
-            val content = FlexPlaceholderContent.content()
+            val content = FlexPlaceholderContent.contentFor(spec)
             val shown = FlexPlaceholderContent.specFor(spec)
             // No pictures are loaded: a photo background falls back to the plain fill, so no photo of the person is drawn.
             FlexFonts.attach(context)

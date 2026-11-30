@@ -112,8 +112,8 @@ object FlexContentLoader {
         val volume = data.sets.filter { it.mode == SetMode.REPS }.sumOf { it.weight * it.value }
         val stats = buildList {
             add(FlexStat("Duration", formatDuration(elapsed)))
-            if (volume > 0.0) add(FlexStat("Volume", "${"%,d".format(volume.roundToLong())} kg"))
-            add(FlexStat("Sets", data.sets.size.toString()))
+            if (volume > 0.0) add(FlexStat("Volume", "${flexCount(volume.roundToLong())} kg"))
+            add(FlexStat("Sets", flexCount(data.sets.size.toLong())))
             add(FlexStat("Exercises", grouped.size.toString()))
         }
 

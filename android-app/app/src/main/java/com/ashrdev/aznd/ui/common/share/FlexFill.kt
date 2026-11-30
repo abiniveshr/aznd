@@ -52,7 +52,9 @@ internal fun FlexFillDialog(
     block: FlexBlock,
     library: FlexLibrary,
     onDone: (FlexBinding) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    /** The date windows end on (an epoch day): the shared item's, else today. */
+    anchor: Int = flexToday()
 ) {
     var choice by remember(block.id) { mutableStateOf(block.startingChoice(library.calendars.isNotEmpty())) }
     Dialog(
@@ -78,7 +80,7 @@ internal fun FlexFillDialog(
                     verticalArrangement = Arrangement.spacedBy(Space.lg)
                 ) {
                     Text(cardName(block), style = MaterialTheme.typography.titleMedium)
-                    FlexDataChoice(block = block, binding = choice, library = library, onChange = { choice = it })
+                    FlexDataChoice(block = block, binding = choice, library = library, onChange = { choice = it }, anchor = anchor)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm),
@@ -104,19 +106,26 @@ internal fun FlexDataChoice(
     library: FlexLibrary,
     onChange: (FlexBinding) -> Unit,
     modifier: Modifier = Modifier,
-    /** A Graph card offers only its range (its variable is fixed by the screen the poster was shared from). */
-    graphRangeOnly: Boolean = false
+    /** A Graph card does not ask for its subject (the exercise, the streak): the screen the poster was shared from supplies it. */
+    subjectFixed: Boolean = false,
+    /** The date windows end on (an epoch day): the shared item's, else today. */
+    anchor: Int = flexToday(),
+    /** A Then session card: the pair's gap, link and steps changed. Null: the card has no such control here. */
+    onThen: ((FlexCompare) -> Unit)? = null
 ) {
     val need = block.dataNeed() ?: return
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         when (need) {
             FlexDataNeed.TITLE -> FlexTitlePicker(block, binding, onChange)
             FlexDataNeed.TEXT -> FlexTextPicker(block, binding, onChange)
-            FlexDataNeed.SESSION -> FlexSessionPicker(
-                sessions = library.sessions,
-                selectedId = binding.sessionId,
-                onPick = { id -> onChange(binding.copy(sessionId = id)) }
-            )
+            FlexDataNeed.SESSION -> {
+                FlexSessionPicker(
+                    sessions = library.sessions,
+                    selectedId = binding.sessionId,
+                    onPick = { id -> onChange(binding.copy(sessionId = id)) }
+                )
+                ThenControl(block, binding, onThen)
+            }
             FlexDataNeed.SESSION_EXERCISES -> {
                 FlexSessionPicker(
                     sessions = library.sessions,
@@ -124,6 +133,7 @@ internal fun FlexDataChoice(
                     // Another session has other exercises: back to all of them.
                     onPick = { id -> onChange(binding.copy(sessionId = id, exerciseNames = null)) }
                 )
+                ThenControl(block, binding, onThen)
                 // The exercises can be narrowed once there is a session.
                 if (binding.sessionId != null) {
                     FlexSessionExercisesPicker(
@@ -151,7 +161,8 @@ internal fun FlexDataChoice(
                 autoLimit = block.limit,
                 onChange = { ids -> onChange(binding.copy(streakIds = ids ?: emptyList())) }
             )
-            FlexDataNeed.GRAPH -> FlexGraphPicker(block, binding, library.graphs, onChange, rangeOnly = graphRangeOnly)
+            FlexDataNeed.GRAPH -> FlexGraphPicker(block, binding, library.graphs, anchor, subjectFixed, onChange)
+            FlexDataNeed.PERIOD -> FlexTimeUse(binding.time ?: block.time, anchor) { t -> onChange(binding.copy(time = t)) }
             FlexDataNeed.PHOTO -> FlexPhotoPicker(
                 photos = library.photos,
                 uri = binding.photoUri,
@@ -165,4 +176,11 @@ internal fun FlexDataChoice(
             )
         }
     }
+}
+
+/** The control of a Then session card ([FlexBlock.then]): how far before Now it is and whether it follows Now. Nothing for any other card. */
+@Composable
+private fun ThenControl(block: FlexBlock, binding: FlexBinding, onThen: ((FlexCompare) -> Unit)?) {
+    val then = block.thenOf(binding)
+    if (onThen != null && then != null) FlexThenUse(then, onThen)
 }

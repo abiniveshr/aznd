@@ -192,7 +192,7 @@ internal enum class FlexEditorMode { EDIT, USE }
 
 /** What decides the data the poster needs: the cards, their kind, count and choices. Layout and look changes are not in it. */
 private fun contentKeyOf(spec: FlexSpec): Any =
-    spec.blocks.map { listOf(it.id, it.type, it.enabled, it.limit, it.stat, it.keys, it.graph, it.cal) }
+    spec.blocks.map { listOf(it.id, it.type, it.enabled, it.limit, it.stat, it.keys, it.graph, it.time, it.focus, it.measure, it.cal) }
 
 /**
  * The preset editor: the poster maker for one [FlexCardPreset]. Three swipeable pages, also tabs in the bottom bar:
@@ -261,7 +261,7 @@ internal fun FlexPresetEditor(
         value = if (use) {
             val sp = spec
             if (sp == null) null else runCatching {
-                loadBoundContent(context, sp, bindings, library!!, workoutViewModel!!, streakViewModel!!)
+                loadBoundContent(context, sp, bindings, library!!, workoutViewModel!!, streakViewModel!!, shareDay = share?.anchorDay())
             }.getOrNull() ?: value
         } else {
             // The sample's title matches the screen the preset is assigned to, when it is one (else no subject: blank kicker).
@@ -603,7 +603,17 @@ internal fun FlexPresetEditor(
     var nameDraft by remember { mutableStateOf("") }
     var askDiscard by remember { mutableStateOf(false) }
 
+    /** Cards whose graph has no metric: the preset is not stored until each says what it shows. */
+    val noMetric = spec?.invalidGraphCards().orEmpty()
+    /** True (after telling the person and opening the first such card) when the preset cannot be stored. */
+    fun refuseNoMetric(): Boolean {
+        val id = noMetric.firstOrNull() ?: return false
+        Toast.makeText(context, "Choose what the graph shows first", Toast.LENGTH_LONG).show()
+        select(id)
+        return true
+    }
     fun save(withName: String) {
+        if (refuseNoMetric()) return
         val sp = spec ?: return
         val saved = presetStore.save(
             FlexCardPreset(id = initial?.id ?: 0L, name = withName, spec = sp, updatedAt = 0L)
@@ -613,6 +623,7 @@ internal fun FlexPresetEditor(
     }
     /** Use screen: stores the layout, look and card options as the preset's new spec (not the data choices). */
     fun updatePreset() {
+        if (refuseNoMetric()) return
         val sp = spec ?: return
         val base = initial ?: return
         val saved = presetStore.save(base.copy(spec = sp))
@@ -641,19 +652,13 @@ internal fun FlexPresetEditor(
             val o = kept[c.id]
             if (o == null) {
                 // A card added on this screen: saved in blueprint form (data is the share's, not this card's).
-                when {
-                    c.type == FlexBlockType.PHOTO -> c.copy(keys = null, text = "")
-                    c.type == FlexBlockType.GRAPH && FlexPreset.EXERCISE in menuScreens ->
-                        c.copy(graph = c.graph.copy(variables = listOf(FLEX_SCREEN_EXERCISE_1RM)))
-                    else -> c
-                }
+                if (c.type == FlexBlockType.PHOTO) c.copy(keys = null, text = "") else c
             } else {
                 // The stored card with this screen's layout/look and card options; what the share filled in
-                // (photo pictures, a graph's resolved variables) and the card's own text stay the stored ones.
+                // (photo pictures) and the card's own text stay the stored ones.
                 c.copy(
                     keys = o.keys,
                     text = o.text,
-                    graph = c.graph.copy(variables = o.graph.variables),
                     enabled = if (r == null || c.enabled != r.enabled) c.enabled else o.enabled
                 )
             }
@@ -661,6 +666,7 @@ internal fun FlexPresetEditor(
     }
     /** Screen share: "Save layout to <preset name>" writes the stored preset (through the store, so Undo last change works). */
     fun saveToPreset() {
+        if (refuseNoMetric()) return
         val target = layoutTarget ?: return
         val sp = spec ?: return
         val out = layoutToStore() ?: return
@@ -800,7 +806,9 @@ internal fun FlexPresetEditor(
                     IconButton(
                         enabled = canSave,
                         onClick = {
-                            if (stored) save(name.ifBlank { initial?.name.orEmpty() }) else askName(1)
+                            if (!refuseNoMetric()) {
+                                if (stored) save(name.ifBlank { initial?.name.orEmpty() }) else askName(1)
+                            }
                         }
                     ) {
                         Icon(Icons.Default.Check, contentDescription = if (canSave || !ready) "Save" else "Save (nothing changed yet)")
@@ -862,14 +870,13 @@ internal fun FlexPresetEditor(
                                     // and day note), so only the title, text, photo and a graph's range are chosen here for those (a
                                     // screen's own photo cards are shown as a photo choice too: the item's pictures and the gallery).
                                     // A card of a kind the screen does not supply is chosen as on Home.
-                                    val fixedByScreen = share?.source?.supplies().orEmpty()
                                     val choiceBlock = when {
                                         own == null -> null
                                         !screenFlow -> own
                                         own.type == FlexBlockType.PHOTO -> own.copy(text = "")
                                         own.type == FlexBlockType.HEADER || own.type == FlexBlockType.TEXT ||
-                                            own.type == FlexBlockType.GRAPH -> own
-                                        own.dataNeed()?.let { it in fixedByScreen } == true -> null
+                                            own.readsMetric || own.dataNeed() == FlexDataNeed.PERIOD -> own
+                                        share != null && own.suppliedBy(share.source) -> null
                                         else -> own
                                     }
                                     // The data choice is the panel's first (open) fold; the card's own folds below start closed.
@@ -880,8 +887,11 @@ internal fun FlexPresetEditor(
                                                 block = choiceBlock,
                                                 binding = bindings[id] ?: FlexBinding(),
                                                 library = library,
-                                                onChange = { chosen -> bindings = bindings.choosing(spec ?: sp, id, chosen) },
-                                                graphRangeOnly = FlexDataNeed.GRAPH in fixedByScreen
+                                                onChange = { chosen -> bindings = bindings.choosingThen(spec ?: sp, library.sessions, id, chosen) },
+                                                // The screen supplies a graph's subject (the exercise, the streak): only its window is chosen here.
+                                                subjectFixed = share != null && choiceBlock.suppliedBy(share.source),
+                                                anchor = ct.anchor(),
+                                                onThen = { next -> bindings = bindings.withThen(spec ?: sp, library.sessions, id, next) }
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(Space.md))
@@ -897,7 +907,6 @@ internal fun FlexPresetEditor(
                                         },
                                         onSelect = { select(it) },
                                         dataBound = use,
-                                        fixedGraphVariable = FlexPreset.EXERCISE in menuScreens,
                                         photoSlot = slotEdit,
                                         firstOpen = !dataFold
                                     )
@@ -993,10 +1002,11 @@ internal fun FlexPresetEditor(
             library = library,
             onDone = { chosen ->
                 // The poster's own cards, not the drawn ones: the cards of a group take the same session.
-                spec?.let { sp -> bindings = bindings.choosing(sp, fillBlock.id, chosen) }
+                spec?.let { sp -> bindings = bindings.choosingThen(sp, library.sessions, fillBlock.id, chosen) }
                 fillFor = null
             },
-            onCancel = { fillFor = null }
+            onCancel = { fillFor = null },
+            anchor = content?.anchor() ?: flexToday()
         )
     }
     if (nameDialog != 0) {

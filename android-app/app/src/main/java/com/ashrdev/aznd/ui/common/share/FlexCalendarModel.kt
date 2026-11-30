@@ -44,20 +44,30 @@ data class FlexCalendarSource(
  * What a Calendar block shows. A block always shows one period: [zoom] says whether it is a month, a quadrant (four
  * months) or a year, [year] and [index] which one (index: 0 for a year, 0 to 2 for a quadrant, 1 to 12 for a month).
  * [year] 0 means "the screen's own month": the period at this zoom that holds it, so a card saved before periods could
- * be picked keeps showing the month it showed. [source] is a [FlexCalendarSource.key], "" for the first the screen
- * offers. [weekStart] is a java.util.Calendar weekday constant.
+ * be picked keeps showing the month it showed. [back] moves that own period back by whole periods (1 = the month before
+ * the screen's own; a window moved back, see FlexTime.kt); it does not apply to a period that was picked ([year] > 0).
+ * [source] is a [FlexCalendarSource.key], "" for the first the screen offers. [weekStart] is a java.util.Calendar weekday constant.
  */
 data class FlexCalendarSpec(
     val zoom: CalendarZoom = CalendarZoom.MONTH,
     val year: Int = 0,
     val index: Int = 0,
     val source: String = "",
-    val weekStart: Int = Calendar.SUNDAY
+    val weekStart: Int = Calendar.SUNDAY,
+    val back: Int = 0
 )
 
 /** The period of this spec; [anchor] is the month the screen is about, used while [FlexCalendarSpec.year] is 0. */
-internal fun FlexCalendarSpec.view(anchor: MonthKey): CalendarView =
-    if (year <= 0) CalendarView.of(zoom, anchor) else CalendarView(zoom, year, index).valid()
+internal fun FlexCalendarSpec.view(anchor: MonthKey): CalendarView {
+    if (year > 0) return CalendarView(zoom, year, index).valid()
+    val months = back.coerceAtLeast(0) * when (zoom) {
+        CalendarZoom.MONTH -> 1
+        CalendarZoom.QUADRANT -> 4
+        CalendarZoom.YEAR -> 12
+    }
+    val total = anchor.year * 12 + (anchor.month - 1) - months
+    return CalendarView.of(zoom, MonthKey(Math.floorDiv(total, 12), Math.floorMod(total, 12) + 1))
+}
 
 /** The source [key] names, or the first when it names none (a streak that was deleted since the card was saved). */
 fun List<FlexCalendarSource>.sourceFor(key: String): FlexCalendarSource? = firstOrNull { it.key == key } ?: firstOrNull()
