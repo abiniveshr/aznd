@@ -33,6 +33,7 @@ import com.ashrdev.aznd.data.manage.DataTransfer
 import com.ashrdev.aznd.ui.common.share.FlexAspect
 import com.ashrdev.aznd.ui.common.share.FlexPreset
 import com.ashrdev.aznd.ui.common.share.FlexScreen
+import com.ashrdev.aznd.ui.common.share.FlexSettingsScreen
 import com.ashrdev.aznd.ui.common.share.route
 import com.ashrdev.aznd.ui.home.HomeScreen
 import com.ashrdev.aznd.ui.dashboard.DashboardGraphScreen
@@ -272,12 +273,22 @@ class MainActivity : ComponentActivity() {
                                 onOpenSettings = openSettings,
                                 onOpenAppearance = { navigateTo(Destination.Appearance.route) },
                                 onOpenDashboard = { navigateTo(Destination.DashboardSettings.route) },
+                                onOpenFlex = { navigateTo(Destination.FlexSettings.route) },
                                 onOpenPerformance = { navigateTo(Destination.Performance.route) },
                                 workoutSettings = workoutSettings
                             )
                         }
                         composable(Destination.Performance.route) {
                             PerformanceScreen(
+                                onBack = goBack,
+                                onHome = goHome,
+                                onOpenSettings = openSettings
+                            )
+                        }
+                        composable(Destination.FlexSettings.route) {
+                            FlexSettingsScreen(
+                                workoutViewModel = workoutViewModel,
+                                streakViewModel = streakViewModel,
                                 onBack = goBack,
                                 onHome = goHome,
                                 onOpenSettings = openSettings
@@ -913,6 +924,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = goBack,
                                 onHome = goHome,
                                 onOpenSettings = openSettings,
+                                onEditPresets = { navigateTo(Destination.FlexSettings.route) },
                                 aspect = FlexAspect.entries.firstOrNull { it.name == args?.getString("aspect") },
                                 card = args?.getString("card") ?: "",
                                 then = args?.getLong("then") ?: -1L

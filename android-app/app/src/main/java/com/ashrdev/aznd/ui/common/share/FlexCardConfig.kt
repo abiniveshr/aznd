@@ -97,8 +97,6 @@ internal fun FlexCardConfig(
      * here, since the data choice would override them.
      */
     dataBound: Boolean = false,
-    /** The stats a Workout stats card may show and "Add another" may add (null = all): the blueprint's own, see [allowedStats]. */
-    allowedStats: List<FlexWorkoutStat>? = null,
     /** A Graph card has no variable / compare pickers (the Exercise blueprint always plots that exercise's 1RM); its range stays. */
     fixedGraphVariable: Boolean = false,
     /** Blueprint editor: a Photo card is "the screen's photo #n" (nothing to pick); a hint says so instead of the photo picker. */
@@ -133,11 +131,7 @@ internal fun FlexCardConfig(
     /** Puts a new card made from this one ([make] gets this card and the new id) right after it, then selects it. */
     fun addAfter(make: (FlexBlock, Int) -> FlexBlock) {
         val newId = spec.nextBlockId()
-        onChange(false) { sp ->
-            val from = sp.blocks.firstOrNull { it.id == blockId }
-            if (from == null || sp.blocks.any { it.id == newId }) sp
-            else sp.withBlockAfter(blockId, make(from, newId).unplaced())
-        }
+        onChange(false) { sp -> sp.withCardAfter(blockId, newId, make) }
         pending = PendingSelect(newId, spec)
     }
 
@@ -192,7 +186,7 @@ internal fun FlexCardConfig(
                                 block = block,
                                 spec = spec,
                                 content = content,
-                                stats = allowedStats ?: FlexWorkoutStat.entries.toList(),
+                                stats = FlexWorkoutStat.entries.toList(),
                                 edit = { c, f -> edit(c, f) },
                                 onAddStat = { stat -> addAfter { from, id -> from.copy(id = id, stat = stat, variant = 0, keys = null) } }
                             )
@@ -258,7 +252,7 @@ internal fun FlexCardConfig(
                     FlexFoldSection("Card", "Duplicate or delete") {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                             TextButton(
-                                onClick = { addAfter { from, id -> from.copy(id = id) } },
+                                onClick = { addAfter(::copyOf) },
                                 contentPadding = PaddingValues(horizontal = Space.sm)
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -286,25 +280,44 @@ internal fun FlexCardConfig(
     }
 
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this card?") },
-            text = { Text("It is taken off the poster. Undo brings it back.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onChange(false) { sp -> sp.withoutBlock(blockId) }
-                    selectNow(null)
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+        FlexDeleteCardDialog(
+            onDelete = {
+                confirmDelete = false
+                onChange(false) { sp -> sp.withoutBlock(blockId) }
+                selectNow(null)
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } }
+            onKeep = { confirmDelete = false }
         )
     }
+}
+
+/** The question before a card is deleted: Delete in the card's settings and the Delete button on the poster both ask it. */
+@Composable
+internal fun FlexDeleteCardDialog(onDelete: () -> Unit, onKeep: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text("Delete this card?") },
+        text = { Text("It is taken off the poster. Undo brings it back.") },
+        confirmButton = { TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } }
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
 // Spec edits
 // ---------------------------------------------------------------------------------------------
+
+/** Duplicate: a card as it is, with another id. A grouped card's copy stays in its group (see [withBlockAfter]). */
+private fun copyOf(from: FlexBlock, id: Int): FlexBlock = from.copy(id = id)
+
+/** The poster with a card made from [afterId] ([make] gets it and [newId]) put right after it, in no box of its own yet. */
+private fun FlexSpec.withCardAfter(afterId: Int, newId: Int, make: (FlexBlock, Int) -> FlexBlock): FlexSpec {
+    val from = blocks.firstOrNull { it.id == afterId }
+    return if (from == null || blocks.any { it.id == newId }) this else withBlockAfter(afterId, make(from, newId).unplaced())
+}
+
+/** The poster with a copy of the card [id] (as [newId]) right after it: what Duplicate does, in the card's settings and on the poster. */
+internal fun FlexSpec.withDuplicate(id: Int, newId: Int): FlexSpec = withCardAfter(id, newId, ::copyOf)
 
 /** The block with no box of its own in Free mode (so a copy is put below the others instead of on top of its source). */
 private fun FlexBlock.unplaced(): FlexBlock = copy(freeX = 0f, freeY = 0f, freeW = 0f, freeH = 0f)
@@ -332,10 +345,7 @@ internal fun FlexSpec.withBlockAfter(afterId: Int, block: FlexBlock): FlexSpec {
 }
 
 /** The poster without the card [id], taken out of the tiling too. */
-internal fun FlexSpec.withoutBlock(id: Int): FlexSpec {
-    val rest = blocks.filter { it.id != id }
-    return copy(blocks = rest, layout = layout?.let { TileTree.prune(it, rest.map { b -> b.id }.toSet()) })
-}
+internal fun FlexSpec.withoutBlock(id: Int): FlexSpec = withoutCards(setOf(id))
 
 // ---------------------------------------------------------------------------------------------
 // Small pieces
@@ -403,7 +413,7 @@ private fun WorkoutStatsOptions(
     block: FlexBlock,
     spec: FlexSpec,
     content: FlexContent,
-    /** The stats this card may show (the blueprint's own); the card's current stat is always listed. */
+    /** The stats this card may show; the card's current stat is always listed. */
     stats: List<FlexWorkoutStat>,
     edit: (continuous: Boolean, (FlexBlock) -> FlexBlock) -> Unit,
     onAddStat: (FlexWorkoutStat) -> Unit

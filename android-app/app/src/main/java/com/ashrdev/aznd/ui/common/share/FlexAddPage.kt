@@ -67,32 +67,25 @@ internal fun FlexAddPage(
     onOpenSettings: () -> Unit,
     /** The person's real data (Use screen): then what to offer is decided from it, since the shared content lacks per-card data. */
     library: FlexLibrary? = null,
-    /**
-     * The menu screens this poster is flagged for (editing a menu preset, or a share from a screen): only the card types every one
-     * of them can show are offered. Empty = a preset for no screen in particular: all types.
-     */
+    /** The screens this poster is assigned to (editing an assigned preset, or a share from a screen); empty = a preset for no screen in particular. */
     screens: Set<FlexPreset> = emptySet()
 ) {
-    val allowedTypes = remember(screens) { menuAllowedTypes(screens) }
-    // A menu preset's editor (a blueprint, no library): a Photo card is a slot for the shared item's photos.
+    // An assigned preset's editor (a blueprint, no library): a Photo card is a slot for the shared item's photos.
     val photoSlot = screens.isNotEmpty() && library == null
-    val allowedStats = remember(screens) { menuAllowedStats(screens) }
     val exerciseScreen = FlexPreset.EXERCISE in screens
-    val groups = remember(content, library, allowedTypes) {
+    val groups = remember(content, library) {
         FlexCategory.entries.mapNotNull { cat ->
             // The 3D body model stays hidden until the model is real.
             val types = FlexBlockType.entries.filter {
-                it.category == cat && it != FlexBlockType.MODEL && (allowedTypes == null || it in allowedTypes) &&
-                    offered(it, content, library, blueprint = screens.isNotEmpty())
+                it.category == cat && it != FlexBlockType.MODEL && offered(it, content, library, blueprint = photoSlot)
             }
             if (types.isEmpty()) null else cat to types
         }
     }
     // Types left out only because there is no data for them (the reason is said under the list).
-    val leftOut = remember(content, library, allowedTypes) {
+    val leftOut = remember(content, library) {
         FlexBlockType.entries.any {
-            it != FlexBlockType.MODEL && (allowedTypes == null || it in allowedTypes) &&
-                !offered(it, content, library, blueprint = screens.isNotEmpty())
+            it != FlexBlockType.MODEL && !offered(it, content, library, blueprint = photoSlot)
         }
     }
     var picked by remember { mutableStateOf<FlexBlockType?>(null) }
@@ -110,18 +103,6 @@ internal fun FlexAddPage(
             contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
-            if (screens.isNotEmpty()) {
-                item(key = "limit") {
-                    val names = screens.sortedBy { FLEX_MENU_SCREENS.indexOf(it) }.joinToString(", ") { it.defaultsName() }
-                    Text(
-                        "Limited to cards every menu screen can show ($names)." +
-                            if (library == null) " Untick a screen in Menu screens\u2026 to add more." else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.xs)
-                    )
-                }
-            }
             if (groups.isEmpty()) {
                 item(key = "none") {
                     Text(
@@ -183,10 +164,9 @@ internal fun FlexAddPage(
     if (type != null) {
         val newId = spec.nextBlockId()
         AddCardDialog(
-            start = spec.copy(blocks = spec.blocks + newCardOf(type, spec, newId, allowedStats, exerciseScreen, photoSlot)),
+            start = spec.copy(blocks = spec.blocks + newCardOf(type, spec, newId, exerciseScreen, photoSlot)),
             newId = newId,
             content = content,
-            allowedStats = allowedStats,
             fixedGraphVariable = exerciseScreen,
             photoSlot = photoSlot,
             onCancel = { picked = null },
@@ -200,11 +180,10 @@ private fun newCardOf(
     type: FlexBlockType,
     spec: FlexSpec,
     id: Int,
-    allowedStats: List<FlexWorkoutStat>?,
     screenGraph: Boolean,
     photoSlot: Boolean
 ): FlexBlock {
-    val stats = allowedStats ?: FlexWorkoutStat.entries.toList()
+    val stats = FlexWorkoutStat.entries.toList()
     val stat = stats.firstOrNull { s ->
         spec.blocks.none { it.type == FlexBlockType.WORKOUT_STATS && it.stat == s }
     } ?: stats.first()
@@ -234,7 +213,6 @@ private fun AddCardDialog(
     start: FlexSpec,
     newId: Int,
     content: FlexContent,
-    allowedStats: List<FlexWorkoutStat>?,
     fixedGraphVariable: Boolean,
     photoSlot: Boolean,
     onCancel: () -> Unit,
@@ -277,7 +255,6 @@ private fun AddCardDialog(
                     mode = FlexConfigMode.ADD,
                     onChange = { _, transform -> draft = transform(draft) },
                     onSelect = { id -> if (id != null && draft.blocks.any { it.id == id }) focus = id },
-                    allowedStats = allowedStats,
                     fixedGraphVariable = fixedGraphVariable,
                     photoSlot = photoSlot
                 )
@@ -325,7 +302,7 @@ private fun addNoteOf(type: FlexBlockType): String = when (type) {
 
 /** Whether a card of [type] can be offered: from the [library] when there is one (Use screen), else from what the [content] has. */
 private fun offered(type: FlexBlockType, content: FlexContent, library: FlexLibrary?, blueprint: Boolean): Boolean {
-    // A blueprint is a layout for a screen: any of its allowed types can be put on it (the data comes from the screen later).
+    // A blueprint is a layout for a screen: any type can be put on it (the data comes from the screen later).
     if (blueprint) return true
     if (library == null) return content.has(type)
     return when (type) {

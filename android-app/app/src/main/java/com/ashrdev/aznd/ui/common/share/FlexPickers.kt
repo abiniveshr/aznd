@@ -80,7 +80,7 @@ import kotlin.math.roundToLong
 import com.ashrdev.aznd.ui.theme.Space
 
 /*
- * The pickers behind a card's data choice (see FlexDataChoice in FlexConfigure.kt). Each one is plain content that
+ * The pickers behind a card's data choice (see FlexDataChoice in FlexFill.kt). Each one is plain content that
  * takes the card's FlexBinding and hands back a changed copy; none keeps the choice itself. The lists are bounded in
  * height (they sit inside a scrolling column), and lazy, so a long history costs nothing until it is scrolled.
  */

@@ -66,8 +66,8 @@ private const val LATE_MS = 40L
 /** The file made for one size and format, so Share, Save and Copy one after the other draw the poster only once. */
 private class MadeFile(val short: Int, val format: FlexImageFormat, val video: Boolean, val file: File)
 
-/** Why a poster with a photo card that has no picture is not shared. */
-internal const val FLEX_EMPTY_PHOTO_MESSAGE = "Add a picture to every photo card, or turn those cards off, before sharing."
+/** Why a poster with an empty card (a card that needs data and has none) is not shared. */
+internal const val FLEX_EMPTY_CARDS_MESSAGE = "Fill in or remove the empty cards before sharing."
 
 /**
  * The Export screen, opened by Share on the Use screen: the whole poster as it will be exported, the image size
@@ -92,10 +92,10 @@ internal fun FlexExportScreen(
     rememberChoices: Boolean = true
 ) {
     val context = LocalContext.current
-    // Safety net: the Use screen does not open this screen for a poster with an empty photo card.
+    // Safety net: the Use screen does not open this screen for a poster with an empty card.
     if (spec.blocks.any { it.enabled && it.isEmptyPhoto() }) {
         LaunchedEffect(Unit) {
-            Toast.makeText(context, FLEX_EMPTY_PHOTO_MESSAGE, Toast.LENGTH_LONG).show()
+            Toast.makeText(context, FLEX_EMPTY_CARDS_MESSAGE, Toast.LENGTH_LONG).show()
             onBack()
         }
         return

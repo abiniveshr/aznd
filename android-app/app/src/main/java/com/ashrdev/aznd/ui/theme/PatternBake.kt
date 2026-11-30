@@ -147,13 +147,13 @@ object PatternBake {
             addTiles(out, look.tileFill.patterns, false)
         }.onFailure { complete = false }
         runCatching {
-            // Every preset, which includes the menu-flagged ones (what sharing from a screen opens).
+            // Every preset, which includes the ones assigned to screens (what sharing from a screen lists).
             val store = FlexPresetStore(context)
             for (preset in store.all()) {
                 addTiles(out, preset.spec)
                 for (old in preset.history) addTiles(out, old)
             }
-            // A screen with nothing flagged shares from its built-in blueprint.
+            // A screen with nothing assigned: its built-in blueprint is still baked (the built-in preset can be assigned again).
             for (source in FLEX_MENU_SCREENS) if (store.flaggedFor(source).isEmpty()) addTiles(out, flexBuiltInBlueprint(source))
         }.onFailure { complete = false }
         return complete

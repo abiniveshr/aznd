@@ -25,7 +25,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,7 +37,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,7 +68,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -79,7 +76,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -199,28 +195,6 @@ private fun contentKeyOf(spec: FlexSpec): Any =
     spec.blocks.map { listOf(it.id, it.type, it.enabled, it.limit, it.stat, it.keys, it.graph, it.cal) }
 
 /**
- * [next] (made from the poster as it is drawn, [shown]: the preset's spec with the person's data choices applied by
- * [bound]) put back on the preset's own spec [base]: the fields the choices decide (text, items, count, graph,
- * calendar) keep the preset's values unless [next] changed them, so a choice never leaks into the preset.
- */
-private fun rebaseSpec(next: FlexSpec, shown: FlexSpec, base: FlexSpec): FlexSpec {
-    if (shown == base) return next
-    val baseBy = base.blocks.associateBy { it.id }
-    val shownBy = shown.blocks.associateBy { it.id }
-    return next.copy(blocks = next.blocks.map { b ->
-        val o = baseBy[b.id]
-        val s = shownBy[b.id]
-        if (o == null || s == null) b else b.copy(
-            keys = if (b.keys == s.keys) o.keys else b.keys,
-            limit = if (b.limit == s.limit) o.limit else b.limit,
-            text = if (b.text == s.text) o.text else b.text,
-            graph = if (b.graph == s.graph) o.graph else b.graph,
-            cal = if (b.cal == s.cal) o.cal else b.cal
-        )
-    })
-}
-
-/**
  * The preset editor: the poster maker for one [FlexCardPreset]. Three swipeable pages, also tabs in the bottom bar:
  * Look (colours, text, background), Poster (the live poster; tap a card on it and its settings open under it) and
  * Cards (the list of cards to reorder and switch on or off, with the Add button that opens the Add screen). It works
@@ -232,10 +206,12 @@ private fun rebaseSpec(next: FlexSpec, shown: FlexSpec, base: FlexSpec): FlexSpe
  * In [FlexEditorMode.USE] (the Use screen) the same editor shows the real data: [initialBindings] are the person's
  * choices (see [FlexBindings]) and the poster's content comes from [loadBoundContent]. The editor holds two specs:
  * the preset's own (layout edits apply to it, it is what "Update preset to current" stores) and the one drawn, which
- * is the first with the choices applied ([bound]). Share opens the Export screen; Update preset to current stores the
- * layout, look and card options (not the choices) as the preset's new spec ([onSaved] gets it, the screen stays);
- * Configure again reopens the choices. Leaving with layout changes asks first. [onKept] says an export was added to
- * the Saved page.
+ * is the first with the choices applied ([bound]). A card that needs data and has none yet is an empty slot: it is drawn as an
+ * empty photo card with a + (opens [FlexFillDialog] to choose its data) and a delete button (takes the card off this poster; the
+ * stored preset changes only with Update preset to current). Share opens the Export screen, after asking what to do with empty
+ * cards; Update preset to current stores the layout, look and card options (not the choices) as the preset's new spec
+ * ([onSaved] gets it, the screen stays); a card's choices are changed under the poster (Data) while it is selected. Only this
+ * mode has Share. Leaving with layout changes asks first. [onKept] says an export was added to the Saved page.
  */
 @Composable
 internal fun FlexPresetEditor(
@@ -250,31 +226,28 @@ internal fun FlexPresetEditor(
     workoutViewModel: WorkoutViewModel? = null,
     streakViewModel: StreakViewModel? = null,
     onKept: () -> Unit = {},
-    /** Screen share only: the preset's spec as stored (before the cards the item has no data for were turned off). */
+    /** Screen share only: the preset's spec as stored (before the share turned off the text cards that have no text). */
     blueprint: FlexSpec? = null,
     /**
-     * Screen share only: where the share started (a [initial] that is the screen's menu preset filled with the item). Gives the
-     * defaults of cards turned on or added here, and "Save layout to <preset name>" on the Use screen.
+     * Screen share only: where the share started (a [initial] that is an assigned preset filled with the item). Fills the cards
+     * turned on or added here with what the screen supplies, and gives "Save layout to <preset name>" on the Use screen.
      */
-    share: FlexShareContext? = null,
-    /** Screen share only: the presets flagged for the screen. With two or more the Use screen offers "Switch preset...". */
-    switcher: List<FlexCardPreset> = emptyList(),
-    /** Screen share only: the person chose another of [switcher] (the poster is made again for it). */
-    onSwitch: (FlexCardPreset) -> Unit = {}
+    share: FlexShareContext? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val presetStore = remember { FlexPresetStore(context) }
     val use = mode == FlexEditorMode.USE && initial != null && library != null &&
         workoutViewModel != null && streakViewModel != null
-    /** The Use screen of a share started on a screen: no remembered choices, no Configure, "Save layout to <preset name>". */
+    /** The Use screen of a share started on a screen: what the screen supplies is filled in, "Save layout to <preset name>". */
     val screenFlow = use && share != null
     /**
-     * The menu screens the poster is flagged for: a share from a screen has that one, a menu preset the ones it is flagged for.
-     * Only the card types (and stats) every one of them can show are offered; none = a preset for no screen in particular.
+     * The screens the poster is assigned to: a share from a screen has that one, an assigned preset the ones it is assigned to.
+     * They decide how a Photo card (a slot for the item's picture) and a Graph card (this exercise's 1RM) are made; none = a
+     * preset for no screen in particular.
      */
     val menuScreens: Set<FlexPreset> = if (share != null && screenFlow) setOf(share.source) else initial?.menus.orEmpty()
-    /** Editing a menu preset: its photo cards are slots for the shared item's pictures, there is nothing to pick. */
+    /** Editing an assigned preset: its photo cards are slots for the shared item's pictures, there is nothing to pick. */
     val slotEdit = !use && menuScreens.isNotEmpty()
 
     // On the Use screen the preset's spec is there from the start (the data is real, there is no sample to wait for).
@@ -291,13 +264,15 @@ internal fun FlexPresetEditor(
                 loadBoundContent(context, sp, bindings, library!!, workoutViewModel!!, streakViewModel!!)
             }.getOrNull() ?: value
         } else {
-            // The sample's title matches the screen the preset is flagged for, when it is one (else no subject: blank kicker).
+            // The sample's title matches the screen the preset is assigned to, when it is one (else no subject: blank kicker).
             FlexSampleContent.forSubject(FlexSampleContent.load(context), menuScreens.singleOrNull())
         }
     }
     /** The poster as drawn: the preset's spec with the data choices applied. Equal to [spec] in the editor. */
     val shown = remember(spec, bindings, use) { spec?.let { if (use) it.bound(bindings) else it } }
     fun view(sp: FlexSpec): FlexSpec = if (use) sp.bound(bindings) else sp
+    /** Use screen: the cards that need data and have none yet; [shown] draws them as empty photo cards. */
+    val emptyIds = remember(spec, bindings, use) { if (use) spec?.emptyCards(bindings).orEmpty() else emptyList() }
     LaunchedEffect(content) {
         val c = content ?: return@LaunchedEffect
         if (spec == null) {
@@ -325,13 +300,17 @@ internal fun FlexPresetEditor(
     var adding by remember { mutableStateOf(false) }
     /** The Export screen is open (Use screen; it replaces the pages). */
     var exporting by remember { mutableStateOf(false) }
-    /** Share was tapped while a photo card on the poster has no picture: the dialog that says so is open. */
-    var askPictures by remember { mutableStateOf(false) }
-    /** The Configure popup is open (Use screen). */
-    var configuring by remember { mutableStateOf(false) }
+    /** Share was tapped while a card on the poster is empty: the dialog that offers to remove them is open. */
+    var askEmpty by remember { mutableStateOf(false) }
+    /** The empty card the + on the poster was tapped for: its data is being chosen ([FlexFillDialog]). */
+    var fillFor by remember { mutableStateOf<Int?>(null) }
     var moreMenu by remember { mutableStateOf(false) }
     /** Set after a card was added: once the pages are back, go to the Poster page. */
     var goPoster by remember { mutableStateOf(false) }
+    /** Selects a card (its settings open); an empty card has none yet, so its data is asked instead. */
+    fun select(id: Int?) {
+        if (id != null && id in emptyIds) fillFor = id else selectedBlock = id
+    }
 
     // Everything done to the card on this screen can be undone and redone (from the drop-down over the card).
     val history = remember { UndoStack<FlexSpec>() }
@@ -391,6 +370,34 @@ internal fun FlexPresetEditor(
         spec?.let { commit(transform(it), continuous) }
     }
     fun updateStyle(transform: (FlexStyle) -> FlexStyle) = update(continuous = true) { it.copy(style = transform(it.style)) }
+    /** Use screen: takes the empty cards [ids] off this poster (one undo step); the stored preset changes only with "Update preset to current". */
+    fun removeEmpty(ids: Set<Int>): Boolean {
+        val sp = spec ?: return false
+        if (!tryCommit(sp.withoutCards(ids))) return false
+        bindings = bindings - ids
+        selectedBlock = selectedBlock?.takeUnless { it in ids }
+        return true
+    }
+    /** The card Duplicate on the poster just made: selected once the poster has it, as the card's settings do for their Duplicate. */
+    var duplicated by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(duplicated) {
+        val id = duplicated ?: return@LaunchedEffect
+        duplicated = null
+        select(id)
+    }
+    /** Duplicate on the poster: the same as Duplicate in the card's settings (FlexCardConfig), a copy right after the card. */
+    fun duplicateCard(id: Int) {
+        val sp = spec ?: return
+        val newId = sp.nextBlockId()
+        if (tryCommit(sp.withDuplicate(id, newId))) duplicated = newId
+    }
+    /** The card whose Delete on the poster is waiting for the answer to "Delete this card?". */
+    var deleteFor by remember { mutableStateOf<Int?>(null) }
+    /** Delete on the poster, after the question: the same as Delete in the card's settings. */
+    fun deleteCard(id: Int) {
+        update { it.withoutBlock(id) }
+        select(null)
+    }
 
     var fittedKey by remember { mutableStateOf<Any?>(null) }
     fun markFitted(sp: FlexSpec?) {
@@ -536,7 +543,7 @@ internal fun FlexPresetEditor(
     LaunchedEffect(alignOnOpen, aligning, veil.up) {
         if (settling && !alignOnOpen && !aligning && !veil.up) settling = false
     }
-    // Use screen: new data (a choice changed, Configure again) can need another fit. While nothing was changed by hand
+    // Use screen: new data (a choice changed) can need another fit. While nothing was changed by hand
     // that fit belongs to the starting card (like the first one), after hand changes it is a change of its own.
     var lastContent by remember { mutableStateOf<FlexContent?>(null) }
     LaunchedEffect(content) {
@@ -552,17 +559,16 @@ internal fun FlexPresetEditor(
             fitByItself(join = true)
         }
     }
-    // Use screen: a card turned on or added gets its default choices.
+    // Screen share: a card turned on or added here takes what the screen supplies (the item's session, workout, streak ...). Any other
+    // card has no data: it is an empty slot until the person fills it with its +.
     val activeCards = spec?.blocks?.filter { it.enabled }?.map { it.id to it.type }
     LaunchedEffect(use, activeCards, screenFlow) {
         val sp = spec
-        if (!use || sp == null || library == null) return@LaunchedEffect
-        // Only cards without choices yet get their defaults; the choices already made stay.
-        // A photo card added empty stays empty (no picture in its binding): the person picks one with the "+" on the poster.
-        val empty = sp.blocks.filter { it.enabled && it.isEmptyPhoto() }.map { it.id }.toSet()
-        val missing = defaultBindings(sp, library, bindings, if (screenFlow) share else null).filterKeys { it !in bindings }
-            .mapValues { (id, b) -> if (id in empty) FlexBinding() else b }
-        if (missing.isNotEmpty()) bindings = bindings.adding(sp, missing)
+        if (!screenFlow || sp == null || share == null || library == null) return@LaunchedEffect
+        val exerciseName = library.templateExerciseNames[share.b]?.takeIf { it.isNotBlank() }
+        val supplied = sp.blocks.filter { it.enabled && it.id !in bindings }
+            .mapNotNull { b -> share.supplyFor(b, exerciseName)?.let { b.id to it } }.toMap()
+        if (supplied.isNotEmpty()) bindings = bindings.adding(sp, supplied)
     }
     val fitKey = shown?.let { fitKeyOf(it) }
     LaunchedEffect(fitKey, assets.ready) {
@@ -577,18 +583,13 @@ internal fun FlexPresetEditor(
         updateStyle { it.copy(photoUri = uri.toString(), bgMode = FlexBgMode.PHOTO) }
     }
 
-    /** The empty photo card the "+" on the poster was tapped for (the picker answers for it). */
+    /** The empty photo card the "+" on the poster was tapped for (the picker answers for it; editor only, the Use screen asks with [FlexFillDialog]). */
     var photoFor by remember { mutableStateOf<Int?>(null) }
     val cardPicker = rememberImagePicker(aspect = null, outputWidth = 1600, outputHeight = 1600) { uri ->
         val id = photoFor ?: return@rememberImagePicker
         photoFor = null
         val picked = uri.toString()
-        if (use) {
-            // Use screen: the picture is a data choice of that card.
-            bindings = bindings + (id to (bindings[id] ?: FlexBinding()).copy(photoUri = picked))
-        } else {
-            update { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == id) it.copy(keys = listOf(picked), text = "") else it }) }
-        }
+        update { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == id) it.copy(keys = listOf(picked), text = "") else it }) }
     }
 
     val pagerState = rememberPagerState(initialPage = PAGE_POSTER, pageCount = { FlexEditorPages.size })
@@ -601,9 +602,6 @@ internal fun FlexPresetEditor(
     var nameDialog by remember { mutableStateOf(0) }
     var nameDraft by remember { mutableStateOf("") }
     var askDiscard by remember { mutableStateOf(false) }
-    /** Screen share: the "Switch preset" list is open / the preset the person picked while the poster has changes (waiting for a yes). */
-    var switching by remember { mutableStateOf(false) }
-    var pendingSwitch by remember { mutableStateOf<FlexCardPreset?>(null) }
 
     fun save(withName: String) {
         val sp = spec ?: return
@@ -626,11 +624,11 @@ internal fun FlexPresetEditor(
     var enabledRef by remember { mutableStateOf(initial?.spec) }
     /** Screen share: the preset's spec as it is stored now (what a card the person did not touch goes back to). */
     var blueprintNow by remember { mutableStateOf(blueprint) }
-    /** Screen share: the stored preset "Save layout to <name>" writes; null for the built-in layout used when nothing is flagged. */
-    var layoutTarget by remember { mutableStateOf(initial?.takeIf { it.id > 0 }) }
+    /** Screen share: the stored preset "Save layout to <name>" writes. */
+    val layoutTarget = initial?.takeIf { it.id > 0 }
     /**
      * Screen share: the poster in the form the preset stores. Writes the base spec (layout, look, card options; never the data
-     * choices). Cards the share turned off for lack of data ([prepareScreenShare]) keep the enabled state of the stored
+     * choices). Cards the share turned off for lack of text ([prepareScreenShare]) keep the enabled state of the stored
      * spec, unless the person turned that card on or off on this screen since the screen opened (or was last saved).
      */
     fun layoutToStore(): FlexSpec? {
@@ -672,24 +670,8 @@ internal fun FlexPresetEditor(
         startSpec = sp
         Toast.makeText(context, "Saved to ${target.name}. Undo from Presets > Undo last change.", Toast.LENGTH_LONG).show()
     }
-    /** Screen share with nothing flagged: stores the layout as a new preset named [withName], flagged for the screen and its default. */
-    fun saveAsNewPreset(withName: String) {
-        val source = share?.source ?: return
-        val sp = spec ?: return
-        val out = layoutToStore() ?: return
-        val saved = presetStore.save(
-            FlexCardPreset(id = 0L, name = withName, spec = out, updatedAt = 0L, menus = setOf(source), defaultFor = setOf(source))
-        )
-        layoutTarget = saved
-        name = withName
-        enabledRef = sp
-        blueprintNow = out
-        startSpec = sp
-        Toast.makeText(context, "Saved as $withName", Toast.LENGTH_SHORT).show()
-    }
     fun askName(mode: Int) {
-        nameDraft = if (mode == 3) presetStore.nextDefaultName()
-        else name.ifBlank { initial?.name?.takeIf { it.isNotBlank() } ?: presetStore.nextDefaultName() }
+        nameDraft = name.ifBlank { initial?.name?.takeIf { it.isNotBlank() } ?: presetStore.nextDefaultName() }
         nameDialog = mode
     }
     fun requestClose() {
@@ -729,7 +711,7 @@ internal fun FlexPresetEditor(
                 // A refused add leaves the poster as it was (the full dialog tells why) and the popup open.
                 val done = tryCommit(rebaseSpec(draft, addSpec, spec ?: addSpec))
                 if (done) {
-                    selectedBlock = newId
+                    select(newId)
                     adding = false
                     goPoster = true
                 }
@@ -752,16 +734,10 @@ internal fun FlexPresetEditor(
             topBarActions = {
                 if (use) {
                     IconButton(enabled = ready && !aligning && !veil.up, onClick = {
-                        // A poster with an empty photo card is not shared (see FLEX_EMPTY_PHOTO_MESSAGE).
-                        if (shown?.blocks?.any { it.enabled && it.isEmptyPhoto() } == true) askPictures = true else exporting = true
+                        // A poster with an empty card is not shared (see FLEX_EMPTY_CARDS_MESSAGE): remove the empty cards or fill them first.
+                        if (emptyIds.isNotEmpty()) askEmpty = true else exporting = true
                     }) {
                         Icon(Icons.Default.Share, contentDescription = "Share")
-                    }
-                    // Two or more presets for this screen: the switch is one tap away, not only in the menu.
-                    if (screenFlow && switcher.size >= 2) {
-                        IconButton(enabled = ready && !aligning && !veil.up, onClick = { switching = true }) {
-                            Icon(Icons.Default.SwapHoriz, contentDescription = "Switch preset")
-                        }
                     }
                     Box {
                         IconButton(onClick = { moreMenu = true }) {
@@ -769,20 +745,11 @@ internal fun FlexPresetEditor(
                         }
                         DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                             if (screenFlow) {
-                                if (switcher.size >= 2) {
-                                    DropdownMenuItem(
-                                        text = { Text("Switch preset\u2026") },
-                                        onClick = {
-                                            moreMenu = false
-                                            switching = true
-                                        }
-                                    )
-                                }
                                 val target = layoutTarget
                                 DropdownMenuItem(
                                     text = {
                                         Column {
-                                            Text(if (target != null) "Save layout to ${target.name}" else "Save layout as a new preset")
+                                            Text("Save layout to ${target?.name.orEmpty()}")
                                             if (!dirty) {
                                                 Text(
                                                     "Nothing changed yet",
@@ -792,10 +759,10 @@ internal fun FlexPresetEditor(
                                             }
                                         }
                                     },
-                                    enabled = ready && dirty,
+                                    enabled = ready && dirty && target != null,
                                     onClick = {
                                         moreMenu = false
-                                        if (target != null) saveToPreset() else askName(3)
+                                        saveToPreset()
                                     }
                                 )
                             } else {
@@ -816,14 +783,6 @@ internal fun FlexPresetEditor(
                                     onClick = {
                                         moreMenu = false
                                         updatePreset()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Configure again") },
-                                    enabled = ready,
-                                    onClick = {
-                                        moreMenu = false
-                                        configuring = true
                                     }
                                 )
                             }
@@ -896,19 +855,22 @@ internal fun FlexPresetEditor(
                                 bottom = bottom,
                                 onCard = { card -> spec?.let { base -> commit(rebaseSpec(card, sp, base)) } },
                                 selectedId = selectedBlock,
-                                onSelect = { selectedBlock = it },
+                                onSelect = { select(it) },
                                 panel = { id ->
                                     val own = spec?.blocks?.firstOrNull { it.id == id }
-                                    // A share from a screen: the screen fixes the session, lifts, workout, streaks and day note, so
-                                    // only the title, text, photo and a graph's range are chosen here (a screen's own photo cards are
-                                    // shown as a photo choice too: the item's pictures and the gallery).
+                                    // A share from a screen: the screen fixes the data it supplies (the session, lifts, workout, streaks
+                                    // and day note), so only the title, text, photo and a graph's range are chosen here for those (a
+                                    // screen's own photo cards are shown as a photo choice too: the item's pictures and the gallery).
+                                    // A card of a kind the screen does not supply is chosen as on Home.
+                                    val fixedByScreen = share?.source?.supplies().orEmpty()
                                     val choiceBlock = when {
                                         own == null -> null
                                         !screenFlow -> own
                                         own.type == FlexBlockType.PHOTO -> own.copy(text = "")
                                         own.type == FlexBlockType.HEADER || own.type == FlexBlockType.TEXT ||
                                             own.type == FlexBlockType.GRAPH -> own
-                                        else -> null
+                                        own.dataNeed()?.let { it in fixedByScreen } == true -> null
+                                        else -> own
                                     }
                                     // The data choice is the panel's first (open) fold; the card's own folds below start closed.
                                     val dataFold = use && library != null && choiceBlock != null && choiceBlock.dataNeed() != null
@@ -918,8 +880,8 @@ internal fun FlexPresetEditor(
                                                 block = choiceBlock,
                                                 binding = bindings[id] ?: FlexBinding(),
                                                 library = library,
-                                                onChange = { chosen -> bindings = bindings.choosing(sp, id, chosen) },
-                                                graphRangeOnly = screenFlow
+                                                onChange = { chosen -> bindings = bindings.choosing(spec ?: sp, id, chosen) },
+                                                graphRangeOnly = FlexDataNeed.GRAPH in fixedByScreen
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(Space.md))
@@ -933,9 +895,8 @@ internal fun FlexPresetEditor(
                                         onChange = { continuous, transform ->
                                             update(continuous = continuous, transform = transform)
                                         },
-                                        onSelect = { selectedBlock = it },
+                                        onSelect = { select(it) },
                                         dataBound = use,
-                                        allowedStats = menuAllowedStats(menuScreens),
                                         fixedGraphVariable = FlexPreset.EXERCISE in menuScreens,
                                         photoSlot = slotEdit,
                                         firstOpen = !dataFold
@@ -962,11 +923,20 @@ internal fun FlexPresetEditor(
                                 onMode = { setMode(it) },
                                 aligning = aligning,
                                 veiled = veil.up,
-                                // Menu preset editor: photo cards are slots (the shared item's photos), there is nothing to pick.
+                                // Assigned preset's editor: photo cards are slots (the shared item's photos), there is nothing to pick.
+                                // Use screen: the + of an empty card chooses its data; its delete button takes the card off this poster.
                                 onPickPhoto = if (slotEdit) null else ({ id: Int ->
-                                    photoFor = id
-                                    cardPicker.launch()
-                                })
+                                    if (use) {
+                                        fillFor = id
+                                    } else {
+                                        photoFor = id
+                                        cardPicker.launch()
+                                    }
+                                }),
+                                onRemoveEmpty = if (use) ({ id: Int -> removeEmpty(setOf(id)); Unit }) else null,
+                                // The Duplicate and Delete buttons on the selected card; Delete asks first (see the dialog below).
+                                onDuplicate = { id -> duplicateCard(id) },
+                                onDelete = { id -> deleteFor = id }
                             )
                             else -> FlexCardsPage(
                                 spec = sp,
@@ -976,13 +946,14 @@ internal fun FlexPresetEditor(
                                 selectedId = selectedBlock,
                                 bottom = bottom,
                                 onPick = { id ->
-                                    selectedBlock = id
+                                    select(id)
                                     scope.launch { pagerState.animateScrollToPage(PAGE_POSTER) }
                                 },
                                 onAdd = { adding = true },
                                 update = { transform -> update(transform = transform) },
                                 reorder = { transform -> update(continuous = true, transform = transform) },
-                                historyActions = undoRedo
+                                historyActions = undoRedo,
+                                emptyTypes = spec?.blocks?.filter { it.id in emptyIds }?.associate { it.id to it.type }.orEmpty()
                             )
                         }
                     }
@@ -991,41 +962,45 @@ internal fun FlexPresetEditor(
         }
     }
     if (full) FlexFullDialog { full = false }
-    if (askPictures) {
-        // The first empty photo card in poster order (cards the poster cannot show come last).
-        val empty = shown?.blocks.orEmpty().filter { it.enabled && it.isEmptyPhoto() }.map { it.id }
-        val first = plan?.boxes?.map { it.id }?.firstOrNull { it in empty } ?: empty.firstOrNull()
+    if (askEmpty) {
         AlertDialog(
-            onDismissRequest = { askPictures = false },
-            text = { Text(FLEX_EMPTY_PHOTO_MESSAGE) },
+            onDismissRequest = { askEmpty = false },
+            title = { Text(if (emptyIds.size == 1) "1 card is empty" else "${emptyIds.size} cards are empty") },
+            text = { Text("Empty cards are not shared. Remove them from this poster and share it, or go back and fill them in with the +.") },
             confirmButton = {
                 TextButton(onClick = {
-                    askPictures = false
-                    if (first != null) {
-                        selectedBlock = first
-                        scope.launch { pagerState.animateScrollToPage(PAGE_POSTER) }
-                    }
-                }) { Text("Show the card") }
+                    askEmpty = false
+                    // The share goes on with what is left (the poster as it is without them).
+                    if (removeEmpty(emptyIds.toSet())) exporting = true
+                }) { Text("Remove empty cards") }
             },
-            dismissButton = { TextButton(onClick = { askPictures = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { askEmpty = false }) { Text("Back to fill them") } }
         )
     }
-    val configSpec = spec
-    if (configuring && use && configSpec != null && library != null) {
-        FlexConfigureDialog(
-            spec = configSpec,
-            library = library,
-            initial = bindings,
-            previewContent = { b -> loadBoundContent(context, configSpec, b, library, workoutViewModel!!, streakViewModel!!) },
-            onDone = { chosen ->
-                configuring = false
-                bindings = chosen
+    deleteFor?.let { id ->
+        FlexDeleteCardDialog(
+            onDelete = {
+                deleteFor = null
+                deleteCard(id)
             },
-            onCancel = { configuring = false }
+            onKeep = { deleteFor = null }
+        )
+    }
+    val fillBlock = fillFor?.let { id -> spec?.blocks?.firstOrNull { it.id == id } }
+    if (fillBlock != null && library != null) {
+        FlexFillDialog(
+            block = fillBlock,
+            library = library,
+            onDone = { chosen ->
+                // The poster's own cards, not the drawn ones: the cards of a group take the same session.
+                spec?.let { sp -> bindings = bindings.choosing(sp, fillBlock.id, chosen) }
+                fillFor = null
+            },
+            onCancel = { fillFor = null }
         )
     }
     if (nameDialog != 0) {
-        val saving = nameDialog == 1 || nameDialog == 3
+        val saving = nameDialog == 1
         AlertDialog(
             onDismissRequest = { nameDialog = 0 },
             title = { Text(if (saving) "Name this preset" else "Rename preset") },
@@ -1043,64 +1018,13 @@ internal fun FlexPresetEditor(
                     enabled = nameDraft.isNotBlank(),
                     onClick = {
                         val chosen = nameDraft.trim()
-                        val asNew = nameDialog == 3
                         nameDialog = 0
-                        if (asNew) saveAsNewPreset(chosen) else {
-                            name = chosen
-                            if (saving) save(chosen)
-                        }
+                        name = chosen
+                        if (saving) save(chosen)
                     }
                 ) { Text(if (saving) "Save" else "OK") }
             },
             dismissButton = { TextButton(onClick = { nameDialog = 0 }) { Text("Cancel") } }
-        )
-    }
-    if (switching) {
-        val screen = share?.source
-        AlertDialog(
-            onDismissRequest = { switching = false },
-            title = { Text("Switch preset") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    switcher.forEach { p ->
-                        val current = p.id == initial?.id
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .clickable {
-                                    switching = false
-                                    if (!current) {
-                                        if (history.canUndo || dirty) pendingSwitch = p else onSwitch(p)
-                                    }
-                                },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = current, onClick = null)
-                            Spacer(modifier = Modifier.width(Space.md))
-                            Text(
-                                p.name + if (screen != null && screen in p.defaultFor) " (default)" else "",
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { switching = false }) { Text("Close") } }
-        )
-    }
-    pendingSwitch?.let { next ->
-        AlertDialog(
-            onDismissRequest = { pendingSwitch = null },
-            title = { Text("Switch to ${next.name}?") },
-            text = { Text("Your changes to this poster are lost.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingSwitch = null
-                    onSwitch(next)
-                }) { Text("Switch", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { pendingSwitch = null }) { Text("Keep editing") } }
         )
     }
     if (askDiscard) {

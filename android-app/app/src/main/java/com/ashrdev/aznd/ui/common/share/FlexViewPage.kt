@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,12 +44,15 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.ViewQuilt
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +76,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -98,7 +104,8 @@ import kotlin.math.roundToInt
 /**
  * The Poster page: only the live poster (drag, resize and tap on it, the floating Undo / Redo / Best fit menu). While a
  * card is selected the poster moves into the top half and [panel] fills the bottom half with that card's settings.
- * Tapping empty poster space, the close button or Back deselects ([onSelect] with null).
+ * Tapping empty poster space, the close button or Back deselects ([onSelect] with null). The selected card has a Duplicate and a
+ * Delete button on its top right corner.
  */
 @Composable
 internal fun FlexViewPage(
@@ -123,8 +130,14 @@ internal fun FlexViewPage(
     onMode: (FlexLayoutMode) -> Unit,
     aligning: Boolean,
     veiled: Boolean = false,
-    /** Opens the picture picker for the empty photo card [blockId] (a "+" over each such card); null shows no "+". */
-    onPickPhoto: ((blockId: Int) -> Unit)? = null
+    /** Opens the choice of the empty card [blockId] (a "+" over each empty photo card, drawn as such); null shows no "+". */
+    onPickPhoto: ((blockId: Int) -> Unit)? = null,
+    /** Takes the empty card [blockId] off the poster (a delete button in the corner of each "+" card); null shows no delete button. */
+    onRemoveEmpty: ((blockId: Int) -> Unit)? = null,
+    /** The Duplicate button on the selected card (what Duplicate in its settings does). */
+    onDuplicate: (blockId: Int) -> Unit,
+    /** The Delete button on the selected card (what Delete in its settings does: the caller asks first). */
+    onDelete: (blockId: Int) -> Unit
 ) {
     val mode = spec.style.layoutMode
     val scope = rememberCoroutineScope()
@@ -526,9 +539,10 @@ internal fun FlexViewPage(
                             veiled = veiled,
                             instantShape = resizing,
                             foreground = { k ->
-                                // A "+" in the middle of every empty photo card opens the picture picker at once.
+                                // A "+" in the middle of every empty photo card opens its choice at once; the delete button in its corner removes it.
                                 if (onPickPhoto != null && dragging == null && !resizing && !veiled) {
                                     val half = 24.dp
+                                    val corner = 40.dp
                                     for (box in plan.boxes) {
                                         val own = spec.blocks.firstOrNull { it.id == box.id }
                                         if (own == null || !own.isEmptyPhoto()) continue
@@ -544,10 +558,39 @@ internal fun FlexViewPage(
                                                     }
                                                     .size(half * 2)
                                             ) {
-                                                Icon(Icons.Default.Add, contentDescription = "Add a picture")
+                                                Icon(Icons.Default.Add, contentDescription = if (onRemoveEmpty != null) "Choose what this card shows" else "Add a picture")
+                                            }
+                                            if (onRemoveEmpty != null) {
+                                                IconButton(
+                                                    onClick = { onRemoveEmpty(box.id) },
+                                                    modifier = Modifier
+                                                        .offset {
+                                                            IntOffset(
+                                                                ((box.left + box.width) * k - corner.toPx()).roundToInt(),
+                                                                (box.top * k).roundToInt()
+                                                            )
+                                                        }
+                                                        .size(corner)
+                                                ) {
+                                                    Icon(Icons.Default.Delete, contentDescription = "Remove this card")
+                                                }
                                             }
                                         }
                                     }
+                                }
+                                // Duplicate and Delete on the selected card. An empty card has its own delete button above, so it gets none.
+                                val chosen = picked?.let { id -> plan.box(id) }
+                                val chosenOwn = picked?.let { id -> spec.blocks.firstOrNull { it.id == id } }
+                                val ownDelete = onRemoveEmpty != null && chosenOwn != null && chosenOwn.isEmptyPhoto()
+                                if (chosen != null && !ownDelete && dragging == null && !resizing && !veiled) {
+                                    FlexCardButtons(
+                                        box = chosen,
+                                        k = k,
+                                        posterWidth = plan.width * k,
+                                        posterHeight = plan.height * k,
+                                        onDuplicate = { onDuplicate(chosen.id) },
+                                        onDelete = { onDelete(chosen.id) }
+                                    )
                                 }
                             },
                             poses = {
@@ -775,6 +818,54 @@ internal fun FlexViewPage(
     }
 }
 
+/**
+ * Duplicate and Delete for the selected card, two small round buttons side by side over its top right corner (half past it).
+ * [k] scales card pixels to canvas pixels; [posterWidth] and [posterHeight] are the canvas in pixels. The buttons stay inside the
+ * canvas (a card at the poster's edge moves them in), as a button outside it could not be touched. They are drawn over the
+ * canvas by [FlexPreview], never into the exported picture.
+ */
+@Composable
+private fun FlexCardButtons(
+    box: FlexBlockBox,
+    k: Float,
+    posterWidth: Float,
+    posterHeight: Float,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        modifier = Modifier.offset {
+            val button = CARD_BUTTON.toPx()
+            val across = button * 2 + Space.xs.toPx()
+            IntOffset(
+                ((box.left + box.width) * k + button / 2f - across).coerceIn(0f, (posterWidth - across).coerceAtLeast(0f)).roundToInt(),
+                (box.top * k - button / 2f).coerceIn(0f, (posterHeight - button).coerceAtLeast(0f)).roundToInt()
+            )
+        }
+    ) {
+        CardButton(Icons.Default.ContentCopy, "Duplicate this card", MaterialTheme.colorScheme.onSurface, onDuplicate)
+        CardButton(Icons.Default.Delete, "Delete this card", MaterialTheme.colorScheme.error, onDelete)
+    }
+}
+
+/** One round button of [FlexCardButtons]: a floating surface like the poster menu's, with a small icon. */
+@Composable
+private fun CardButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.size(CARD_BUTTON)
+    ) {
+        IconButton(onClick = onClick, modifier = Modifier.size(CARD_BUTTON)) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
 /** How long the poster takes to move between the whole page and the top half. */
 private const val PANEL_MS = 220
 
@@ -826,6 +917,9 @@ private class DropGhost(val spot: DropSpot, val base: FlexSpec, val card: FlexSp
 
 /** A drop aimed where it can't go (no room): Flex and the dashboard's edit mode. */
 internal val NO_ROOM_RED = Color(0xFFE5484D)
+
+/** The width and height of the Duplicate and Delete buttons on the selected card. */
+private val CARD_BUTTON = 34.dp
 
 private val HANDLE_REACH = 32.dp
 private val HANDLE_INSET = 16.dp

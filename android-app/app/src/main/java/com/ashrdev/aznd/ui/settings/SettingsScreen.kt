@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ fun SettingsScreen(
     onOpenSettings: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenDashboard: () -> Unit,
+    onOpenFlex: () -> Unit,
     onOpenPerformance: () -> Unit,
     workoutSettings: WorkoutSettingsStore
 ) {
@@ -62,6 +64,12 @@ fun SettingsScreen(
                 title = "Dashboard",
                 subtitle = "Widgets, order, sizes and what each one shows",
                 onClick = onOpenDashboard
+            )
+            SettingsRow(
+                icon = Icons.Default.IosShare,
+                title = "Flex",
+                subtitle = "Share presets and styles",
+                onClick = onOpenFlex
             )
             SettingsRow(
                 icon = Icons.Default.Speed,

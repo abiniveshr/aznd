@@ -58,8 +58,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -71,8 +69,6 @@ import androidx.compose.foundation.selection.toggleable
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Card
-import com.ashrdev.aznd.ui.streaks.StreakViewModel
-import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -80,11 +76,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.ashrdev.aznd.ui.theme.Space
 
-/** The chips above the Presets list: everything, the menu-flagged presets, one screen's, the person's own. */
+/** The chips above the Presets list: everything, the assigned presets, one screen's, the person's own. */
 private enum class PresetFilter(val label: String, val screen: FlexPreset? = null) {
     ALL("All"),
-    MENU("Menu"),
-    SESSION("Session", FlexPreset.SESSION),
+    MENU("Assigned"),
+    SESSION("Workout session", FlexPreset.SESSION),
     WORKOUT("Workout", FlexPreset.WORKOUT),
     EXERCISE("Exercise", FlexPreset.EXERCISE),
     STREAK_DAY("Streak day", FlexPreset.STREAK_DAY),
@@ -100,27 +96,22 @@ private enum class PresetFilter(val label: String, val screen: FlexPreset? = nul
 
 /**
  * The Presets page: the built-in presets first (the comparison presets, then one "<Screen> share" per screen), then the
- * person's own ([FlexCardPreset]), each with a small picture of the poster filled with the person's real data (the choices
- * Configure would start from, see [defaultBindings]). A row of chips filters the list (All, Menu, one screen, Mine); a preset
- * flagged for screens ([FlexCardPreset.menus]) shows a "Menu" badge naming them, with a star for the screens it is the default
- * of. Tapping a row starts Configure ([onConfigure]); the row's menu has Edit (the preset editor on sample data, [onEdit]),
- * Menu screens... (which screens share from this preset, and which one is each screen's default), Duplicate, Delete (own
- * presets only) and Reset (a built-in preset goes back to what it ships with; an own preset goes back to before its last update).
+ * person's own ([FlexCardPreset]), each with a small picture of the poster filled with generic placeholders (see
+ * [FlexPlaceholderContent]), never the person's own data. A row of chips filters the list (All, Assigned, one screen, Mine); a preset
+ * assigned to screens ([FlexCardPreset.menus]) shows an "Assigned" badge naming them. Tapping a row opens the preset editor on
+ * sample data ([onEdit], nothing is asked); the row's menu has Use preset (opens the poster with empty cards to fill, [onUse]),
+ * Edit (the same as tapping), Assign... (which screens list this preset when sharing from them), Duplicate, Delete (own presets
+ * only) and Reset (a built-in preset goes back to what it ships with; an own preset goes back to before its last update).
  *
  * Not to be confused with [FlexPreset], which is the share source (home, session, workout ...).
  *
- * [library] is null while the person's data is still loading (thumbnails wait for it); [share] is where Flex was
- * opened from, null for the home screen. [onChanged] says the stored presets changed.
+ * [onChanged] says the stored presets changed.
  */
 @Composable
 internal fun FlexPresetsPage(
     bottom: Dp,
-    library: FlexLibrary?,
-    share: FlexShareContext?,
-    workoutViewModel: WorkoutViewModel,
-    streakViewModel: StreakViewModel,
     presets: List<FlexCardPreset>,
-    onConfigure: (FlexCardPreset) -> Unit,
+    onUse: (FlexCardPreset) -> Unit,
     onEdit: (FlexCardPreset) -> Unit,
     onChanged: () -> Unit
 ) {
@@ -129,7 +120,7 @@ internal fun FlexPresetsPage(
     val presetStore = remember { FlexPresetStore(context) }
     var deleting by remember { mutableStateOf<FlexCardPreset?>(null) }
     var resetting by remember { mutableStateOf<FlexCardPreset?>(null) }
-    var menuScreens by remember { mutableStateOf<FlexCardPreset?>(null) }
+    var assigning by remember { mutableStateOf<FlexCardPreset?>(null) }
     // The chosen chip survives a swipe to another page and back (and a rotation).
     var filterAt by rememberSaveable { mutableIntStateOf(0) }
     val filter = PresetFilter.entries[filterAt.coerceIn(0, PresetFilter.entries.lastIndex)]
@@ -158,13 +149,10 @@ internal fun FlexPresetsPage(
         items(shown, key = { "p${it.id}" }) { preset ->
             PresetRow(
                 preset = preset,
-                library = library,
-                share = share,
-                workoutViewModel = workoutViewModel,
-                streakViewModel = streakViewModel,
-                onOpen = { onConfigure(preset) },
+                onOpen = { onEdit(preset) },
+                onUse = { onUse(preset) },
                 onEdit = { onEdit(preset) },
-                onMenuScreens = { menuScreens = preset },
+                onAssign = { assigning = preset },
                 onDuplicate = {
                     val copy = presetStore.duplicate(preset.id)
                     onChanged()
@@ -202,7 +190,7 @@ internal fun FlexPresetsPage(
                             presets.isEmpty() -> "Tap + to make your first preset"
                             filter == PresetFilter.MINE -> "You haven't made a preset yet. Tap + to make one."
                             filter.screen != null ->
-                                "No preset is set for ${filter.screen?.defaultsName().orEmpty()} menus. Open a preset's menu and choose Menu screens…"
+                                "No preset is assigned to ${filter.screen?.defaultsName().orEmpty()}. Open a preset's menu and choose Assign…"
                             else -> "No presets match this filter"
                         },
                         style = MaterialTheme.typography.bodyMedium,
@@ -219,21 +207,10 @@ internal fun FlexPresetsPage(
     }
 
     deleting?.let { target ->
-        // A preset that is a screen's default hands it to the next flagged preset (the store does it): say so first.
-        val handover = FLEX_MENU_SCREENS.filter { it in target.defaultFor }.map { screen ->
-            val next = presets.firstOrNull { it.id != target.id && screen in it.menus }
-            if (next != null) "It is the default for ${screen.defaultsName()}; ${next.name} becomes the default."
-            else "No other preset is set for ${screen.defaultsName()}, so the built-in layout is used."
-        }
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete \"${target.name}\"?") },
-            text = {
-                Text(
-                    ("The preset is removed. Pictures you already saved from it stay on the Saved page." +
-                        handover.joinToString("") { " $it" })
-                )
-            },
+            text = { Text("The preset is removed. Pictures you already saved from it stay on the Saved page.") },
             confirmButton = {
                 TextButton(onClick = {
                     presetStore.delete(target.id)
@@ -266,56 +243,48 @@ internal fun FlexPresetsPage(
             dismissButton = { TextButton(onClick = { resetting = null }) { Text("Keep") } }
         )
     }
-    menuScreens?.let { target ->
-        MenuScreensDialog(
+    assigning?.let { target ->
+        AssignDialog(
             preset = target,
-            others = presets.filter { it.id != target.id },
-            onCancel = { menuScreens = null },
-            onDone = { menus, defaults ->
-                menuScreens = null
-                presetStore.setMenus(target.id, menus, defaults)
+            onCancel = { assigning = null },
+            onDone = { screens ->
+                assigning = null
+                presetStore.setMenus(target.id, screens)
                 onChanged()
-                Toast.makeText(context, "Menu screens updated", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Assigned screens updated", Toast.LENGTH_SHORT).show()
             }
         )
     }
 }
 
 /**
- * The "Menu screens" dialog of [preset]: one row per screen with a Share button ([FLEX_MENU_SCREENS]) with a checkbox "use on
- * this screen" and a star that makes the preset that screen's default. A screen the preset cannot be used on is disabled with
- * the reason under its name ([menuBlocker]). Nothing is written until Done ([onDone] gets the screens and the defaults).
- * [others] are the other presets (to name the one that becomes a screen's default when this one stops being it).
+ * The "Assign" dialog of [preset]: one row per screen with a Share button ([FLEX_MENU_SCREENS]) with a checkbox "list this preset when
+ * sharing from this screen". A screen that supplies none of the data the preset uses is disabled with the reason under its name
+ * ([assignBlocker]). Nothing is written until Done ([onDone] gets the screens).
  */
 @Composable
-private fun MenuScreensDialog(
+private fun AssignDialog(
     preset: FlexCardPreset,
-    others: List<FlexCardPreset>,
     onCancel: () -> Unit,
-    onDone: (menus: Set<FlexPreset>, defaults: Set<FlexPreset>) -> Unit
+    onDone: (screens: Set<FlexPreset>) -> Unit
 ) {
     var ticked by remember { mutableStateOf(preset.menus) }
-    var defaults by remember { mutableStateOf(preset.defaultFor) }
-    // A screen where no other preset is flagged has this one as its default as soon as it is ticked (the store's rule).
-    fun isDefault(screen: FlexPreset): Boolean =
-        screen in ticked && (screen in defaults || others.none { screen in it.menus })
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Menu screens") },
+        title = { Text("Assign") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Show this preset when sharing from these screens. The default opens first.",
+                    "Sharing from a screen lists the presets assigned to it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(Space.sm))
                 FLEX_MENU_SCREENS.forEach { screen ->
                     val on = screen in ticked
-                    val blocker = preset.spec.menuBlocker(screen)
+                    val blocker = preset.spec.assignBlocker(screen)
                     // A screen already ticked can always be unticked, whatever the poster holds now.
                     val enabled = blocker == null || on
-                    val handover = if (!on && screen in preset.defaultFor) others.firstOrNull { screen in it.menus } else null
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -325,10 +294,7 @@ private fun MenuScreensDialog(
                                 value = on,
                                 enabled = enabled,
                                 role = Role.Checkbox,
-                                onValueChange = { now ->
-                                    ticked = if (now) ticked + screen else ticked - screen
-                                    if (!now) defaults = defaults - screen
-                                }
+                                onValueChange = { now -> ticked = if (now) ticked + screen else ticked - screen }
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -336,47 +302,24 @@ private fun MenuScreensDialog(
                         Spacer(modifier = Modifier.width(Space.sm))
                         Column(modifier = Modifier.weight(1f).padding(vertical = Space.xs)) {
                             Text(screen.defaultsName(), style = MaterialTheme.typography.bodyLarge)
-                            val note = when {
-                                blocker != null -> blocker
-                                !on && handover != null -> "${handover.name} becomes the default."
-                                !on -> "Tick the screen first to make this the default."
-                                else -> null
+                            if (blocker != null) {
+                                Text(blocker, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
-                            if (note != null) {
-                                Text(
-                                    note,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (blocker != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        val star = isDefault(screen)
-                        IconButton(
-                            enabled = on && !star,
-                            onClick = { defaults = defaults + screen }
-                        ) {
-                            Icon(
-                                if (star) Icons.Default.Star else Icons.Default.StarBorder,
-                                contentDescription = if (star) "Default for ${screen.defaultsName()}" else "Make default for ${screen.defaultsName()}"
-                            )
                         }
                     }
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onDone(ticked, FLEX_MENU_SCREENS.filter { isDefault(it) }.toSet()) }) { Text("Done") }
-        },
+        confirmButton = { TextButton(onClick = { onDone(ticked) }) { Text("Done") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
     )
 }
 
-/** The "Menu · Session, Workout" pill of a flagged preset; a star marks the screens it is the default of. */
+/** The "Assigned · Workout session, Workout" pill of a preset assigned to screens. */
 @Composable
 private fun MenuBadge(preset: FlexCardPreset) {
     val screens = FLEX_MENU_SCREENS.filter { it in preset.menus }
     if (screens.isEmpty()) return
-    val defaults = screens.filter { it in preset.defaultFor }
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -386,57 +329,35 @@ private fun MenuBadge(preset: FlexCardPreset) {
             modifier = Modifier.heightIn(min = 24.dp).padding(horizontal = Space.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Menu · ", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            if (screens.size >= 3) {
-                if (defaults.isNotEmpty()) {
-                    Icon(
-                        Icons.Default.Star,
-                        contentDescription = "Default for " + defaults.joinToString(", ") { it.defaultsName() },
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-                Text("${screens.size} screens", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            } else {
-                screens.forEachIndexed { i, screen ->
-                    if (screen in defaults) {
-                        Icon(
-                            Icons.Default.Star,
-                            contentDescription = "Default for ${screen.defaultsName()}",
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                    Text(
-                        screen.defaultsName() + if (i < screens.lastIndex) ", " else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1
-                    )
-                }
-            }
+            Text(
+                "Assigned · " + if (screens.size >= 3) "${screens.size} screens" else screens.joinToString(", ") { it.defaultsName() },
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
         }
     }
 }
 
+/** The small line under a preset's name: "Built in", or when the person last updated it. */
+internal fun presetDetail(preset: FlexCardPreset): String =
+    if (preset.isShipped) "Built in"
+    else "Updated " + DateUtils.getRelativeTimeSpanString(
+        preset.updatedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
+    )
+
 @Composable
 private fun PresetRow(
     preset: FlexCardPreset,
-    library: FlexLibrary?,
-    share: FlexShareContext?,
-    workoutViewModel: WorkoutViewModel,
-    streakViewModel: StreakViewModel,
     onOpen: () -> Unit,
+    onUse: () -> Unit,
     onEdit: () -> Unit,
-    onMenuScreens: () -> Unit,
+    onAssign: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onReset: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    val detail = when {
-        preset.isShipped -> "Built in"
-        else -> "Updated " + DateUtils.getRelativeTimeSpanString(
-            preset.updatedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS
-        )
-    }
+    val detail = presetDetail(preset)
     Card(modifier = Modifier
         .fillMaxWidth()
         .clickable(onClick = onOpen)
@@ -448,7 +369,7 @@ private fun PresetRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             CardThumbnail(
-                preset, library, share, workoutViewModel, streakViewModel,
+                preset,
                 modifier = Modifier.size(width = 84.dp, height = 96.dp)
             )
             Spacer(modifier = Modifier.width(Space.md))
@@ -471,13 +392,17 @@ private fun PresetRow(
                     Icon(Icons.Default.MoreVert, contentDescription = "More for ${preset.name}")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Use preset") }, onClick = {
+                        menu = false
+                        onUse()
+                    })
                     DropdownMenuItem(text = { Text("Edit") }, onClick = {
                         menu = false
                         onEdit()
                     })
-                    DropdownMenuItem(text = { Text("Menu screens…") }, onClick = {
+                    DropdownMenuItem(text = { Text("Assign…") }, onClick = {
                         menu = false
-                        onMenuScreens()
+                        onAssign()
                     })
                     DropdownMenuItem(text = { Text("Duplicate") }, onClick = {
                         menu = false
@@ -506,24 +431,19 @@ private fun PresetRow(
     }
 }
 
-/** A small picture of the poster with the person's real data, rendered off the main thread. */
+/** A small picture of the poster with generic placeholders (never the person's data), rendered off the main thread. */
 @Composable
-private fun CardThumbnail(
+internal fun CardThumbnail(
     preset: FlexCardPreset,
-    library: FlexLibrary?,
-    share: FlexShareContext?,
-    workoutViewModel: WorkoutViewModel,
-    streakViewModel: StreakViewModel,
     modifier: Modifier
 ) {
     val context = LocalContext.current
-    var failed by remember(preset.spec, library, share) { mutableStateOf(false) }
-    val bitmap by produceState<Bitmap?>(null, preset.spec, library, share) {
-        val lib = library
-        value = if (lib == null) null else withContext(Dispatchers.Default) {
-            runCatching { thumbnailOf(context, preset, lib, share, workoutViewModel, streakViewModel) }.getOrNull()
+    var failed by remember(preset.spec) { mutableStateOf(false) }
+    val bitmap by produceState<Bitmap?>(null, preset.spec) {
+        value = withContext(Dispatchers.Default) {
+            runCatching { thumbnailOf(context, preset) }.getOrNull()
         }
-        failed = lib != null && value == null
+        failed = value == null
     }
     Box(modifier = modifier.clip(MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
         val bmp = bitmap
@@ -548,8 +468,8 @@ private fun CardThumbnail(
 
 private const val THUMB_SHORT = 360
 
-/** What a thumbnail shows: the preset's spec and the choices it was filled with (the library is one load of the person's data). */
-private data class ThumbKey(val spec: FlexSpec, val bindings: FlexBindings, val library: FlexLibrary, val posterStyleStamp: Long)
+/** What a thumbnail shows: the preset's spec (the content is always the same placeholder, so nothing of the person's data is in it). */
+private data class ThumbKey(val spec: FlexSpec, val posterStyleStamp: Long)
 
 /** Thumbnails by what they show; a few are enough for a screenful. */
 private val thumbCache = LruCache<ThumbKey, Bitmap>(16)
@@ -557,25 +477,19 @@ private val thumbCache = LruCache<ThumbKey, Bitmap>(16)
 /** One thumbnail is drawn at a time, so a long list does not run many renders at once on a slow phone. */
 private val thumbLock = Mutex()
 
-/** Blocking work and the content load: call from Dispatchers.Default. */
-private suspend fun thumbnailOf(
-    context: Context,
-    preset: FlexCardPreset,
-    library: FlexLibrary,
-    share: FlexShareContext?,
-    workoutViewModel: WorkoutViewModel,
-    streakViewModel: StreakViewModel
-): Bitmap? {
+/** Blocking work: call from Dispatchers.Default. */
+private suspend fun thumbnailOf(context: Context, preset: FlexCardPreset): Bitmap? {
     val spec = preset.spec
-    val bindings = defaultBindings(spec, library, FlexBindingStore.load(context, preset.id), share)
-    val key = ThumbKey(spec, bindings, library, FlexPosterStyles.stamp(spec.style.posterStyleId))
+    val key = ThumbKey(spec, FlexPosterStyles.stamp(spec.style.posterStyleId))
     thumbCache.get(key)?.let { return it }
     return thumbLock.withLock {
         thumbCache.get(key) ?: run {
-            val content = loadBoundContent(context, spec, bindings, library, workoutViewModel, streakViewModel)
-            val bound = spec.bound(bindings)
-            val assets = loadFlexAssets(context, bound, content, backgroundMax = 480, imageMax = 360)
-            FlexExport.render(fittedTo(bound, content, assets), content, assets, short = THUMB_SHORT)
+            val content = FlexPlaceholderContent.content()
+            val shown = FlexPlaceholderContent.specFor(spec)
+            // No pictures are loaded: a photo background falls back to the plain fill, so no photo of the person is drawn.
+            FlexFonts.attach(context)
+            val assets = FlexAssets(ready = true)
+            FlexExport.render(fittedTo(shown, content, assets), content, assets, short = THUMB_SHORT)
                 .also { thumbCache.put(key, it) }
         }
     }

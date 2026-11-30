@@ -467,7 +467,7 @@ internal fun LookTab(
                 }
                 Text(
                     "A style sets text, font and decorations. Styles with a theme (Terminal, HTML) also set the colours; the others keep the " +
-                        "colours from the palette or theme above, and their picture shows this poster's colours. Make or edit styles on the Styles page.",
+                        "colours from the palette or theme above, and their picture shows this poster's colours. Make or edit styles in Settings, under Flex.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -45,8 +45,11 @@ import com.ashrdev.aznd.ui.body.CompositionMetric
  *                     DashboardEdit (Tuning | Live tiling | placeholder),
  *                     graph widget -> DashboardGraph, 3D model widget -> BodyPage
  *
- * Flex (share card maker): Share in the pull-up bar on Home, and the Share button of SessionDetail,
- * WorkoutSummary, WorkoutDetail, ExerciseProgress and SavedDayDetail, each with its own preset.
+ * Flex (share card maker; pager: Presets | Saved): Flex in the pull-up bar on Home, and the Share button of SessionDetail,
+ * WorkoutSummary, WorkoutDetail, ExerciseProgress and SavedDayDetail, each listing the presets assigned to that screen.
+ *   Presets page: a preset -- the Use screen at once (empty cards to fill; its Share -- Export); top bar Edit -- FlexSettings
+ * Settings -> Flex (FlexSettings, pager: Presets | Styles): make and edit presets and styles; a preset's menu has Use preset
+ * (the same Use screen) and Assign (the screens whose Share lists it). Back from either Flex screen returns to the screen it was opened from.
  * Settings -> Appearance opens from the pull-up bar on every screen.
  * Manage data (Delete | Export | Import) opens from the pull-up bar on every screen: from Home,
  * Settings and Appearance it lists all data, from a screen inside an app it is pre-filtered to
@@ -56,6 +59,7 @@ sealed class Destination(val route: String) {
     object Home : Destination("home")
     object Settings : Destination("settings")
     object Appearance : Destination("appearance")
+    object FlexSettings : Destination("flex_settings")
     object ManageData : Destination("manage_data?app={app}&page={page}") {
         fun createRoute(app: DataApp?, page: ManagePage = ManagePage.DELETE) =
             "manage_data?app=${app?.id ?: "all"}&page=${page.id}"

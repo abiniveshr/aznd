@@ -25,58 +25,8 @@ import java.util.Calendar
 // ---------------------------------------------------------------------------------------------
 // Bindings: what each card of a poster shows when it is exported (the Use screen's data choices).
 // A binding is separate from the card's spec: "Update preset to current" saves the layout and the
-// card options, never these choices.
+// card options, never these choices. The binding types and the rules for empty cards are in FlexSlots.kt.
 // ---------------------------------------------------------------------------------------------
-
-/** What one card shows at export time; null fields = "use the default" (see [defaultBindings]). */
-data class FlexBinding(
-    val sessionId: Long? = null,            // EXERCISES, WORKOUT_STATS(SESSION)
-    val exerciseNames: List<String>? = null,// WORKOUT_STATS(TOP_SET/ONE_RM): lifts, null = Auto; EXERCISES: exercises within the session, null = all
-    val workoutId: Long? = null,            // WORKOUT (a workout template's id)
-    val streakIds: List<Long>? = null,      // STREAKS: null = Auto
-    val noteStreakId: Long? = null,         // DAY_NOTE: latest note of this streak (or the note of [dayKey])
-    val photoUri: String? = null,           // PHOTO
-    val text: String? = null,               // TEXT text, HEADER title
-    val dateMs: Long? = null,               // HEADER date, null = today
-    val graph: FlexGraphConfig? = null,     // GRAPH, null = the card's own
-    val cal: FlexCalendarSpec? = null,      // CALENDAR (source + period), null = the card's own
-    /** DAY_NOTE and the calendar's month: the streak day a share started from ("yyyy-MM-dd"), null = the streak's latest note. */
-    val dayKey: String? = null
-)
-
-typealias FlexBindings = Map<Int, FlexBinding>   // by FlexBlock.id
-
-/** What a card needs the person to choose (one Configure step); the order of the entries is not the poster order. */
-enum class FlexDataNeed { TITLE, TEXT, SESSION, SESSION_EXERCISES, LIFTS, WORKOUT, STREAKS, GRAPH, PHOTO, CALENDAR, DAY_NOTE }
-
-/**
- * The choice this card asks for; null = nothing to choose: a disabled card, the 3D model (hidden until it is real), and a
- * photo card that shows one of its screen's own pictures (keys + [FLEX_SCREEN_PHOTO]; those are fixed by the preset).
- * An empty photo card ([FLEX_NO_PHOTO]) still needs its picture, so it is [FlexDataNeed.PHOTO].
- */
-fun FlexBlock.dataNeed(): FlexDataNeed? {
-    if (!enabled) return null
-    return when (type) {
-        FlexBlockType.HEADER -> FlexDataNeed.TITLE
-        FlexBlockType.TEXT -> FlexDataNeed.TEXT
-        FlexBlockType.STREAKS -> FlexDataNeed.STREAKS
-        FlexBlockType.WORKOUT_STATS -> if (stat == FlexWorkoutStat.SESSION) FlexDataNeed.SESSION else FlexDataNeed.LIFTS
-        FlexBlockType.EXERCISES -> FlexDataNeed.SESSION_EXERCISES
-        FlexBlockType.WORKOUT_PLAN -> FlexDataNeed.WORKOUT
-        FlexBlockType.GRAPH -> FlexDataNeed.GRAPH
-        FlexBlockType.DAY_NOTE -> FlexDataNeed.DAY_NOTE
-        FlexBlockType.PHOTO -> if (keys != null && text == FLEX_SCREEN_PHOTO) null else FlexDataNeed.PHOTO
-        FlexBlockType.CALENDAR -> FlexDataNeed.CALENDAR
-        FlexBlockType.MODEL -> null
-    }
-}
-
-/**
- * Where a share started (FlexScreen's preset/a/b/s). [a] / [b] / [s] mean what they do in [FlexPreset]:
- * SESSION a = session id; WORKOUT a = workout (template) id; EXERCISE a = workout id, b = the template's exercise id;
- * STREAK_DAY a = streak id, s = day key. HOME has none.
- */
-data class FlexShareContext(val source: FlexPreset, val a: Long, val b: Long, val s: String)
 
 /** Remembers each preset's last data choices (per preset id, per card id). SharedPreferences, one JSON string per preset. */
 object FlexBindingStore {
@@ -160,7 +110,7 @@ private fun bindingFromJson(o: JSONObject): FlexBinding {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The library: the user's real data the Configure steps choose from.
+// The library: the user's real data the data choices (FlexDataChoice) pick from.
 // ---------------------------------------------------------------------------------------------
 
 data class FlexSessionInfo(
@@ -287,8 +237,10 @@ class FlexLibrary(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Skip/initial values: [remembered] (last time's) unless [share] gives this card a context; sessions default to the latest
- * workout. Only cards that need data (see [dataNeed]) get an entry.
+ * Starting values for a poster whose data is all filled in at once: [remembered] (last time's) unless [share] gives this card a
+ * context; sessions default to the latest workout. Only cards that need data (see [dataNeed]) get an entry. The Use screen no longer
+ * starts from these (a card with no data is an empty slot, see [isUnfilled]); the Then vs now share and the titles of a screen
+ * share still do.
  *
  * Cards of the same data need get DIFFERENT defaults (a share context that pins a card still wins, remembered values win where
  * they are valid), in poster (block) order:
@@ -494,61 +446,6 @@ private fun remapGraph(g: FlexGraphConfig, library: FlexLibrary): FlexGraphConfi
     return if (changed) g.copy(variables = next) else null
 }
 
-/** Whether the card shows one session (the one in its [FlexBinding.sessionId]). */
-private val FlexBlock.showsSession: Boolean
-    get() = type == FlexBlockType.EXERCISES || type == FlexBlockType.WORKOUT_STATS && stat == FlexWorkoutStat.SESSION
-
-/**
- * These choices with [chosen] for the card [id]. The cards of a group show the same session: picking another session
- * for one of them picks it for the others too (which then show all of its exercises).
- */
-fun FlexBindings.choosing(spec: FlexSpec, id: Int, chosen: FlexBinding): FlexBindings {
-    val out = this + (id to chosen)
-    val card = spec.blocks.firstOrNull { it.id == id } ?: return out
-    if (card.group == 0 || !card.showsSession || chosen.sessionId == this[id]?.sessionId) return out
-    val others = spec.blocks.filter { it.id != id && it.group == card.group && it.showsSession }
-    return out + others.associate { it.id to (out[it.id] ?: FlexBinding()).copy(sessionId = chosen.sessionId, exerciseNames = null) }
-}
-
-/**
- * These choices with the cards [added] to them (a card just put on the poster, with its default). One that joins a
- * group takes the session the group already shows.
- */
-fun FlexBindings.adding(spec: FlexSpec, added: FlexBindings): FlexBindings = this + added.mapValues { (id, default) ->
-    val card = spec.blocks.firstOrNull { it.id == id }
-    if (card == null || card.group == 0 || !card.showsSession) return@mapValues default
-    val mate = spec.blocks.firstOrNull { it.id != id && it.group == card.group && it.showsSession && this[it.id]?.sessionId != null }
-    if (mate == null) default else default.copy(sessionId = this[mate.id]?.sessionId)
-}
-
-// ---------------------------------------------------------------------------------------------
-// The spec as drawn
-// ---------------------------------------------------------------------------------------------
-
-/**
- * The spec as drawn for these choices: applies the binding fields that live on the block (text, graph, calendar, the chosen
- * lifts / exercises / streaks as [FlexBlock.keys], the photo as its key). Blocks without a binding are untouched; a null
- * choice means Auto / the card's own and clears the keys of a list card.
- */
-fun FlexSpec.bound(bindings: FlexBindings): FlexSpec {
-    if (bindings.isEmpty()) return this
-    return copy(blocks = blocks.map { b ->
-        val v = bindings[b.id] ?: return@map b
-        when (b.type) {
-            FlexBlockType.HEADER -> if (v.text != null) b.copy(text = v.text) else b
-            FlexBlockType.TEXT -> if (v.text != null) b.copy(text = v.text) else b
-            FlexBlockType.GRAPH -> if (v.graph != null) b.copy(graph = v.graph) else b
-            FlexBlockType.CALENDAR -> if (v.cal != null) b.copy(cal = v.cal) else b
-            // A binding without a picture leaves the block as it is: an empty photo card (see [FLEX_NO_PHOTO]) stays empty.
-            FlexBlockType.PHOTO -> if (v.photoUri != null) b.copy(keys = listOf(v.photoUri)) else b
-            FlexBlockType.WORKOUT_STATS -> if (b.stat == FlexWorkoutStat.SESSION) b else b.copy(keys = v.exerciseNames?.takeIf { it.isNotEmpty() })
-            FlexBlockType.EXERCISES -> b.copy(keys = v.exerciseNames?.takeIf { it.isNotEmpty() })
-            FlexBlockType.STREAKS -> b.copy(keys = v.streakIds?.takeIf { it.isNotEmpty() }?.map { "s$it" })
-            else -> b
-        }
-    })
-}
-
 // ---------------------------------------------------------------------------------------------
 // Content for the choices
 // ---------------------------------------------------------------------------------------------
@@ -565,7 +462,8 @@ suspend fun loadBoundContent(
     workout: WorkoutViewModel,
     streaks: StreakViewModel
 ): FlexContent = withContext(Dispatchers.Default) {
-    val cards = spec.blocks.filter { it.enabled && it.dataNeed() != null }
+    // An empty slot (see isUnfilled) is not loaded: it has no data, and no other card may take its place.
+    val cards = spec.blocks.filter { it.enabled && it.dataNeed() != null && !it.isUnfilled(bindings[it.id]) }
     val today = todayDayKey()
     fun bindingOf(b: FlexBlock) = bindings[b.id] ?: FlexBinding()
 
@@ -627,6 +525,7 @@ suspend fun loadBoundContent(
                 val chosen = v.exerciseNames
                 val lifts = when {
                     chosen != null && chosen.isNotEmpty() -> chosen.mapNotNull { liftOf(it) }
+                    v.sessionId != null -> sessionOf(v.sessionId)?.lifts.orEmpty()   // a share from a session: that session's best sets
                     primary != null -> primary.lifts            // a poster about a workout: that workout's best sets
                     else -> allLifts()
                 }

@@ -74,7 +74,9 @@ internal fun FlexCardsPage(
     update: ((FlexSpec) -> FlexSpec) -> Unit,
     reorder: ((FlexSpec) -> FlexSpec) -> Unit,
     /** Undo and Redo, shown as the floating menu over the page (the same one the Poster page has). */
-    historyActions: List<FlexMenuAction> = emptyList()
+    historyActions: List<FlexMenuAction> = emptyList(),
+    /** Use screen: the empty cards (no data yet) and what each really is; [spec] draws them as photo cards. */
+    emptyTypes: Map<Int, FlexBlockType> = emptyMap()
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
@@ -96,6 +98,7 @@ internal fun FlexCardsPage(
             onSelect = { id -> if (id != null) onPick(id) },
             update = update,
             reorder = reorder,
+            emptyTypes = emptyTypes,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -128,7 +131,8 @@ internal fun BlockListPanel(
     onSelect: (Int?) -> Unit,
     update: ((FlexSpec) -> FlexSpec) -> Unit,
     reorder: ((FlexSpec) -> FlexSpec) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    emptyTypes: Map<Int, FlexBlockType> = emptyMap()
 ) {
     val context = LocalContext.current
     val checked = remember(spec, content, assets) { HashMap<Long, Boolean>() }
@@ -186,6 +190,8 @@ internal fun BlockListPanel(
             ReorderableItem(listOrder, block.id) {
                 BlockRow(
                     block = block,
+                    type = emptyTypes[block.id] ?: block.type,
+                    empty = block.id in emptyTypes,
                     content = content,
                     plan = plan,
                     selected = selectedId == block.id,
@@ -215,6 +221,10 @@ private fun reordered(sp: FlexSpec, from: Int, to: Int): FlexSpec {
 @Composable
 private fun BlockRow(
     block: FlexBlock,
+    /** What the card is (an empty card of the Use screen is drawn as a photo card). */
+    type: FlexBlockType,
+    /** An empty card: it has no data yet. */
+    empty: Boolean,
     content: FlexContent,
     plan: FlexPlan,
     selected: Boolean,
@@ -229,7 +239,6 @@ private fun BlockRow(
     /** Put on the hamburger icon: drag straight away. */
     handleModifier: Modifier = Modifier
 ) {
-    val type = block.type
     var menu by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth(), highlight = selected) {
         Row(
@@ -257,6 +266,7 @@ private fun BlockRow(
             ) {
                 Text(type.label, style = MaterialTheme.typography.titleMedium)
                 val note = when {
+                    empty -> "No data yet: tap to choose"
                     !content.forBlock(block.id).has(type) -> "Nothing to show here"
                     block.enabled && block.id in plan.hidden -> "Not shown: the poster cannot fit any more content"
                     else -> null
