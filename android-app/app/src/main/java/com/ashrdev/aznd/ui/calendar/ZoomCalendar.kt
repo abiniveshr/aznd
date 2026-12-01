@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
@@ -93,6 +95,7 @@ fun ZoomCalendar(
     Column(modifier = modifier) {
         CalendarHeader(
             title = view.title(),
+            shortTitle = if (view.zoom == CalendarZoom.MONTH) "${view.firstMonth().shortName()} ${view.year}" else view.title(),
             canGoPrevious = previous != null,
             canGoNext = next != null,
             onPrevious = goPrevious,
@@ -200,6 +203,7 @@ internal fun CalendarZoom.zoomedOut(): CalendarZoom = when (this) {
 @Composable
 private fun CalendarHeader(
     title: String,
+    shortTitle: String,
     canGoPrevious: Boolean,
     canGoNext: Boolean,
     onPrevious: () -> Unit,
@@ -207,34 +211,48 @@ private fun CalendarHeader(
     onTitleClick: () -> Unit,
     onZoomOut: (() -> Unit)?
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Spacer(modifier = Modifier.size(48.dp))
-        IconButton(onClick = onPrevious, enabled = canGoPrevious) {
-            Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
-        }
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable(onClick = onTitleClick)
-                    .padding(horizontal = Space.md, vertical = Space.sm)
-            )
-        }
-        IconButton(onClick = onNext, enabled = canGoNext) {
-            Icon(Icons.Default.ChevronRight, contentDescription = "Next")
-        }
-        if (onZoomOut != null) {
-            IconButton(onClick = onZoomOut) {
-                Icon(Icons.Default.ZoomOut, contentDescription = "Zoom out")
+    val measurer = rememberTextMeasurer()
+    val titleStyle = MaterialTheme.typography.titleMedium
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // The room for the title's text when the header has all four 48dp slots.
+        val room = constraints.maxWidth - with(LocalDensity.current) { 48.dp.roundToPx() * 4 + Space.md.roundToPx() * 2 }
+        fun fits(text: String): Boolean =
+            measurer.measure(text, titleStyle, softWrap = false, maxLines = 1).size.width <= room
+
+        val shown = if (fits(title)) title else shortTitle
+        // The empty slot on the left only centres the title, so it is given up when even the short title needs it.
+        val balanced = fits(shown)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (balanced) Spacer(modifier = Modifier.size(48.dp))
+            IconButton(onClick = onPrevious, enabled = canGoPrevious) {
+                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
             }
-        } else {
-            Spacer(modifier = Modifier.size(48.dp))
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text(
+                    shown,
+                    style = titleStyle,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(onClick = onTitleClick)
+                        .padding(horizontal = Space.md, vertical = Space.sm)
+                )
+            }
+            IconButton(onClick = onNext, enabled = canGoNext) {
+                Icon(Icons.Default.ChevronRight, contentDescription = "Next")
+            }
+            if (onZoomOut != null) {
+                IconButton(onClick = onZoomOut) {
+                    Icon(Icons.Default.ZoomOut, contentDescription = "Zoom out")
+                }
+            } else {
+                Spacer(modifier = Modifier.size(48.dp))
+            }
         }
     }
 }
