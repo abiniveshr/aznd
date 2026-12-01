@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.body
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,9 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.domain.streaks.parseKey
+import com.ashrdev.aznd.ui.calendar.DayRangeDatePickerDialog
+import com.ashrdev.aznd.ui.calendar.dayKeyOf
 import com.ashrdev.aznd.ui.components.Button
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedTextField
@@ -57,10 +58,32 @@ fun LogEntryCard(
     modifier: Modifier = Modifier,
     onLog: (value: Double, atMs: Long) -> Unit
 ) {
-    val context = LocalContext.current
     var text by rememberSaveable { mutableStateOf("") }
     var dateMs by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf(false) }
+
+    if (picking) {
+        DayRangeDatePickerDialog(
+            title = "Entry date",
+            day = dayKeyOf(dateMs),
+            onDismiss = { picking = false },
+            onPick = { dayKey ->
+                picking = false
+                val now = Calendar.getInstance()
+                val picked = parseKey(dayKey).apply {
+                    set(Calendar.HOUR_OF_DAY, now.get(Calendar.HOUR_OF_DAY))
+                    set(Calendar.MINUTE, now.get(Calendar.MINUTE))
+                }
+                // a past day gets a neutral noon time, today keeps the current time
+                if (!sameDay(picked.timeInMillis, now.timeInMillis)) {
+                    picked.set(Calendar.HOUR_OF_DAY, 12)
+                    picked.set(Calendar.MINUTE, 0)
+                }
+                dateMs = picked.timeInMillis
+            }
+        )
+    }
 
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -89,26 +112,7 @@ fun LogEntryCard(
                     }
                 }) { Text("Log") }
             }
-            TextButton(onClick = {
-                val cal = Calendar.getInstance().apply { timeInMillis = dateMs }
-                DatePickerDialog(
-                    context,
-                    { _, y, m, d ->
-                        val now = Calendar.getInstance()
-                        val picked = Calendar.getInstance().apply {
-                            set(y, m, d, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }
-                        // a past day gets a neutral noon time, today keeps the current time
-                        if (!sameDay(picked.timeInMillis, now.timeInMillis)) {
-                            picked.set(Calendar.HOUR_OF_DAY, 12)
-                            picked.set(Calendar.MINUTE, 0)
-                        }
-                        dateMs = picked.timeInMillis
-                    },
-                    cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)
-                ).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
-            }) { Text("Date: ${dayLabel(dateMs)}") }
+            TextButton(onClick = { picking = true }) { Text("Date: ${dayLabel(dateMs)}") }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     }

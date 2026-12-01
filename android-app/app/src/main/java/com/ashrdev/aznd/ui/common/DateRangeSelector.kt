@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.common
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,9 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.calendar.CalendarDatePickerDialog
+import com.ashrdev.aznd.ui.calendar.DayRangeDatePickerDialog
 import com.ashrdev.aznd.ui.calendar.MonthKey
 import com.ashrdev.aznd.ui.calendar.MonthYearPickerDialog
 import com.ashrdev.aznd.ui.calendar.currentMonth
@@ -154,8 +153,8 @@ private fun YearStepper(state: DateRangeState, availableMonths: Collection<Month
  * side by default; [stacked] puts them on two full-width lines for narrow spaces such as dialogs.
  * [buttonModifier] sizes each button (e.g. a fixed height).
  *
- * By default the buttons open the system date picker. Pass [pickableDays] (day keys "yyyy-MM-dd")
- * to open the app's own calendar instead: days with data are offered, all others are dimmed.
+ * By default every day up to today can be picked. Pass [pickableDays] (day keys "yyyy-MM-dd")
+ * to offer only the days with data: all others are dimmed.
  */
 @Composable
 fun CustomRangeRow(
@@ -165,7 +164,6 @@ fun CustomRangeRow(
     pickableDays: Set<String>? = null
 ) {
     var picking by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
     val fmt = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
 
     fun label(dayKey: String): String {
@@ -175,15 +173,6 @@ fun CustomRangeRow(
             set(m.year, m.month - 1, dayOfMonthOf(dayKey))
         }
         return fmt.format(cal.time)
-    }
-
-    fun pick(current: String, onPicked: (String) -> Unit) {
-        val m = monthKeyOf(current)
-        DatePickerDialog(
-            context,
-            { _, y, mo, d -> onPicked(MonthKey(y, mo + 1).dayKey(d)) },
-            m.year, m.month - 1, dayOfMonthOf(current)
-        ).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
     }
 
     fun applyFrom(picked: String) {
@@ -196,39 +185,39 @@ fun CustomRangeRow(
         if (picked < state.customStart) state.customStart = picked
     }
 
-    if (pickableDays != null && picking != null) {
+    if (picking != null) {
         val isFrom = picking == "from"
+        val title = if (isFrom) "From" else "To"
         val current = if (isFrom) state.customStart else state.customEnd
-        CalendarDatePickerDialog(
-            title = if (isFrom) "From" else "To",
-            pickableDays = pickableDays,
-            onDismiss = { picking = null },
-            onPick = { day ->
-                if (isFrom) applyFrom(day) else applyTo(day)
-                picking = null
-            },
-            chosenDay = current.takeIf { it in pickableDays },
-            // Open on that end's month when it has sessions, else on the latest month that does.
-            initialMonth = monthKeyOf(current).takeIf { m -> pickableDays.any { monthKeyOf(it) == m } },
-            notPickableMessage = "No session on that day"
-        )
+        val onPick: (String) -> Unit = { day ->
+            if (isFrom) applyFrom(day) else applyTo(day)
+            picking = null
+        }
+        if (pickableDays == null) {
+            DayRangeDatePickerDialog(title = title, day = current, onDismiss = { picking = null }, onPick = onPick)
+        } else {
+            CalendarDatePickerDialog(
+                title = title,
+                pickableDays = pickableDays,
+                onDismiss = { picking = null },
+                onPick = onPick,
+                chosenDay = current.takeIf { it in pickableDays },
+                // Open on that end's month when it has sessions, else on the latest month that does.
+                initialMonth = monthKeyOf(current).takeIf { m -> pickableDays.any { monthKeyOf(it) == m } },
+                notPickableMessage = "No session on that day"
+            )
+        }
     }
 
     val fromButton: @Composable (Modifier) -> Unit = { layout ->
         OutlinedButton(
-            onClick = {
-                if (pickableDays != null) picking = "from"
-                else pick(state.customStart) { picked -> applyFrom(picked) }
-            },
+            onClick = { picking = "from" },
             modifier = layout.then(buttonModifier)
         ) { Text("From ${label(state.customStart)}", maxLines = 1) }
     }
     val toButton: @Composable (Modifier) -> Unit = { layout ->
         OutlinedButton(
-            onClick = {
-                if (pickableDays != null) picking = "to"
-                else pick(state.customEnd) { picked -> applyTo(picked) }
-            },
+            onClick = { picking = "to" },
             modifier = layout.then(buttonModifier)
         ) { Text("To ${label(state.customEnd)}", maxLines = 1) }
     }

@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.streaks
 
-import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -25,12 +24,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.data.streaks.StreakEntity
 import com.ashrdev.aznd.domain.streaks.TrackMode
-import com.ashrdev.aznd.domain.streaks.dateKey
 import com.ashrdev.aznd.domain.streaks.todayKey
+import com.ashrdev.aznd.ui.calendar.DayRangeDatePickerDialog
 import com.ashrdev.aznd.ui.common.rememberImagePicker
 import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.OutlinedButton
-import java.util.Calendar
 import com.ashrdev.aznd.ui.theme.Space
 
 private val breakPhrases = listOf(
@@ -59,6 +57,7 @@ fun StreakDetailScreen(
     var streak by remember { mutableStateOf<StreakEntity?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var pickingBreak by remember { mutableStateOf(false) }
 
     LaunchedEffect(streakId) {
         streak = viewModel.getStreak(streakId)
@@ -107,19 +106,17 @@ fun StreakDetailScreen(
         viewModel.markBreak(streakId, date)
     }
 
-    val breakStreak: () -> Unit = {
-        val cal = Calendar.getInstance()
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                val picked = dateKey(year, month, dayOfMonth)
+    if (pickingBreak) {
+        DayRangeDatePickerDialog(
+            title = "Break streak",
+            day = today,
+            onDismiss = { pickingBreak = false },
+            onPick = { picked ->
+                pickingBreak = false
                 if (picked in breaks) viewModel.unmarkBreak(streakId, picked)
                 else breakOn(picked)
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+            }
+        )
     }
 
     if (showDelete) {
@@ -177,7 +174,7 @@ fun StreakDetailScreen(
                 OutlinedButton(onClick = { onSaveDay(streakId, today) }, modifier = Modifier.weight(1f)) { Text("Save today") }
                 val check = t.check
                 if (mode == TrackMode.AUTO) {
-                    OutlinedButton(onClick = breakStreak, modifier = Modifier.weight(1f)) { Text("Break streak") }
+                    OutlinedButton(onClick = { pickingBreak = true }, modifier = Modifier.weight(1f)) { Text("Break streak") }
                 } else if (check != null) {
                     CheckInButton(check, onChange = { viewModel.setCheckIn(streakId, today, it) }, modifier = Modifier.weight(1f), outlined = true)
                 }

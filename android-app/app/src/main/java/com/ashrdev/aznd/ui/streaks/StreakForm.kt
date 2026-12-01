@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.streaks
 
-import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
@@ -56,16 +55,15 @@ import com.ashrdev.aznd.data.streaks.parseMilestones
 import com.ashrdev.aznd.domain.streaks.ProgressUnit
 import com.ashrdev.aznd.domain.streaks.TrackMode
 import com.ashrdev.aznd.domain.streaks.Weekdays
-import com.ashrdev.aznd.domain.streaks.dateKey
 import com.ashrdev.aznd.domain.streaks.displayDate
-import com.ashrdev.aznd.domain.streaks.parseKey
 import com.ashrdev.aznd.domain.streaks.todayKey
 import com.ashrdev.aznd.reminders.rememberNotificationPermission
+import com.ashrdev.aznd.ui.calendar.DayRangeDatePickerDialog
+import com.ashrdev.aznd.ui.calendar.latestFutureDay
 import com.ashrdev.aznd.ui.common.rememberImagePicker
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.components.OutlinedTextField
-import java.util.Calendar
 import java.util.Locale
 import com.ashrdev.aznd.ui.theme.Space
 
@@ -193,18 +191,21 @@ fun ImagesPage(
 
 @Composable
 fun DateButton(label: String, date: String, onDate: (String) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+    var picking by remember { mutableStateOf(false) }
+    if (picking) {
+        DayRangeDatePickerDialog(
+            title = label,
+            day = date,
+            onDismiss = { picking = false },
+            onPick = {
+                picking = false
+                onDate(it)
+            },
+            latestDay = latestFutureDay()
+        )
+    }
     OutlinedButton(
-        onClick = {
-            val cal = parseKey(date)
-            DatePickerDialog(
-                context,
-                { _, year, month, day -> onDate(dateKey(year, month, day)) },
-                cal.get(Calendar.YEAR),
-                cal.get(Calendar.MONTH),
-                cal.get(Calendar.DAY_OF_MONTH)
-            ).show()
-        },
+        onClick = { picking = true },
         modifier = modifier.fillMaxWidth()
     ) { Text("$label: ${displayDate(date)}") }
 }

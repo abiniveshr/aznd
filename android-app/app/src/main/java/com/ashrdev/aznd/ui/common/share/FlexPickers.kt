@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.common.share
 
-import android.app.DatePickerDialog
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -59,12 +58,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.data.workout.Exercise
+import com.ashrdev.aznd.domain.streaks.parseKey
 import com.ashrdev.aznd.ui.calendar.CalendarZoom
+import com.ashrdev.aznd.ui.calendar.DayRangeDatePickerDialog
 import com.ashrdev.aznd.ui.calendar.MonthKey
 import com.ashrdev.aznd.ui.calendar.currentMonth
 import com.ashrdev.aznd.ui.calendar.dayKeyOf
 import com.ashrdev.aznd.ui.calendar.formatDayLong
 import com.ashrdev.aznd.ui.calendar.inZoom
+import com.ashrdev.aznd.ui.calendar.latestFutureDay
 import com.ashrdev.aznd.ui.calendar.monthKeyOf
 import com.ashrdev.aznd.ui.calendar.quadrantTitles
 import com.ashrdev.aznd.ui.calendar.todayDayKey
@@ -169,7 +171,7 @@ private fun volumeText(kg: Double): String =
 /** A Title card: its text (empty = the default title) and, when the card shows its date, the date (today unless picked). */
 @Composable
 internal fun FlexTitlePicker(block: FlexBlock, binding: FlexBinding, onChange: (FlexBinding) -> Unit) {
-    val context = LocalContext.current
+    var picking by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
         FlexTextField(
             value = binding.text ?: "",
@@ -178,20 +180,21 @@ internal fun FlexTitlePicker(block: FlexBlock, binding: FlexBinding, onChange: (
         )
         if (block.flag) {
             val shown = binding.dateMs ?: System.currentTimeMillis()
+            if (picking) {
+                DayRangeDatePickerDialog(
+                    title = "Card date",
+                    day = dayKeyOf(shown),
+                    onDismiss = { picking = false },
+                    onPick = { dayKey ->
+                        picking = false
+                        val picked = parseKey(dayKey).apply { set(Calendar.HOUR_OF_DAY, 12) }
+                        onChange(binding.copy(dateMs = picked.timeInMillis))
+                    },
+                    latestDay = latestFutureDay()
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = {
-                    val cal = Calendar.getInstance().apply { timeInMillis = shown }
-                    DatePickerDialog(
-                        context,
-                        { _, year, month, day ->
-                            val picked = Calendar.getInstance().apply { clear(); set(year, month, day, 12, 0, 0) }
-                            onChange(binding.copy(dateMs = picked.timeInMillis))
-                        },
-                        cal.get(Calendar.YEAR),
-                        cal.get(Calendar.MONTH),
-                        cal.get(Calendar.DAY_OF_MONTH)
-                    ).show()
-                }) {
+                OutlinedButton(onClick = { picking = true }) {
                     Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(Space.sm))
                     Text(formatDayLong(dayKeyOf(shown)))
