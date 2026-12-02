@@ -1,4 +1,4 @@
-package com.ashrdev.aznd.domain.macro
+package com.ashrdev.aznd.domain.nutrition
 
 /**
  * The names stay as they are because they are stored in settings; only the labels changed

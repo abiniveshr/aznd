@@ -40,7 +40,7 @@ private data class ModuleEntry(
 private val modules = listOf(
     ModuleEntry("Workouts", "Workouts and sessions", Icons.Default.FitnessCenter, Destination.Workouts.route),
     ModuleEntry("Routines", "Routines, streaks and check-ins", Icons.Default.LocalFireDepartment, Destination.Routines.route),
-    ModuleEntry("Macros", "Calories and macros", Icons.Default.Restaurant, Destination.Macro.route),
+    ModuleEntry("Nutrition", "Calories, macros and micros", Icons.Default.Restaurant, Destination.Nutrition.route),
     ModuleEntry("Body", "Strength, tape, composition", Icons.Default.Straighten, Destination.Body.route)
 )
 

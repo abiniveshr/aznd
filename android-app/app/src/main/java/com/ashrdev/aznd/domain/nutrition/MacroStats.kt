@@ -1,4 +1,4 @@
-package com.ashrdev.aznd.domain.macro
+package com.ashrdev.aznd.domain.nutrition
 
 import com.ashrdev.aznd.domain.workout.SessionStat
 import java.util.Calendar

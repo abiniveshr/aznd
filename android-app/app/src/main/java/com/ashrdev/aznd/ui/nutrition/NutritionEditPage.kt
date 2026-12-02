@@ -1,35 +1,27 @@
-package com.ashrdev.aznd.ui.macro
+package com.ashrdev.aznd.ui.nutrition
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Fastfood
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,16 +31,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.ashrdev.aznd.data.macro.Ingredient
-import com.ashrdev.aznd.data.macro.MacroTargetsStore
-import com.ashrdev.aznd.domain.macro.BodyInputs
+import com.ashrdev.aznd.data.nutrition.Ingredient
+import com.ashrdev.aznd.data.nutrition.IngredientNutrient
+import com.ashrdev.aznd.data.nutrition.Supplement
+import com.ashrdev.aznd.data.nutrition.SupplementNutrient
+import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
+import com.ashrdev.aznd.domain.nutrition.BodyInputs
 import com.ashrdev.aznd.domain.body.BodyStats
-import com.ashrdev.aznd.domain.macro.CalorieGoal
-import com.ashrdev.aznd.domain.macro.CalorieTarget
-import com.ashrdev.aznd.domain.macro.MacroStats
+import com.ashrdev.aznd.domain.nutrition.CalorieGoal
+import com.ashrdev.aznd.domain.nutrition.CalorieTarget
+import com.ashrdev.aznd.domain.nutrition.MacroStats
+import com.ashrdev.aznd.domain.nutrition.NutrientCatalog
+import com.ashrdev.aznd.domain.nutrition.Sex
 import com.ashrdev.aznd.domain.body.PLACEHOLDER_BODYWEIGHT_KG
+import com.ashrdev.aznd.ui.common.BackStep
 import com.ashrdev.aznd.ui.components.Button
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
@@ -57,30 +53,41 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.ashrdev.aznd.ui.theme.Space
 
-private enum class EditSection(val title: String, val icon: ImageVector) {
-    GOAL("Goal", Icons.Default.Flag),
-    MEALS("Meals", Icons.Default.Restaurant),
-    INGREDIENTS("Ingredients", Icons.Default.Fastfood),
-    TUNING("Picture to Calories", Icons.Default.PhotoCamera)
-}
-
 /**
- * The right page of the Macros screen: a menu of everything you can set up. Tapping an entry
- * opens it in place; Back (system) returns to the menu.
+ * The right page of the Nutrition screen: a grouped settings list of everything you can set up.
+ * Tapping a row opens that section in place; Back (system gesture or the in-page arrow) closes it
+ * again, through the same [close] action.
  */
 @Composable
-fun MacroEditPage(
-    targets: MacroTargetsStore,
+fun NutritionEditPage(
+    targets: NutritionTargetsStore,
     body: BodyInputs?,
     ingredients: List<Ingredient>,
-    onAddIngredient: (Ingredient) -> Unit,
+    ingredientNutrients: Map<Long, List<IngredientNutrient>>,
+    supplements: List<Supplement>,
+    supplementNutrients: Map<Long, List<SupplementNutrient>>,
+    day: Long,
+    onAddIngredient: (Ingredient, Map<String, Double>) -> Unit,
     onDeleteIngredient: (Ingredient) -> Unit,
+    onSaveSupplement: (Supplement, Map<String, Double>) -> Unit,
+    onDeleteSupplement: (Supplement) -> Unit,
+    onLogSupplementDose: (Supplement, Long) -> Unit,
     onLogMeal: () -> Unit,
-    bottomPadding: Dp
+    bottomPadding: Dp,
+    // Opens this section when set (e.g. "Edit pins" on the Food log opens Nutrient targets).
+    openSection: String? = null,
+    onSectionOpened: () -> Unit = {}
 ) {
     var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    var targetQuery by rememberSaveable { mutableStateOf("") }
     val section = EditSection.entries.firstOrNull { it.name == sectionName }
-    BackHandler(enabled = section != null) { sectionName = null }
+    // The one way a section closes: system back, the header arrow and a save all come here.
+    val close = { sectionName = null; targetQuery = "" }
+    BackStep(active = section != null, undo = close)
+    LaunchedEffect(openSection) {
+        if (openSection != null && EditSection.entries.any { it.name == openSection }) sectionName = openSection
+        if (openSection != null) onSectionOpened()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -88,41 +95,35 @@ fun MacroEditPage(
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         if (section == null) {
-            items(EditSection.entries.toList(), key = { it.name }) { s ->
-                val subtitle = when (s) {
-                    EditSection.GOAL -> "${targets.goal.label} · ${CalorieTarget.offsetLabel(CalorieTarget.offset(targets.goal, targets.advancedOffset))} kcal"
-                    EditSection.MEALS -> "Presets and custom meals"
-                    EditSection.INGREDIENTS -> if (ingredients.isEmpty()) "Add your own ingredients" else "${ingredients.size} saved"
-                    EditSection.TUNING -> "Coming soon"
-                }
-                Card(modifier = Modifier.fillMaxWidth().clickable { sectionName = s.name }) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(Space.lg),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(s.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(Space.lg))
-                        Column(Modifier.weight(1f)) {
-                            Text(s.title, style = MaterialTheme.typography.titleMedium)
-                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            EditGroup.entries.forEach { g ->
+                val rows = EditSection.entries.filter { it.group == g }
+                item(key = "group-${g.name}") {
+                    EditMenuGroup(
+                        title = g.title,
+                        rows = rows.map { s ->
+                            EditMenuRow(
+                                icon = s.icon,
+                                title = s.title,
+                                summary = summaryFor(s, targets, ingredients, supplements),
+                                enabled = s.group != EditGroup.SOON,
+                                onClick = { sectionName = s.name }
+                            )
                         }
-                        Icon(Icons.Default.ChevronRight, contentDescription = null)
-                    }
+                    )
                 }
             }
         } else {
-            item(key = "header") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { sectionName = null }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to menu")
-                    }
-                    Text(section.title, style = MaterialTheme.typography.titleLarge)
-                }
-            }
+            item(key = "header") { EditSectionHeader(section.title, section.description, onBack = close) }
             when (section) {
-                EditSection.GOAL -> item(key = "goal") { GoalSection(targets, body, onSaved = { sectionName = null }) }
+                EditSection.GOAL -> item(key = "goal") { GoalSection(targets, body, onSaved = close) }
+                EditSection.PROFILE -> item(key = "profile") { ProfileSection(targets, onSaved = close) }
+                EditSection.TARGETS -> targetsSection(targets, targetQuery, onQueryChange = { targetQuery = it })
+                EditSection.SUPPLEMENTS -> supplementsSection(
+                    supplements, supplementNutrients, day,
+                    onSave = onSaveSupplement, onDelete = onDeleteSupplement, onLogDose = onLogSupplementDose
+                )
                 EditSection.MEALS -> item(key = "meals") { MealsSection(onLogMeal) }
-                EditSection.INGREDIENTS -> ingredientsSection(ingredients, onAddIngredient, onDeleteIngredient)
+                EditSection.INGREDIENTS -> ingredientsSection(ingredients, ingredientNutrients, onAddIngredient, onDeleteIngredient)
                 EditSection.TUNING -> item(key = "tuning") {
                     PlaceholderCard("Picture to Calories", "Tuning for the photo-to-calories system is coming soon.")
                 }
@@ -131,10 +132,32 @@ fun MacroEditPage(
     }
 }
 
+/** The one-line current value shown under a section's title in the menu. */
+private fun summaryFor(
+    s: EditSection,
+    targets: NutritionTargetsStore,
+    ingredients: List<Ingredient>,
+    supplements: List<Supplement>
+): String = when (s) {
+    EditSection.GOAL -> "${targets.goal.label} · ${CalorieTarget.offsetLabel(CalorieTarget.offset(targets.goal, targets.advancedOffset))} kcal"
+    EditSection.PROFILE -> targets.profile.let { p ->
+        listOfNotNull(
+            p.sex?.let { if (it == Sex.MALE) "Male" else "Female" },
+            p.birthYear?.let { "born $it" },
+            if (p.vegetarian) "vegetarian" else null
+        ).joinToString(" · ").ifEmpty { "Sex, age and diet set your targets" }
+    }
+    EditSection.TARGETS -> "${targets.pinnedNutrientIds.size} pinned · ${targets.targetOverrides.size} custom"
+    EditSection.SUPPLEMENTS -> if (supplements.isEmpty()) "Add your supplements" else "${supplements.size} saved"
+    EditSection.MEALS -> "Presets and custom meals"
+    EditSection.INGREDIENTS -> if (ingredients.isEmpty()) "Add your own ingredients" else "${ingredients.size} saved"
+    EditSection.TUNING -> "Coming soon"
+}
+
 // ---- Goal ----
 
 @Composable
-private fun GoalSection(targets: MacroTargetsStore, body: BodyInputs?, onSaved: () -> Unit) {
+private fun GoalSection(targets: NutritionTargetsStore, body: BodyInputs?, onSaved: () -> Unit) {
     fun show(v: Int) = if (v > 0) v.toString() else ""
     var goal by remember { mutableStateOf(targets.goal) }
     var custom by remember { mutableStateOf(if (targets.advancedOffset == 0) "" else targets.advancedOffset.toString()) }
@@ -272,7 +295,8 @@ private fun PlaceholderCard(title: String, text: String) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.ingredientsSection(
     ingredients: List<Ingredient>,
-    onAdd: (Ingredient) -> Unit,
+    micros: Map<Long, List<IngredientNutrient>>,
+    onAdd: (Ingredient, Map<String, Double>) -> Unit,
     onDelete: (Ingredient) -> Unit
 ) {
     item(key = "ing-form") { AddIngredientCard(onAdd) }
@@ -294,6 +318,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.ingredientsSection(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val serving = ing.servingG?.let { "serving ${n(it)} g" }
+                        val microCount = micros[ing.id]?.count { NutrientCatalog.byId(it.nutrientId) != null } ?: 0
+                        val extra = listOfNotNull(serving, if (microCount > 0) "$microCount micronutrient${if (microCount == 1) "" else "s"}" else null)
+                        if (extra.isNotEmpty()) {
+                            Text(
+                                extra.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     IconButton(onClick = { onDelete(ing) }) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete ${ing.name}", tint = MaterialTheme.colorScheme.error)
@@ -305,12 +339,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.ingredientsSection(
 }
 
 @Composable
-private fun AddIngredientCard(onAdd: (Ingredient) -> Unit) {
+private fun AddIngredientCard(onAdd: (Ingredient, Map<String, Double>) -> Unit) {
     var name by remember { mutableStateOf("") }
     var kcal by remember { mutableStateOf("") }
     var protein by remember { mutableStateOf("") }
     var carbs by remember { mutableStateOf("") }
     var fat by remember { mutableStateOf("") }
+    var serving by remember { mutableStateOf("") }
+    val micros = remember { mutableStateMapOf<String, String>() }
     var error by remember { mutableStateOf<String?>(null) }
     val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
@@ -326,6 +362,18 @@ private fun AddIngredientCard(onAdd: (Ingredient) -> Unit) {
                 OutlinedTextField(value = carbs, onValueChange = { carbs = it; error = null }, label = { Text("Carbs g") }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f))
                 OutlinedTextField(value = fat, onValueChange = { fat = it; error = null }, label = { Text("Fat g") }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f))
             }
+            OutlinedTextField(
+                value = serving, onValueChange = { serving = it; error = null }, label = { Text("Serving size g (optional)") },
+                singleLine = true, keyboardOptions = decimal, modifier = Modifier.fillMaxWidth()
+            )
+            CollapsibleArea("Add micronutrients", summary = filledAmounts(micros).size.takeIf { it > 0 }?.let { "$it filled" } ?: "") {
+                Text(
+                    "Amounts per 100 g. Only the ones you fill in are saved; the rest stay unknown.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                NutrientAmountsEditor(micros)
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Button(onClick = {
                 val inputs = listOf(kcal, protein, carbs, fat)
@@ -335,14 +383,20 @@ private fun AddIngredientCard(onAdd: (Ingredient) -> Unit) {
                 val c = parsed[2] ?: 0.0
                 val f = parsed[3] ?: 0.0
                 val k = parsed[0] ?: MacroStats.kcalFromMacros(p, c, f)
+                val servingG = parseNumber(serving)
                 when {
                     name.isBlank() -> error = "Give the ingredient a name"
-                    bad -> error = "Enter numbers only"
+                    bad || hasBadAmount(micros) -> error = "Enter numbers only"
+                    serving.isNotBlank() && (servingG == null || servingG <= 0.0) -> error = "Serving size must be a number of grams, or empty"
                     k <= 0.0 && p <= 0.0 && c <= 0.0 && f <= 0.0 -> error = "Enter calories or at least one macro"
                     k > 1_000 || p > 100 || c > 100 || f > 100 -> error = "Values are per 100 g, so that looks too large"
                     else -> {
-                        onAdd(Ingredient(name = name.trim(), caloriesPer100 = k, proteinPer100 = p, carbsPer100 = c, fatPer100 = f))
-                        name = ""; kcal = ""; protein = ""; carbs = ""; fat = ""
+                        onAdd(
+                            Ingredient(name = name.trim(), caloriesPer100 = k, proteinPer100 = p, carbsPer100 = c, fatPer100 = f, servingG = servingG),
+                            filledAmounts(micros)
+                        )
+                        name = ""; kcal = ""; protein = ""; carbs = ""; fat = ""; serving = ""
+                        micros.clear()
                         error = null
                     }
                 }

@@ -9,14 +9,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ashrdev.aznd.data.body.BodyDao
 import com.ashrdev.aznd.data.body.BodyMeasurement
 import com.ashrdev.aznd.data.body.BodyWeightEntry
-import com.ashrdev.aznd.data.macro.FoodDao
-import com.ashrdev.aznd.data.macro.FoodEntry
-import com.ashrdev.aznd.data.macro.MacroTargetsStore
+import com.ashrdev.aznd.data.nutrition.FoodDao
+import com.ashrdev.aznd.data.nutrition.FoodEntry
+import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
 import com.ashrdev.aznd.data.workout.SessionWithSets
 import com.ashrdev.aznd.data.workout.TrainingRepository
 import com.ashrdev.aznd.domain.GraphMode
-import com.ashrdev.aznd.domain.macro.CalorieGoal
-import com.ashrdev.aznd.domain.macro.MacroStats
+import com.ashrdev.aznd.domain.nutrition.CalorieGoal
+import com.ashrdev.aznd.domain.nutrition.MacroStats
 import com.ashrdev.aznd.domain.workout.E1rmCalculator
 import com.ashrdev.aznd.domain.workout.SessionStatsCalculator
 import com.ashrdev.aznd.ui.streaks.StreakViewModel
@@ -92,7 +92,7 @@ class DashboardViewModel(
     private class Sources(
         val workout: WorkoutViewModel,
         val streaks: StreakViewModel,
-        val macro: MacroTargetsStore,
+        val macro: NutritionTargetsStore,
         val store: DashboardStore
     )
 
@@ -126,7 +126,7 @@ class DashboardViewModel(
     private val seeded = MutableStateFlow<List<SessionWithSets>?>(null)
 
     /** The first screen to bind decides where the dashboard's data comes from; later calls change nothing. */
-    fun bind(workout: WorkoutViewModel, streaks: StreakViewModel, macro: MacroTargetsStore, store: DashboardStore) {
+    fun bind(workout: WorkoutViewModel, streaks: StreakViewModel, macro: NutritionTargetsStore, store: DashboardStore) {
         if (sources.value == null) sources.value = Sources(workout, streaks, macro, store)
     }
 

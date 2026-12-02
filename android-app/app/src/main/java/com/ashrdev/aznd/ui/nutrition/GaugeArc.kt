@@ -1,4 +1,4 @@
-package com.ashrdev.aznd.ui.macro
+package com.ashrdev.aznd.ui.nutrition
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -91,5 +93,33 @@ fun GaugeArc(
             contentAlignment = Alignment.Center,
             content = content
         )
+    }
+}
+
+/**
+ * A small closed ring (progress from the top, clockwise) with [content] in its centre; for the pinned
+ * nutrient tiles. [fill] 0..1 of [color] over a faint track.
+ */
+@Composable
+fun RingGauge(
+    fill: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 4.dp,
+    content: @Composable BoxScope.() -> Unit = {}
+) {
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val stroke = strokeWidth.toPx()
+            val topLeft = Offset(stroke / 2f, stroke / 2f)
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(color = track, startAngle = 0f, sweepAngle = 360f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(width = stroke))
+            val sweep = 360f * fill.coerceIn(0f, 1f)
+            if (sweep > 0f) {
+                drawArc(color = color, startAngle = -90f, sweepAngle = sweep, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(width = stroke, cap = StrokeCap.Round))
+            }
+        }
+        content()
     }
 }

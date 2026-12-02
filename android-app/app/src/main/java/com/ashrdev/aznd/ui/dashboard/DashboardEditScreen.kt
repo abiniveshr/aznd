@@ -1,7 +1,6 @@
 package com.ashrdev.aznd.ui.dashboard
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
@@ -137,7 +136,7 @@ fun DashboardEditScreen(
     }
     val vPager = rememberPagerState(initialPage = pages.indexOf(presetId).coerceAtLeast(0)) { pages.size }
     val hPager = rememberPagerState(initialPage = if (focusWidget == -1) PAGE_TILING else PAGE_TUNING) { EditPages.size }
-    val subPages = rememberSubPageBar(hPager, EditPages)
+    val subPages = rememberSubPageBar(hPager, EditPages, homePage = PAGE_TILING)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val drag = remember { DashDrag() }
@@ -151,8 +150,6 @@ fun DashboardEditScreen(
     var adding by rememberSaveable { mutableStateOf(focusWidget == Destination.DashboardEdit.ADD_WIDGET) }
     var resetting by remember { mutableStateOf(false) }
     val full = (current?.widgets?.size ?: 0) >= DashDefaults.MAX_WIDGETS
-
-    BackHandler(enabled = hPager.currentPage != PAGE_TILING) { scope.launch { hPager.animateScrollToPage(PAGE_TILING) } }
 
     if (adding && current != null) {
         AddWidgetDialog(

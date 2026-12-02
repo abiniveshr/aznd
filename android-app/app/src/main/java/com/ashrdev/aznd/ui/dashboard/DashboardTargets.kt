@@ -57,7 +57,7 @@ object DashboardTargets {
     }
 
     fun route(w: DashWidget, data: DashboardData, presetId: Int): String = when (w.type) {
-        DashWidgetType.CALORIES -> Destination.Macro.route
+        DashWidgetType.CALORIES -> Destination.Nutrition.route
         DashWidgetType.STREAK -> data.streakFor(w)?.let { Destination.StreakDetail.createRoute(it.streak.id) }
             ?: if (w.streakId >= 0) Destination.Routines.route else Destination.StreakEditor.createRoute()
         DashWidgetType.LATEST_WORKOUT -> data.sessions.firstOrNull()?.let { Destination.SessionDetail.createRoute(it.session.id) }
@@ -76,7 +76,7 @@ object DashboardTargets {
         DashShortcut.STREAKS -> Destination.Routines.route
         DashShortcut.NEW_STREAK -> Destination.StreakEditor.createRoute()
         DashShortcut.SAVED_DAYS -> Destination.SavedDays.route
-        DashShortcut.MACROS -> Destination.Macro.route
+        DashShortcut.MACROS -> Destination.Nutrition.route
         DashShortcut.BODY -> Destination.Body.route
         DashShortcut.BODY_HISTORY -> Destination.BodyHistory.route
         DashShortcut.SHARE -> FlexPreset.HOME.route()

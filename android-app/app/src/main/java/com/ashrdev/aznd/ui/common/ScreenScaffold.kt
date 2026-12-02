@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.common
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -115,8 +114,11 @@ fun ScreenScaffold(
     val pagedPrimary = if (chromePosition != null) pagePrimaryActions else null
     val reserve = if (reservePrimarySpace || pagedPrimary != null) PrimaryButtonHeight + PrimaryButtonGap else 0.dp
 
-    val trayShown by remember(tray) { derivedStateOf { tray.value > 0f } }
-    BackHandler(enabled = trayShown) { scope.launch { tray.settleTo(0f) } }
+    // Back steps (see BackNavigation.kt): side page -> home page first, the tray before that.
+    // Content registered below this point (open sections, selections) wins over both.
+    subPages?.pagerState?.let { PagerBackStep(it, subPages.homePage) }
+    TrayBackStep(tray)
+    val backArrow = rememberBackArrowAction(onBack)
 
     Scaffold(
         // The screen's fill (gradient / pattern included) is painted by the modifier; Material's own
@@ -150,7 +152,7 @@ fun ScreenScaffold(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = backArrow) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },

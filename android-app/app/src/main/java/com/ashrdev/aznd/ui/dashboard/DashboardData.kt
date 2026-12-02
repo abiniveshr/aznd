@@ -2,7 +2,7 @@ package com.ashrdev.aznd.ui.dashboard
 
 import com.ashrdev.aznd.data.body.BodyMeasurement
 import com.ashrdev.aznd.data.body.BodyWeightEntry
-import com.ashrdev.aznd.data.macro.FoodEntry
+import com.ashrdev.aznd.data.nutrition.FoodEntry
 import com.ashrdev.aznd.data.workout.SessionWithSets
 import com.ashrdev.aznd.data.workout.SetMode
 import com.ashrdev.aznd.data.workout.WorkoutWithExercises
@@ -12,12 +12,12 @@ import com.ashrdev.aznd.domain.GraphStyle
 import com.ashrdev.aznd.domain.GraphWindow
 import com.ashrdev.aznd.domain.body.MeasurementSite
 import com.ashrdev.aznd.domain.body.PLACEHOLDER_BODYWEIGHT_KG
-import com.ashrdev.aznd.domain.macro.CalorieGoal
-import com.ashrdev.aznd.domain.macro.CalorieTarget
-import com.ashrdev.aznd.domain.macro.FoodLog
-import com.ashrdev.aznd.domain.macro.MacroGoals
-import com.ashrdev.aznd.domain.macro.MacroStats
-import com.ashrdev.aznd.domain.macro.MacroTotals
+import com.ashrdev.aznd.domain.nutrition.CalorieGoal
+import com.ashrdev.aznd.domain.nutrition.CalorieTarget
+import com.ashrdev.aznd.domain.nutrition.FoodLog
+import com.ashrdev.aznd.domain.nutrition.MacroGoals
+import com.ashrdev.aznd.domain.nutrition.MacroStats
+import com.ashrdev.aznd.domain.nutrition.MacroTotals
 import com.ashrdev.aznd.ui.streaks.StreakWithCount
 import com.ashrdev.aznd.ui.workout.TopExerciseStat
 import com.ashrdev.aznd.ui.workout.formatClock

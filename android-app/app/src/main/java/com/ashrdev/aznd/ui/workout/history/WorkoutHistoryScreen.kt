@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.workout.history
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -107,10 +106,6 @@ fun WorkoutHistoryScreen(
     }
     val displayName = sessions.firstOrNull()?.session?.workoutName
         ?: workoutName.ifEmpty { "Workout" }
-
-    BackHandler(enabled = pagerState.currentPage != PAGE_CALENDAR) {
-        scope.launch { pagerState.animateScrollToPage(PAGE_CALENDAR) }
-    }
 
     ScreenScaffold(
         title = "$displayName • History",

@@ -8,7 +8,7 @@ import com.ashrdev.aznd.data.workout.TrainingRepository
 import com.ashrdev.aznd.data.workout.WorkoutSettingsStore
 import com.ashrdev.aznd.domain.GraphMode
 import com.ashrdev.aznd.domain.GraphStyle
-import com.ashrdev.aznd.domain.macro.MacroStats
+import com.ashrdev.aznd.domain.nutrition.MacroStats
 import com.ashrdev.aznd.domain.streaks.computeStreakStats
 import com.ashrdev.aznd.domain.workout.E1rmCalculator
 import com.ashrdev.aznd.domain.workout.LoggedSetData

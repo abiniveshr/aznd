@@ -11,7 +11,7 @@ enum class DataApp(
     ),
     STREAKS("streaks", "Routines", listOf("streak", "saved_day", "routine")),
     BODY("body", "Body", listOf("body")),
-    MACROS("macros", "Macros", listOf("macro"));
+    NUTRITION("macros", "Nutrition", listOf("nutrition"));
 
     // FUTURE: a new app (e.g. MEALS("meals", "Meals", listOf("meal"))) gets one entry here. Its
     // routePrefixes decide which screens open Manage data pre-filtered to it.

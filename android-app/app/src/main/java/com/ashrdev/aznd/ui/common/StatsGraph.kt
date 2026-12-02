@@ -112,11 +112,14 @@ fun StatsGraph(
     fillHeight: Boolean = false,
     comparable: Boolean = false
 ) {
-    if (modes.isEmpty()) return
-    var modeId by rememberSaveable { mutableStateOf(modes.first().id) }
+    // No modes at all still draws an (empty) graph, so a page without data keeps its chart.
+    val allModes = if (modes.isEmpty()) listOf(GraphMode(EMPTY_MODE_ID, title.orEmpty(), "", GraphStyle.LINE, emptyList())) else modes
+    var modeId by rememberSaveable { mutableStateOf(allModes.first().id) }
     var comparing by rememberSaveable { mutableStateOf(false) }
-    val canCompare = comparable && modes.size >= 2
-    val mode = modes.firstOrNull { it.id == modeId } ?: modes.first()
+    // multi-series modes (LAYERED / STACKED) have no single value per day, so they can't be compared
+    val compareModes = remember(allModes) { allModes.filterNot { it.isMultiSeries } }
+    val canCompare = comparable && compareModes.size >= 2
+    val mode = allModes.firstOrNull { it.id == modeId } ?: allModes.first()
     val rangeState = rememberGraphRangeState()
     val range = rangeState.range
 
@@ -132,9 +135,9 @@ fun StatsGraph(
         ) {
             if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
 
-            if (modes.size > 1 && !(canCompare && comparing)) {
+            if (allModes.size > 1 && !(canCompare && comparing)) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    items(modes, key = { it.id }) { m ->
+                    items(allModes, key = { it.id }) { m ->
                         FilterChip(selected = m.id == mode.id, onClick = { modeId = m.id }, label = { Text(m.label) })
                     }
                     if (canCompare) {
@@ -146,15 +149,19 @@ fun StatsGraph(
             }
             if (canCompare && comparing) {
                 FilterChip(selected = true, onClick = { comparing = false }, label = { Text("Compare") })
-                CompareBody(modes, nowMs, fillHeight, initial = listOf(mode.id) + modes.map { it.id }.filter { it != mode.id }.take(1))
+                val first = if (mode.isMultiSeries) compareModes.first().id else mode.id
+                CompareBody(compareModes, nowMs, fillHeight, initial = listOf(first) + compareModes.map { it.id }.filter { it != first }.take(1))
             } else {
                 GraphRangeButton(rangeState)
 
-                if (shown.isEmpty()) {
-                    Text(
-                        "Nothing logged in this range.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (mode.isMultiSeries) {
+                    MultiSeriesBody(mode, range, nowMs, fillHeight)
+                } else if (shown.isEmpty()) {
+                    EmptyGraph(
+                        message = if (mode.points.isEmpty()) "No data yet" else "Nothing logged in this range",
+                        modifier = Modifier.fillMaxWidth().then(
+                            if (fillHeight) Modifier.weight(1f) else Modifier.height(200.dp)
+                        )
                     )
                 } else {
                     var selected by remember(shown, mode.id) { mutableIntStateOf(shown.lastIndex) }
@@ -200,6 +207,35 @@ fun StatsGraph(
 }
 
 private const val COMPARE_KEY = "\u0000compare"
+private const val EMPTY_MODE_ID = "\u0000empty"
+
+/**
+ * An empty chart: the frame (three grid lines, no numbers) with [message] centred inside. Used when a
+ * mode has no points (or none in the range), so the page keeps its graph instead of dropping it.
+ */
+@Composable
+internal fun EmptyGraph(message: String, modifier: Modifier = Modifier) {
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val density = LocalDensity.current
+    val sidePad = with(density) { 10.dp.toPx() }
+    val topPad = with(density) { 8.dp.toPx() }
+    val bottomPad = with(density) { 22.dp.toPx() }
+    Box(modifier = modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val bottom = size.height - bottomPad
+            val chartH = (bottom - topPad).coerceAtLeast(0f)
+            listOf(0f, 0.5f, 1f).forEach { f ->
+                val y = bottom - f * chartH
+                drawLine(grid, Offset(sidePad, y), Offset(size.width - sidePad, y), strokeWidth = 1.dp.toPx())
+            }
+        }
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
 
 @Composable
 internal fun GraphRangeButton(rangeState: GraphRangeState) {
@@ -231,6 +267,8 @@ private fun GraphCanvas(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Callers pass a non-empty list; an empty one must not reach points.maxOf / points.last().
+    if (points.isEmpty()) return
     val measurer = rememberTextMeasurer()
     val primary = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant

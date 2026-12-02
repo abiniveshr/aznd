@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.home
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -24,8 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import com.ashrdev.aznd.ui.common.PagerBackStep
 import com.ashrdev.aznd.ui.common.SlidingPageActions
 import com.ashrdev.aznd.ui.common.SlidingPageTitle
+import com.ashrdev.aznd.ui.common.TrayBackStep
 import com.ashrdev.aznd.ui.common.TrayMemory
 import com.ashrdev.aznd.ui.common.bottomBarClearance
 import com.ashrdev.aznd.ui.common.rememberTrayState
@@ -46,7 +47,7 @@ import androidx.compose.material3.IconButton
 import com.ashrdev.aznd.ui.dashboard.DashboardStore
 import com.ashrdev.aznd.ui.dashboard.DashboardViewModel
 import com.ashrdev.aznd.ui.dashboard.rememberDashboardData
-import com.ashrdev.aznd.data.macro.MacroTargetsStore
+import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
 
 @Composable
 fun HomeScreen(
@@ -54,7 +55,7 @@ fun HomeScreen(
     streakViewModel: StreakViewModel,
     dashboardViewModel: DashboardViewModel,
     dashboardStore: DashboardStore,
-    macroTargets: MacroTargetsStore,
+    nutritionTargets: NutritionTargetsStore,
     homeSignal: Int,
     onNavigate: (String) -> Unit
 ) {
@@ -83,7 +84,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val bottomClearance = bottomBarClearance()
 
-    val dashboardData = rememberDashboardData(workoutViewModel, streakViewModel, dashboardViewModel, dashboardStore, macroTargets)
+    val dashboardData = rememberDashboardData(workoutViewModel, streakViewModel, dashboardViewModel, dashboardStore, nutritionTargets)
 
     val pagePosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction }
 
@@ -91,8 +92,8 @@ fun HomeScreen(
         scope.launch { pagerState.animateScrollToPage(index) }
     }
 
-    BackHandler(enabled = pagerState.currentPage != homeIndex) { goToPage(homeIndex) }
-    BackHandler(enabled = trayOpen) { scope.launch { tray.settleTo(0f) } }
+    PagerBackStep(pagerState, homeIndex)
+    TrayBackStep(tray)
 
     Scaffold(
         modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND),

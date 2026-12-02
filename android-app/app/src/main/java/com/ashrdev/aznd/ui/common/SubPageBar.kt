@@ -41,18 +41,28 @@ data class BarPage(val title: String, val icon: ImageVector)
 class SubPageBar(
     val pages: List<BarPage>,
     val position: () -> Float,
-    val onSelect: (Int) -> Unit
+    val onSelect: (Int) -> Unit,
+    // The pager behind the tabs and the page back steps to (see PagerBackStep); null = no pager rule.
+    val pagerState: PagerState? = null,
+    val homePage: Int = 0
 )
 
-/** Builds a [SubPageBar] that follows [pagerState]. Keep [pages] a stable (top-level) list. */
+/**
+ * Builds a [SubPageBar] that follows [pagerState]. Keep [pages] a stable (top-level) list.
+ * [homePage] is the page back returns to before leaving the screen; it defaults to the page the
+ * pager opened on.
+ */
 @Composable
-fun rememberSubPageBar(pagerState: PagerState, pages: List<BarPage>): SubPageBar {
+fun rememberSubPageBar(pagerState: PagerState, pages: List<BarPage>, homePage: Int? = null): SubPageBar {
     val scope = rememberCoroutineScope()
-    return remember(pagerState, pages) {
+    val home = homePage ?: remember(pagerState) { pagerState.currentPage }
+    return remember(pagerState, pages, home) {
         SubPageBar(
             pages = pages,
             position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
-            onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } }
+            onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+            pagerState = pagerState,
+            homePage = home
         )
     }
 }

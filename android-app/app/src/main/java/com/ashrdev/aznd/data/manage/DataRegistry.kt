@@ -2,7 +2,7 @@ package com.ashrdev.aznd.data.manage
 
 import android.content.Context
 import com.ashrdev.aznd.data.AppDatabase
-import com.ashrdev.aznd.data.macro.MacroTargetsStore
+import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
 import com.ashrdev.aznd.data.workout.TrainingRepository
 
 class DataRegistry(val modules: List<DataModule>) {
@@ -23,7 +23,7 @@ class DataRegistry(val modules: List<DataModule>) {
             context: Context,
             db: AppDatabase,
             training: TrainingRepository,
-            macroTargets: MacroTargetsStore
+            nutritionTargets: NutritionTargetsStore
         ): DataRegistry {
             val photos = PhotoFiles(context.applicationContext)
             return DataRegistry(
@@ -41,7 +41,9 @@ class DataRegistry(val modules: List<DataModule>) {
 
                     FoodLogModule(db),
                     CustomIngredientsModule(db),
-                    MacroGoalsModule(macroTargets)
+                    MacroGoalsModule(nutritionTargets),
+                    NutritionTargetsModule(nutritionTargets),
+                    SupplementsModule(db)
 
                     // FUTURE: register every new feature's data here, one DataModule per kind of
                     // data (e.g. MealPlansModule(db), MealPresetsModule(db), AppSettingsModule(...)).

@@ -307,10 +307,10 @@ internal fun FlexStyleEditor(
         }
     }
 
-    // Back: out of the selection first, then the full panel back to half, then out of the editor.
+    // Back: out of the selection first, then the full panel back to half, then (ScreenScaffold) the
+    // side page back to Text, then out of the editor. The two in-content steps are registered inside
+    // the scaffold's content below so they win over its page step.
     BackHandler { requestClose() }
-    BackHandler(enabled = panel == PanelMode.FULL) { panel = PanelMode.HALF }
-    BackHandler(enabled = hasSel) { clearSelection() }
 
     // The panel's height is read in layout, so the animation moves no composition.
     val level = remember { Animatable(1f) }
@@ -387,7 +387,9 @@ internal fun FlexStyleEditor(
             onSelect = { index ->
                 if (panel == PanelMode.COLLAPSED) panel = PanelMode.HALF
                 scope.launch { pagerState.animateScrollToPage(index) }
-            }
+            },
+            pagerState = pagerState,
+            homePage = PAGE_TEXT
         )
     }
 
@@ -403,6 +405,8 @@ internal fun FlexStyleEditor(
             IconButton(enabled = canSave, onClick = { save() }) { Icon(Icons.Default.Check, contentDescription = "Save") }
         }
     ) { padding ->
+        BackHandler(enabled = panel == PanelMode.FULL) { panel = PanelMode.HALF }
+        BackHandler(enabled = hasSel) { clearSelection() }
         val bottom = padding.calculateBottomPadding()
         val bottomPx = with(LocalDensity.current) { bottom.roundToPx() }
         Column(modifier = Modifier.fillMaxSize()) {

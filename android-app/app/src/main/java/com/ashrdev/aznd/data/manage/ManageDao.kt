@@ -5,8 +5,12 @@ import androidx.room.Query
 import androidx.room.Transaction
 import com.ashrdev.aznd.data.body.BodyMeasurement
 import com.ashrdev.aznd.data.body.BodyWeightEntry
-import com.ashrdev.aznd.data.macro.FoodEntry
-import com.ashrdev.aznd.data.macro.Ingredient
+import com.ashrdev.aznd.data.nutrition.FoodEntry
+import com.ashrdev.aznd.data.nutrition.FoodEntryNutrient
+import com.ashrdev.aznd.data.nutrition.Ingredient
+import com.ashrdev.aznd.data.nutrition.IngredientNutrient
+import com.ashrdev.aznd.data.nutrition.Supplement
+import com.ashrdev.aznd.data.nutrition.SupplementNutrient
 import com.ashrdev.aznd.data.streaks.StreakBreakEntity
 import com.ashrdev.aznd.data.streaks.StreakEntity
 import com.ashrdev.aznd.data.streaks.StreakSavedDayEntity
@@ -187,6 +191,13 @@ interface ManageDao {
     @Query("SELECT * FROM food_entry WHERE eatenAt >= :from AND eatenAt < :to ORDER BY eatenAt")
     suspend fun foodEntries(from: Long, to: Long): List<FoodEntry>
 
+    /** Nutrient amounts of the entries in the range; they are deleted with their entries (cascade). */
+    @Query(
+        "SELECT n.* FROM food_entry_nutrient n INNER JOIN food_entry e ON e.id = n.entryId " +
+            "WHERE e.eatenAt >= :from AND e.eatenAt < :to ORDER BY n.entryId, n.nutrientId, n.source"
+    )
+    suspend fun foodNutrients(from: Long, to: Long): List<FoodEntryNutrient>
+
     @Query("DELETE FROM food_entry WHERE eatenAt >= :from AND eatenAt < :to")
     suspend fun deleteFood(from: Long, to: Long)
 
@@ -199,9 +210,38 @@ interface ManageDao {
     @Query("SELECT * FROM ingredient ORDER BY name COLLATE NOCASE")
     suspend fun ingredients(): List<Ingredient>
 
+    @Query("SELECT * FROM ingredient_nutrient ORDER BY ingredientId, nutrientId")
+    suspend fun ingredientNutrients(): List<IngredientNutrient>
+
+    /** Also removes every ingredient's nutrients (cascade). */
     @Query("DELETE FROM ingredient")
     suspend fun deleteAllIngredients()
 
     @Query("SELECT COUNT(*) FROM ingredient WHERE name = :name COLLATE NOCASE")
     suspend fun ingredientExists(name: String): Int
+
+    @Query("SELECT COUNT(*) FROM supplement WHERE builtIn = 0")
+    suspend fun countCustomSupplements(): Int
+
+    @Query("SELECT * FROM supplement WHERE builtIn = 0 ORDER BY name COLLATE NOCASE")
+    suspend fun customSupplements(): List<Supplement>
+
+    @Query("SELECT * FROM supplement_nutrient WHERE supplementId IN (SELECT id FROM supplement WHERE builtIn = 0) ORDER BY supplementId, nutrientId")
+    suspend fun customSupplementNutrients(): List<SupplementNutrient>
+
+    /** Built-in supplements (creatine, ashwagandha) stay; their nutrients go with the custom ones (cascade). */
+    @Query("DELETE FROM supplement WHERE builtIn = 0")
+    suspend fun deleteCustomSupplements()
+
+    @Query("SELECT COUNT(*) FROM supplement WHERE name = :name COLLATE NOCASE")
+    suspend fun supplementExists(name: String): Int
+
+    @Query("SELECT * FROM supplement")
+    suspend fun allSupplements(): List<Supplement>
+
+    @Query("SELECT * FROM supplement_nutrient ORDER BY supplementId, nutrientId")
+    suspend fun allSupplementNutrients(): List<SupplementNutrient>
+
+    @Query("SELECT id FROM supplement WHERE name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun supplementIdByName(name: String): Long?
 }

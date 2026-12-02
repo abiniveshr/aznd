@@ -1,7 +1,6 @@
 package com.ashrdev.aznd.ui.workout
 
 import androidx.compose.foundation.clickable
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.filled.BarChart
@@ -123,7 +122,7 @@ fun WorkoutDetailScreen(
     var showDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(0, DetailPages.size - 1)) { DetailPages.size }
-    val subPages = rememberSubPageBar(pagerState, DetailPages)
+    val subPages = rememberSubPageBar(pagerState, DetailPages, homePage = WorkoutDetailPage.WORKOUT)
     val builderReady by builderViewModel.ready.collectAsState()
 
     LaunchedEffect(workoutId, version) {
@@ -133,9 +132,6 @@ fun WorkoutDetailScreen(
         loaded = true
     }
     LaunchedEffect(workoutId) { builderViewModel.load(workoutId) }
-    BackHandler(enabled = pagerState.currentPage != WorkoutDetailPage.WORKOUT) {
-        scope.launch { pagerState.animateScrollToPage(WorkoutDetailPage.WORKOUT) }
-    }
 
     if (!loaded) return
     val item = workout

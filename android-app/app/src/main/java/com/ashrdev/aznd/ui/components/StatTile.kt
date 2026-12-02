@@ -17,7 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.ashrdev.aznd.ui.theme.Space
 
 /**
- * A small label + value tile, shared by Streaks, Body, Macros and the workout stats / history screens.
+ * A small label + value tile, shared by Streaks, Body, Nutrition and the workout stats / history screens.
  * Label is labelMedium in onSurfaceVariant, value is titleLarge, both on one line. The optional
  * [supporting] line sits under the value. Content is centred vertically so a caller that fixes the
  * tile height (history grid) keeps it balanced. With [container] off only the text column is drawn,

@@ -34,7 +34,7 @@ import com.ashrdev.aznd.ui.theme.Space
  * The Composition page of the Body screen: log bodyweight and body fat %, see the latest numbers
  * with lean mass (calculated from the latest weight and body fat), and buttons that open the
  * bodyweight / body fat history (calendar, graph, logs).
- * The latest bodyweight is what new workouts use; the Macros goal reads weight and body fat from here.
+ * The latest bodyweight is what new workouts use; the Nutrition goal reads weight and body fat from here.
  */
 fun LazyListScope.compositionSection(
     weights: List<BodyWeightEntry>?,

@@ -38,7 +38,24 @@ data class GraphPoint(
     val tint: PointTint = PointTint.NORMAL
 )
 
-enum class GraphStyle { LINE, BARS }
+/**
+ * LINE / BARS: one series, drawn from [GraphMode.points].
+ * LAYERED / STACKED: several series from [GraphMode.series] (see there).
+ */
+enum class GraphStyle { LINE, BARS, LAYERED, STACKED }
+
+/**
+ * One series of a multi-series graph (LAYERED / STACKED). [color] null = take the next colour of
+ * the theme palette by this series' index in [GraphMode.series]. A series may have no point at some
+ * x (the day's value is then unknown and nothing is drawn for it). [GraphPoint.valueText], when
+ * set, replaces the "value unit" text of this series' row in the selection readout.
+ */
+data class GraphSeries(
+    val id: String,
+    val label: String,
+    val color: androidx.compose.ui.graphics.Color? = null,
+    val points: List<GraphPoint>
+)
 
 /**
  * One thing a page can graph (volume, calories, ...). The page builds these; the common graph
@@ -53,8 +70,26 @@ data class GraphMode(
     val startAtZero: Boolean = true,
     val bandMin: Double? = null,
     val bandMax: Double? = null,
-    val combine: GraphCombine? = null
-)
+    val combine: GraphCombine? = null,
+    /**
+     * Only for [GraphStyle.LAYERED] / [GraphStyle.STACKED]. The x positions are the distinct
+     * times of all series; a time window (GraphRange) is applied to those x positions, so every
+     * series is cut identically. LAYERED: every series on one zero-based scale, drawn per x with the
+     * biggest value behind. STACKED: segments stacked in list order, first = bottom.
+     * For these styles [points] is NOT used for drawing: leave it empty, or put the per-x total
+     * there (compare/Flex/dashboard code that only knows [points] then still sees something
+     * sensible). If a point at x is found in [points], its [GraphPoint.detail] is shown as the
+     * small second line of the readout. Compare mode is not offered for these modes.
+     */
+    val series: List<GraphSeries> = emptyList(),
+    /** Dashed horizontal line at this value (e.g. 100 for "% of daily target"), multi-series only. */
+    val referenceLine: Double? = null,
+    /** Label drawn on the reference line; defaults to the value. */
+    val referenceLabel: String? = null
+) {
+    /** True for the styles that draw [series] instead of [points]. */
+    val isMultiSeries: Boolean get() = style == GraphStyle.LAYERED || style == GraphStyle.STACKED
+}
 
 /** Picking the part of a series a [GraphRange] shows. Pure, so any page can reuse it. */
 object GraphWindow {

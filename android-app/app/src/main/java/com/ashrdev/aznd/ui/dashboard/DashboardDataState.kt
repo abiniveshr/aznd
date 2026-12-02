@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import com.ashrdev.aznd.data.macro.MacroTargetsStore
+import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
 import com.ashrdev.aznd.ui.streaks.StreakViewModel
 import com.ashrdev.aznd.ui.workout.WorkoutViewModel
 
@@ -18,9 +18,9 @@ fun rememberDashboardData(
     streakViewModel: StreakViewModel,
     dashboardViewModel: DashboardViewModel,
     store: DashboardStore,
-    macroTargets: MacroTargetsStore
+    nutritionTargets: NutritionTargetsStore
 ): DashboardData {
-    remember(dashboardViewModel) { dashboardViewModel.bind(workoutViewModel, streakViewModel, macroTargets, store) }
+    remember(dashboardViewModel) { dashboardViewModel.bind(workoutViewModel, streakViewModel, nutritionTargets, store) }
     val data by dashboardViewModel.data.collectAsState()
     return data
 }

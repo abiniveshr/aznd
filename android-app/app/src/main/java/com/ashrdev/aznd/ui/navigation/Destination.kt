@@ -31,7 +31,7 @@ import com.ashrdev.aznd.ui.body.CompositionMetric
  *  |     |                                                   '- Details page: Save today -- SavedDayDetail
  *  |     |- Streaks page: Add streak -------------------- StreakEditor (pager: Images | Streak | Goals)
  *  |     '- Discipline page: placeholder (level system to come)
- *  |- Macros (pager: Graphs | Today | Edit) ------------- Macro
+ *  |- Nutrition (pager: Graphs | Today | Edit) --------- Nutrition
  *  |- Body (pager: Measurements | Strength | Composition) - Body
  *  |                     '- Strength page: a muscle ---- MuscleStats
  *  |- History page
@@ -126,7 +126,7 @@ sealed class Destination(val route: String) {
     object RoutineEditor : Destination("routine_editor?routineId={routineId}") {
         fun createRoute(routineId: Long = -1L) = "routine_editor?routineId=$routineId"
     }
-    object Macro : Destination("macro")
+    object Nutrition : Destination("nutrition")
     object Body : Destination("body")
     object BodyPage : Destination("body_page/{page}") {
         fun createRoute(page: Int) = "body_page/$page"

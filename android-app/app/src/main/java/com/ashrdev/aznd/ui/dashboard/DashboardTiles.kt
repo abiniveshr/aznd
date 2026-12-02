@@ -56,8 +56,8 @@ import com.ashrdev.aznd.domain.GraphWindow
 import com.ashrdev.aznd.ui.common.BodyFigure
 import com.ashrdev.aznd.ui.common.compareColors
 import com.ashrdev.aznd.ui.common.rememberGraphRangeState
-import com.ashrdev.aznd.ui.macro.GaugeArc
-import com.ashrdev.aznd.ui.macro.GaugeSegment
+import com.ashrdev.aznd.ui.nutrition.GaugeArc
+import com.ashrdev.aznd.ui.nutrition.GaugeSegment
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min

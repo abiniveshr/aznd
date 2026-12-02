@@ -61,10 +61,10 @@ import com.ashrdev.aznd.ui.workout.exercise.CustomExerciseFormScreen
 import com.ashrdev.aznd.data.body.RoomBodyweightProvider
 import com.ashrdev.aznd.data.workout.EMPTY_WORKOUT_ID
 import com.ashrdev.aznd.domain.workout.Muscle
-import com.ashrdev.aznd.data.macro.MacroTargetsStore
+import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
 import com.ashrdev.aznd.ui.body.BodyViewModel
-import com.ashrdev.aznd.ui.macro.MacroScreen
-import com.ashrdev.aznd.ui.macro.MacroViewModel
+import com.ashrdev.aznd.ui.nutrition.NutritionScreen
+import com.ashrdev.aznd.ui.nutrition.NutritionViewModel
 import com.ashrdev.aznd.ui.body.BodyScreen
 import com.ashrdev.aznd.ui.body.BodyHistoryScreen
 import com.ashrdev.aznd.ui.body.CompositionHistoryScreen
@@ -144,13 +144,13 @@ class MainActivity : ComponentActivity() {
         )
         val workoutSettings = WorkoutSettingsStore(this)
         val graphRange = GraphRangeStore(this)
-        val macroTargets = MacroTargetsStore(this)
+        val nutritionTargets = NutritionTargetsStore(this)
         val dashboardStore = DashboardStore(this)
         val trackingSource = TrackingSource(streakDao, database.routineDao(), dao, database.foodDao(), database.bodyDao())
         ReminderScheduler.syncAsync(applicationContext)
         // Removes or refreshes a notification left behind by a process that died.
         ActiveWorkoutNotification.syncAsync(applicationContext)
-        val dataTransfer = DataTransfer(DataRegistry.create(this, database, trainingRepository, macroTargets))
+        val dataTransfer = DataTransfer(DataRegistry.create(this, database, trainingRepository, nutritionTargets))
         setContent {
             ThemeHost {
                 CompositionLocalProvider(LocalGraphRangeStore provides graphRange) {
@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
                                 streakViewModel = streakViewModel,
                                 dashboardViewModel = dashboardViewModel,
                                 dashboardStore = dashboardStore,
-                                macroTargets = macroTargets,
+                                nutritionTargets = nutritionTargets,
                                 homeSignal = homeSignal,
                                 onNavigate = { route -> navigateTo(route) }
                             )
@@ -326,7 +326,7 @@ class MainActivity : ComponentActivity() {
                             val sessions by workoutViewModel.allSessions.collectAsState()
                             DashboardEditScreen(
                                 store = dashboardStore,
-                                data = rememberDashboardData(workoutViewModel, streakViewModel, dashboardViewModel, dashboardStore, macroTargets),
+                                data = rememberDashboardData(workoutViewModel, streakViewModel, dashboardViewModel, dashboardStore, nutritionTargets),
                                 streaks = streaks,
                                 workouts = workouts,
                                 modes = rememberDashboardModes(dashboardViewModel, sessions),
@@ -655,15 +655,15 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        composable(Destination.Macro.route) {
-                            val macroVm: MacroViewModel = viewModel(
-                                factory = MacroViewModel.factory(
-                                    database.foodDao(), database.ingredientDao(), database.bodyDao(), trainingRepository, workoutSettings.settings.value.trackRpe
+                        composable(Destination.Nutrition.route) {
+                            val nutritionVm: NutritionViewModel = viewModel(
+                                factory = NutritionViewModel.factory(
+                                    database.foodDao(), database.ingredientDao(), database.supplementDao(), database.bodyDao(), trainingRepository, workoutSettings.settings.value.trackRpe
                                 )
                             )
-                            MacroScreen(
-                                viewModel = macroVm,
-                                targets = macroTargets,
+                            NutritionScreen(
+                                viewModel = nutritionVm,
+                                targets = nutritionTargets,
                                 onBack = goBack,
                                 onHome = goHome,
                                 onOpenSettings = openSettings

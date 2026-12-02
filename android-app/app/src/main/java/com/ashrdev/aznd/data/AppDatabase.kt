@@ -15,12 +15,19 @@ import com.ashrdev.aznd.data.manage.ManageDao
 import com.ashrdev.aznd.data.body.BodyMeasurement
 import com.ashrdev.aznd.data.body.BodyWeightEntry
 import com.ashrdev.aznd.data.body.MIGRATION_13_14
-import com.ashrdev.aznd.data.macro.FoodDao
-import com.ashrdev.aznd.data.macro.FoodEntry
-import com.ashrdev.aznd.data.macro.Ingredient
-import com.ashrdev.aznd.data.macro.IngredientDao
-import com.ashrdev.aznd.data.macro.MIGRATION_14_15
-import com.ashrdev.aznd.data.macro.MIGRATION_15_16
+import com.ashrdev.aznd.data.nutrition.FoodDao
+import com.ashrdev.aznd.data.nutrition.FoodEntry
+import com.ashrdev.aznd.data.nutrition.FoodEntryNutrient
+import com.ashrdev.aznd.data.nutrition.IngredientNutrient
+import com.ashrdev.aznd.data.nutrition.MIGRATION_26_27
+import com.ashrdev.aznd.data.nutrition.Supplement
+import com.ashrdev.aznd.data.nutrition.SupplementDao
+import com.ashrdev.aznd.data.nutrition.SupplementNutrient
+import com.ashrdev.aznd.data.nutrition.seedBuiltInSupplements
+import com.ashrdev.aznd.data.nutrition.Ingredient
+import com.ashrdev.aznd.data.nutrition.IngredientDao
+import com.ashrdev.aznd.data.nutrition.MIGRATION_14_15
+import com.ashrdev.aznd.data.nutrition.MIGRATION_15_16
 import com.ashrdev.aznd.data.streaks.MIGRATION_18_19
 import com.ashrdev.aznd.data.streaks.MIGRATION_19_20
 import com.ashrdev.aznd.data.streaks.StreakCheckInEntity
@@ -91,9 +98,13 @@ import java.util.Locale
         BodyWeightEntry::class,
         BodyMeasurement::class,
         FoodEntry::class,
-        Ingredient::class
+        Ingredient::class,
+        FoodEntryNutrient::class,
+        IngredientNutrient::class,
+        Supplement::class,
+        SupplementNutrient::class
     ],
-    version = 26
+    version = 27
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -105,6 +116,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bodyDao(): BodyDao
     abstract fun foodDao(): FoodDao
     abstract fun ingredientDao(): IngredientDao
+    abstract fun supplementDao(): SupplementDao
     abstract fun manageDao(): ManageDao
     abstract fun routineDao(): RoutineDao
     abstract fun reminderDao(): ReminderDao
@@ -118,9 +130,14 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "aznd.db"
-                ).addMigrations(MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26)
+                ).addMigrations(MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27)
                     .fallbackToDestructiveMigration(true)
                     .addCallback(object : Callback() {
+                        // Fresh installs only (upgrades get the same rows from MIGRATION_26_27).
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            seedBuiltInSupplements(db)
+                        }
+
                         // Runs on every open, before the first query: the old single "SHOULDERS"
                         // muscle no longer exists, so any stored value is moved to SIDE_DELTS
                         // (catalog rows are then corrected exactly by the seed sync).

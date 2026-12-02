@@ -1,4 +1,4 @@
-package com.ashrdev.aznd.ui.macro
+package com.ashrdev.aznd.ui.nutrition
 
 import com.ashrdev.aznd.domain.GraphWindow
 import java.util.Locale

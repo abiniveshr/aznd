@@ -3,8 +3,8 @@ package com.ashrdev.aznd.data.routines
 import com.ashrdev.aznd.data.body.BodyDao
 import com.ashrdev.aznd.data.body.BodyMeasurement
 import com.ashrdev.aznd.data.body.BodyWeightEntry
-import com.ashrdev.aznd.data.macro.FoodDao
-import com.ashrdev.aznd.data.macro.FoodEntry
+import com.ashrdev.aznd.data.nutrition.FoodDao
+import com.ashrdev.aznd.data.nutrition.FoodEntry
 import com.ashrdev.aznd.data.streaks.StreakBreakEntity
 import com.ashrdev.aznd.data.streaks.StreakCheckInEntity
 import com.ashrdev.aznd.data.streaks.StreakDao
