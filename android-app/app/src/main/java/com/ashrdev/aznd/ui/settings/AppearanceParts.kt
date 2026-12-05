@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +43,8 @@ import com.ashrdev.aznd.ui.theme.ThemeMode
 import com.ashrdev.aznd.ui.theme.ThemeStore
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
 
 @Composable
 internal fun SectionTitle(text: String) {
@@ -66,10 +67,10 @@ internal fun AppearanceSection(title: String, info: String? = null, content: @Co
             Icon(
                 Icons.Default.ExpandMore,
                 contentDescription = if (open) "Collapse $title" else "Expand $title",
-                modifier = Modifier.rotate(if (open) 180f else 0f)
+                modifier = Modifier.rotate(rememberChevronRotation(open))
             )
         }
-        AnimatedVisibility(visible = open) {
+        ExpandableContent(expanded = open) {
             Column(
                 modifier = Modifier.padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.lg),

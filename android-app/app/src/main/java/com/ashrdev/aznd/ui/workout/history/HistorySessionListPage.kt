@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Photo
@@ -65,6 +64,9 @@ import com.ashrdev.aznd.ui.components.OutlinedTextField
 import com.ashrdev.aznd.ui.workout.formatDuration
 import com.ashrdev.aznd.ui.workout.formatTimestamp
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
+import androidx.compose.ui.draw.rotate
 
 // The popup never changes size: whichever filter category is open scrolls inside the space left.
 private val FilterDialogHeight = 480.dp
@@ -492,13 +494,14 @@ internal fun ColumnScope.FilterSection(
             overflow = TextOverflow.Ellipsis
         )
         Icon(
-            if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-            contentDescription = if (expanded) "Collapse $title" else "Expand $title"
+            Icons.Default.ExpandMore,
+            contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+            modifier = Modifier.rotate(rememberChevronRotation(expanded))
         )
     }
-    if (expanded) {
+    ExpandableContent(expanded = expanded, modifier = Modifier.weight(1f)) {
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             content = body
         )
     }

@@ -3,6 +3,8 @@ package com.ashrdev.aznd.ui.nutrition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -67,7 +69,7 @@ fun LazyListScope.targetsSection(targets: NutritionTargetsStore, query: String, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(group.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 val custom = inGroup.count { it.id in targets.targetOverrides }
-                val pinned = inGroup.count { it.id in targets.pinnedNutrientIds }
+                val pinned = if (group == NutrientGroup.OTHER) 0 else inGroup.count { it.id in targets.pinnedNutrientIds }
                 val summary = listOfNotNull(
                     if (pinned > 0) "$pinned pinned" else null,
                     if (custom > 0) "$custom custom" else null
@@ -124,12 +126,17 @@ private fun TargetRow(n: Nutrient, targets: NutritionTargetsStore) {
             displayWhenEmpty = default?.let { n(it) },
             modifier = Modifier.width(112.dp)
         )
-        IconButton(onClick = { targets.setPinned(n.id, !pinned) }) {
-            Icon(
-                if (pinned) Icons.Default.Star else Icons.Default.StarBorder,
-                contentDescription = if (pinned) "Unpin ${n.name}" else "Pin ${n.name}",
-                tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        // Pins pick the Micros grid; Other nutrients have no grid to pin to, so no star (the space stays).
+        if (n.group == NutrientGroup.OTHER) {
+            Spacer(Modifier.size(48.dp))
+        } else {
+            IconButton(onClick = { targets.setPinned(n.id, !pinned) }) {
+                Icon(
+                    if (pinned) Icons.Default.Star else Icons.Default.StarBorder,
+                    contentDescription = if (pinned) "Unpin ${n.name}" else "Pin ${n.name}",
+                    tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

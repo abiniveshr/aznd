@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
@@ -42,6 +41,9 @@ import com.ashrdev.aznd.ui.workout.formatSet
 import com.ashrdev.aznd.ui.workout.formatSingleSetShare
 import com.ashrdev.aznd.ui.workout.formatTimestamp
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
+import androidx.compose.ui.draw.rotate
 
 @Composable
 fun SessionDetailScreen(
@@ -156,32 +158,35 @@ private fun ExerciseGroupCard(
                         Icon(Icons.Default.Share, contentDescription = "Share exercise")
                     }
                     Icon(
-                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.rotate(rememberChevronRotation(expanded))
                     )
                 }
             }
-            if (expanded) {
-                sets.forEachIndexed { index, set ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = Space.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "Set ${index + 1}: ${formatSet(set)}",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        IconButton(onClick = {
-                            SessionShare.share(
-                                context = context,
-                                subject = "$exerciseName set ${index + 1}",
-                                body = formatSingleSetShare(session, exerciseName, index, set)
+            ExpandableContent(expanded = expanded) {
+                Column {
+                    sets.forEachIndexed { index, set ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = Space.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Set ${index + 1}: ${formatSet(set)}",
+                                style = MaterialTheme.typography.bodyMedium
                             )
-                        }) {
-                            Icon(Icons.Default.Share, contentDescription = "Share set")
+                            IconButton(onClick = {
+                                SessionShare.share(
+                                    context = context,
+                                    subject = "$exerciseName set ${index + 1}",
+                                    body = formatSingleSetShare(session, exerciseName, index, set)
+                                )
+                            }) {
+                                Icon(Icons.Default.Share, contentDescription = "Share set")
+                            }
                         }
                     }
                 }

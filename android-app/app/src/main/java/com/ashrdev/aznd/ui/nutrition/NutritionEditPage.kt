@@ -42,6 +42,7 @@ import com.ashrdev.aznd.domain.nutrition.CalorieGoal
 import com.ashrdev.aznd.domain.nutrition.CalorieTarget
 import com.ashrdev.aznd.domain.nutrition.MacroStats
 import com.ashrdev.aznd.domain.nutrition.NutrientCatalog
+import com.ashrdev.aznd.domain.nutrition.NutrientGroup
 import com.ashrdev.aznd.domain.nutrition.Sex
 import com.ashrdev.aznd.domain.body.PLACEHOLDER_BODYWEIGHT_KG
 import com.ashrdev.aznd.ui.common.BackStep
@@ -113,7 +114,7 @@ fun NutritionEditPage(
                 }
             }
         } else {
-            item(key = "header") { EditSectionHeader(section.title, section.description, onBack = close) }
+            item(key = "header") { EditSectionHeader(section.title, section.description) }
             when (section) {
                 EditSection.GOAL -> item(key = "goal") { GoalSection(targets, body, onSaved = close) }
                 EditSection.PROFILE -> item(key = "profile") { ProfileSection(targets, onSaved = close) }
@@ -147,7 +148,7 @@ private fun summaryFor(
             if (p.vegetarian) "vegetarian" else null
         ).joinToString(" · ").ifEmpty { "Sex, age and diet set your targets" }
     }
-    EditSection.TARGETS -> "${targets.pinnedNutrientIds.size} pinned · ${targets.targetOverrides.size} custom"
+    EditSection.TARGETS -> "${targets.pinnedNutrientIds.count { NutrientCatalog.byId(it)?.group.let { g -> g != null && g != NutrientGroup.OTHER } }} pinned · ${targets.targetOverrides.size} custom"
     EditSection.SUPPLEMENTS -> if (supplements.isEmpty()) "Add your supplements" else "${supplements.size} saved"
     EditSection.MEALS -> "Presets and custom meals"
     EditSection.INGREDIENTS -> if (ingredients.isEmpty()) "Add your own ingredients" else "${ingredients.size} saved"

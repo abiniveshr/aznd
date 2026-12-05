@@ -69,7 +69,14 @@ internal fun graphSeriesColors(series: List<GraphSeries>): List<Color> {
  * series is cut the same way. Chip visibility is remembered per mode id.
  */
 @Composable
-internal fun ColumnScope.MultiSeriesBody(mode: GraphMode, range: GraphRange, nowMs: Long, fillHeight: Boolean) {
+internal fun ColumnScope.MultiSeriesBody(
+    mode: GraphMode,
+    range: GraphRange,
+    nowMs: Long,
+    fillHeight: Boolean,
+    windowOverride: LongRange? = null,
+    showCoverageNote: Boolean = true
+) {
     val series = mode.series
     val stacked = mode.style == GraphStyle.STACKED
     val colors = graphSeriesColors(series)
@@ -81,7 +88,9 @@ internal fun ColumnScope.MultiSeriesBody(mode: GraphMode, range: GraphRange, now
     }
 
     val allTimes = remember(series) { series.flatMap { s -> s.points.map { it.timeMs } }.distinct().sorted() }
-    val xs = remember(allTimes, range) { GraphWindow.select(allTimes, range, nowMs) { it } }
+    val xs = remember(allTimes, range, windowOverride) {
+        if (windowOverride != null) allTimes.filter { it in windowOverride } else GraphWindow.select(allTimes, range, nowMs) { it }
+    }
     val coversAll = remember(allTimes, range) { GraphWindow.coversAll(allTimes, range, nowMs) { it } }
     val byTime = remember(series) { series.map { s -> s.points.associateBy { it.timeMs } } }
     val vals = remember(byTime, xs) { byTime.map { m -> xs.map { t -> m[t]?.value } } }
@@ -144,7 +153,7 @@ internal fun ColumnScope.MultiSeriesBody(mode: GraphMode, range: GraphRange, now
     )
 
     SeriesLegend(series, visible, colors, hidden) { hiddenRaw = it.joinToString(HIDDEN_SEP) }
-    if (range.months != null && coversAll) {
+    if (showCoverageNote && range.months != null && coversAll) {
         Text(
             "Showing all available data.",
             style = MaterialTheme.typography.labelSmall,

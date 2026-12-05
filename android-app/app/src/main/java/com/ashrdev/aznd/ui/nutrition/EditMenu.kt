@@ -1,6 +1,14 @@
 package com.ashrdev.aznd.ui.nutrition
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.Flag
@@ -19,7 +26,6 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,58 +65,66 @@ internal class EditMenuRow(
     val onClick: () -> Unit
 )
 
-/** A muted group heading over one card holding the group's rows, split by thin dividers. */
+/**
+ * A group heading (labelLarge, primary) over one card of standard list rows: a 24 dp icon in a 40 dp tonal
+ * circle, title and supporting text, a trailing chevron; each row is 72 dp, so every one is a full touch target.
+ */
 @Composable
 internal fun EditMenuGroup(title: String, rows: List<EditMenuRow>) {
-    Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Text(
             title,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = Space.xs)
         )
         Card(modifier = Modifier.fillMaxWidth()) {
             rows.forEachIndexed { i, r ->
-                if (i > 0) HorizontalDivider(modifier = Modifier.padding(start = Space.lg + 24.dp + Space.lg))
+                if (i > 0) HorizontalDivider(modifier = Modifier.padding(start = Space.lg + 40.dp + Space.lg))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 72.dp)
                         .then(if (r.enabled) Modifier.clickable(onClick = r.onClick) else Modifier.alpha(0.5f))
-                        .padding(horizontal = Space.lg, vertical = Space.md),
+                        .padding(horizontal = Space.lg, vertical = Space.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        r.icon,
-                        contentDescription = null,
-                        tint = if (r.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(Space.lg))
-                    Column(Modifier.weight(1f)) {
-                        Text(r.title, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            r.summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            r.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
-                    if (r.enabled) Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(Space.lg))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            r.summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (r.enabled) Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
                 }
             }
         }
     }
 }
 
-/** The header every open section shares: back arrow, title, and a one-line description under it. */
+/** The header every open section shares: title and a one-line description under it (back is the top-left arrow / system back). */
 @Composable
-internal fun EditSectionHeader(title: String, description: String, onBack: () -> Unit) {
+internal fun EditSectionHeader(title: String, description: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to menu")
-        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

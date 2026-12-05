@@ -15,6 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.ashrdev.aznd.ui.components.AlertDialog
 
 @Composable
@@ -33,7 +37,12 @@ fun InfoButton(text: String, modifier: Modifier = Modifier, title: String? = nul
             onDismissRequest = { open = false },
             confirmButton = { TextButton(onClick = { open = false }) { Text("OK") } },
             title = title?.let { t -> { Text(t) } },
-            text = { Text(text, style = MaterialTheme.typography.bodyMedium) }
+            // Long explanations scroll inside the dialog instead of overflowing small screens.
+            text = {
+                Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         )
     }
 }

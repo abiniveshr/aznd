@@ -2,14 +2,13 @@ package com.ashrdev.aznd.ui.nutrition
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import com.ashrdev.aznd.ui.components.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,6 +19,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -29,7 +29,11 @@ import com.ashrdev.aznd.data.nutrition.IngredientNutrient
 import com.ashrdev.aznd.domain.nutrition.MacroStats
 import com.ashrdev.aznd.domain.nutrition.NutrientAmount
 import com.ashrdev.aznd.domain.nutrition.NutrientSource
+import com.ashrdev.aznd.ui.common.AppDialog
+import com.ashrdev.aznd.ui.common.DialogSection
 import com.ashrdev.aznd.ui.common.DropdownField
+import com.ashrdev.aznd.ui.components.Button
+import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.components.OutlinedTextField
 import com.ashrdev.aznd.ui.theme.Space
 
@@ -39,6 +43,7 @@ import com.ashrdev.aznd.ui.theme.Space
  * (per 100 g) scale with the grams and ride along as FOOD amounts; "More nutrients" takes typed ones.
  * A recent pick brings no micronutrients (they are not looked up).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LogMealDialog(
     recents: List<FoodEntry>,
@@ -81,97 +86,12 @@ fun LogMealDialog(
         error = null
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Log meal") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Space.xs)
-            ) {
-                if (dayNote != null) Text(dayNote, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (recents.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        items(recents, key = { it.id }) { r ->
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    name = r.name
-                                    kcal = plain(r.calories)
-                                    protein = plain(r.proteinG)
-                                    carbs = plain(r.carbsG)
-                                    fat = plain(r.fatG)
-                                    fromIngredients.clear()
-                                    typed.clear()
-                                    error = null
-                                },
-                                label = { Text(r.name, maxLines = 1) }
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it },
-                    label = { Text("Meal (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = kcal, onValueChange = { kcal = it; error = null },
-                    label = { Text("kcal (optional)") }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    OutlinedTextField(
-                        value = protein, onValueChange = { protein = it; error = null },
-                        label = { Text("Protein g", maxLines = 1) }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = carbs, onValueChange = { carbs = it; error = null },
-                        label = { Text("Carbs g", maxLines = 1) }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = fat, onValueChange = { fat = it; error = null },
-                        label = { Text("Fat g", maxLines = 1) }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
-                    )
-                }
-                if (ingredients.isNotEmpty()) {
-                    Text("Add from ingredients", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    DropdownField(
-                        label = "Ingredient",
-                        valueText = picked?.name ?: "choose",
-                        options = ingredients,
-                        optionText = { it.name },
-                        onSelect = { picked = it }
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        OutlinedTextField(
-                            value = grams, onValueChange = { grams = it; error = null },
-                            label = { Text("Grams") }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { addIngredient() }) { Text("Add") }
-                    }
-                }
-                CollapsibleArea(
-                    "More nutrients",
-                    summary = (fromIngredients.keys + filledAmounts(typed).keys).size.takeIf { it > 0 }?.let { "$it set" } ?: ""
-                ) {
-                    if (fromIngredients.isNotEmpty()) {
-                        Text(
-                            "${fromIngredients.size} from your ingredients. Anything you type below is added on top.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    NutrientAmountsEditor(typed)
-                }
-                Text(
-                    "Empty kcal is worked out from the macros (4 / 4 / 9 per g).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
+    AppDialog(
+        title = "Log meal",
+        onDismiss = onDismiss,
+        actions = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Button(onClick = {
                 val inputs = listOf(kcal, protein, carbs, fat)
                 val parsed = inputs.map { parseNumber(it) }
                 val bad = inputs.indices.any { inputs[it].isNotBlank() && parsed[it] == null }
@@ -194,7 +114,102 @@ fun LogMealDialog(
                     }
                 }
             }) { Text("Log") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    ) {
+        // The body scrolls as one region; the header, the error line and the buttons stay put.
+        Column(
+            modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Space.md)
+        ) {
+            if (dayNote != null) Text(dayNote, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DialogSection("Food") {
+                if (recents.isNotEmpty()) {
+                    Text("Recent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        recents.forEach { r ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    name = r.name
+                                    kcal = plain(r.calories)
+                                    protein = plain(r.proteinG)
+                                    carbs = plain(r.carbsG)
+                                    fat = plain(r.fatG)
+                                    fromIngredients.clear()
+                                    typed.clear()
+                                    error = null
+                                },
+                                label = { Text(r.name, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it },
+                    label = { Text("Meal (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                if (ingredients.isNotEmpty()) {
+                    Text("Add from ingredients", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DropdownField(
+                        label = "Ingredient",
+                        valueText = picked?.name ?: "choose",
+                        options = ingredients,
+                        optionText = { it.name },
+                        onSelect = { picked = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = grams, onValueChange = { grams = it; error = null },
+                            label = { Text("Grams") }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = { addIngredient() }) { Text("Add") }
+                    }
+                }
+            }
+            DialogSection("Macros") {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = kcal, onValueChange = { kcal = it; error = null },
+                        label = { Text("kcal", maxLines = 1) }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = protein, onValueChange = { protein = it; error = null },
+                        label = { Text("Protein g", maxLines = 1) }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = carbs, onValueChange = { carbs = it; error = null },
+                        label = { Text("Carbs g", maxLines = 1) }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = fat, onValueChange = { fat = it; error = null },
+                        label = { Text("Fat g", maxLines = 1) }, singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    "Empty kcal is worked out from the macros (4 / 4 / 9 per g).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            DialogSection(null) {
+                CollapsibleArea(
+                    "More nutrients",
+                    summary = (fromIngredients.keys + filledAmounts(typed).keys).size.takeIf { it > 0 }?.let { "$it set" } ?: ""
+                ) {
+                    if (fromIngredients.isNotEmpty()) {
+                        Text(
+                            "${fromIngredients.size} from your ingredients. Anything you type below is added on top.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    NutrientAmountsEditor(typed)
+                }
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
 }

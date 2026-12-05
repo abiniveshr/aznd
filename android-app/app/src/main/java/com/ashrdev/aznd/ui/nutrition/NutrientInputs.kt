@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +30,9 @@ import com.ashrdev.aznd.domain.nutrition.NutrientCatalog
 import com.ashrdev.aznd.ui.common.SearchableDropdown
 import com.ashrdev.aznd.ui.components.OutlinedTextField
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
+import androidx.compose.ui.draw.rotate
 
 /** "Vitamin A (µg)": how a nutrient is listed in the picker. */
 private fun nutrientLabel(n: Nutrient) = "${n.name} (${n.unit})"
@@ -95,7 +97,7 @@ fun CollapsibleArea(
     content: @Composable () -> Unit
 ) {
     var open by remember { mutableStateOf(initiallyOpen) }
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically
@@ -104,8 +106,8 @@ fun CollapsibleArea(
             if (summary.isNotBlank()) {
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = if (open) "Collapse" else "Expand")
+            Icon(Icons.Default.ExpandMore, contentDescription = if (open) "Collapse" else "Expand", modifier = Modifier.rotate(rememberChevronRotation(open)))
         }
-        if (open) content()
+        ExpandableContent(expanded = open) { Column(modifier = Modifier.padding(top = Space.sm)) { content() } }
     }
 }

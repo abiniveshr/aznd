@@ -1,27 +1,21 @@
 package com.ashrdev.aznd.ui.nutrition
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -30,8 +24,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
 
-private const val SECTION_ANIM_MS = 200
 
 /**
  * A collapsible group on the Log page: a tappable header (title, a muted one-line [summary] on the
@@ -47,17 +42,20 @@ internal fun CollapsibleSection(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val turn by animateFloatAsState(if (expanded) 180f else 0f, tween(SECTION_ANIM_MS), label = "section-chevron")
-    Card(modifier = modifier.fillMaxWidth().animateContentSize(tween(SECTION_ANIM_MS))) {
+    val turn = rememberChevronRotation(expanded)
+    // Header and body stay in this one item; the gap to the next section is part of it too.
+    Box(Modifier.fillMaxWidth().padding(bottom = Space.sm)) {
+    Card(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 56.dp)
                 .clickable(onClick = onToggle)
-                .padding(horizontal = Space.lg, vertical = Space.md),
+                .padding(horizontal = Space.lg),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.sm)
         ) {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
             Text(
                 summary,
                 style = MaterialTheme.typography.labelMedium.tabular(),
@@ -71,15 +69,12 @@ internal fun CollapsibleSection(
                 Icons.Default.ExpandMore,
                 contentDescription = if (expanded) "Collapse $title" else "Expand $title",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.rotate(turn)
+                modifier = Modifier.size(24.dp).rotate(turn)
             )
         }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(tween(SECTION_ANIM_MS)) + fadeIn(tween(SECTION_ANIM_MS)),
-            exit = shrinkVertically(tween(SECTION_ANIM_MS)) + fadeOut(tween(SECTION_ANIM_MS))
-        ) {
+        ExpandableContent(expanded = expanded) {
             Column(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, bottom = Space.sm), content = content)
         }
+    }
     }
 }

@@ -3,6 +3,8 @@ package com.ashrdev.aznd.ui.nutrition
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,7 +36,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.ashrdev.aznd.data.nutrition.Supplement
 import com.ashrdev.aznd.data.nutrition.SupplementNutrient
 import com.ashrdev.aznd.domain.nutrition.NutrientCatalog
-import com.ashrdev.aznd.ui.components.AlertDialog
+import com.ashrdev.aznd.ui.common.AppDialog
+import com.ashrdev.aznd.ui.common.AppDialogSize
+import com.ashrdev.aznd.ui.common.DialogSection
 import com.ashrdev.aznd.ui.components.Button
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
@@ -117,19 +121,22 @@ private fun SupplementCard(
     }
     if (editing) SupplementDialog(s, contents, onDismiss = { editing = false }, onSave = onSave)
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${s.name}?") },
-            text = { Text("Doses you already logged stay in your history.") },
-            confirmButton = {
+        AppDialog(
+            title = "Delete ${s.name}?",
+            onDismiss = { confirmDelete = false },
+            size = AppDialogSize.COMPACT,
+            actions = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
                 TextButton(onClick = { confirmDelete = false; onDelete(s) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
-        )
+            }
+        ) {
+            Text("Doses you already logged stay in your history.", style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
 /** Add ([existing] null) or edit a supplement: name, dose unit and amount, optional daily target, per-dose nutrients. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SupplementDialog(
     existing: Supplement?,
@@ -147,36 +154,12 @@ private fun SupplementDialog(
     // A stored unit that is not in the standard list (e.g. an older "capsules") stays selectable.
     val units = if (unit in SUPPLEMENT_UNITS) SUPPLEMENT_UNITS else SUPPLEMENT_UNITS + unit
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Add supplement" else "Edit supplement") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it; error = null }, label = { Text("Name") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                Text("Dose unit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState()).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    units.forEach { u -> FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) }) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    OutlinedTextField(
-                        value = dose, onValueChange = { dose = it; error = null }, label = { Text("One dose ($unit)") },
-                        singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = target, onValueChange = { target = it; error = null }, label = { Text("Daily target ($unit)") },
-                        singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
-                    )
-                }
-                Text("Nutrients in one dose (optional)", style = MaterialTheme.typography.titleSmall)
-                NutrientAmountsEditor(amounts, pickerLabel = "Add a nutrient")
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
+    AppDialog(
+        title = if (existing == null) "Add supplement" else "Edit supplement",
+        onDismiss = onDismiss,
+        actions = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Button(onClick = {
                 val d = parseNumber(dose)
                 val t = parseNumber(target)
                 when {
@@ -192,7 +175,40 @@ private fun SupplementDialog(
                     }
                 }
             }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    ) {
+        // The body scrolls as one region; the header, the error line and the buttons stay put.
+        Column(
+            modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Space.md)
+        ) {
+            DialogSection("Product") {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it; error = null }, label = { Text("Name") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Text("Dose unit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    units.forEach { u -> FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) }) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = dose, onValueChange = { dose = it; error = null }, label = { Text("One dose ($unit)", maxLines = 1) },
+                        singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = target, onValueChange = { target = it; error = null }, label = { Text("Daily target ($unit)", maxLines = 1) },
+                        singleLine = true, keyboardOptions = decimal, modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            DialogSection(
+                "Per dose",
+                info = "The nutrients one dose contains (optional). Logging a dose adds these amounts to your day."
+            ) {
+                NutrientAmountsEditor(amounts, pickerLabel = "Add a nutrient")
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
 }

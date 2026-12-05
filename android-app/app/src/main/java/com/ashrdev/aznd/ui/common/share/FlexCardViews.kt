@@ -6,7 +6,6 @@ import com.ashrdev.aznd.ui.common.TaperLineControls
 import com.ashrdev.aznd.ui.theme.BorderKind
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import kotlinx.coroutines.CoroutineScope
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.unit.sp
@@ -54,7 +53,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Palette
@@ -135,6 +133,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
+import androidx.compose.ui.draw.rotate
 
 
 @Composable
@@ -224,18 +225,19 @@ internal fun EditorPage(
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    if (open) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                    contentDescription = if (open) "Hide look controls" else "Show look controls"
+                    Icons.Default.ExpandMore,
+                    contentDescription = if (open) "Hide look controls" else "Show look controls",
+                    modifier = Modifier.rotate(rememberChevronRotation(!open))
                 )
             }
-            AnimatedVisibility(visible = open) {
+            ExpandableContent(expanded = open) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(pageHeight * 0.58f)
                 ) { controls() }
             }
-            AnimatedVisibility(visible = !open) {
+            ExpandableContent(expanded = !open) {
                 Spacer(modifier = Modifier.height(bottom))
             }
         }

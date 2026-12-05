@@ -11,10 +11,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +34,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
 import com.ashrdev.aznd.domain.GraphWindow
@@ -63,12 +69,12 @@ internal fun nutrientBar(amount: Double, target: Double?, ul: Double?, ulSupplem
     return fill to tick
 }
 
-/** The 6 dp rounded progress bar used all over the Log page: faint track, [color] fill, optional 2 dp tick. */
+/** The rounded progress bar used all over the Log page ([thickness] 6 dp by default): faint track, [color] fill, optional 2 dp tick. */
 @Composable
-internal fun ProgressBar(fill: Float, color: Color, modifier: Modifier = Modifier, tick: Float? = null) {
+internal fun ProgressBar(fill: Float, color: Color, modifier: Modifier = Modifier, tick: Float? = null, thickness: Dp = 6.dp) {
     val cs = MaterialTheme.colorScheme
-    BoxWithConstraints(modifier.fillMaxWidth().height(6.dp)) {
-        val shape = RoundedCornerShape(3.dp)
+    BoxWithConstraints(modifier.fillMaxWidth().height(thickness)) {
+        val shape = RoundedCornerShape(thickness / 2)
         Box(Modifier.fillMaxSize().clip(shape).background(cs.onSurface.copy(alpha = 0.08f)))
         if (fill > 0f) {
             Box(Modifier.fillMaxHeight().width(maxWidth * fill.coerceIn(0f, 1f)).clip(shape).background(color))
@@ -92,7 +98,7 @@ internal fun amountWithUnit(amount: String, unit: String, color: Color): Annotat
  * [missingText]). [ulAmount] is what counts toward [ul] (supplements only for some nutrients). Over
  * the limit, or over a STAY_UNDER target, is drawn in the error colour. [onClick] null = not tappable.
  * When [ulSupplementOnly], the bar (food + supplements) can't be compared with the limit, so no tick is
- * drawn and the caption names the supplement amount instead.
+ * drawn and the caption names the supplement amount instead. [pinned] adds a small star after the name.
  */
 @Composable
 internal fun NutrientProgressRow(
@@ -108,7 +114,8 @@ internal fun NutrientProgressRow(
     missingText: String,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    ulSupplementOnly: Boolean = false
+    ulSupplementOnly: Boolean = false,
+    pinned: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
     val overUl = total != null && ul != null && ulAmount > ul
@@ -138,17 +145,28 @@ internal fun NutrientProgressRow(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = Space.xs + 2.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+            .heightIn(min = 56.dp)
+            .padding(vertical = Space.sm),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Text(
-                name,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (pinned) {
+                    Icon(
+                        Icons.Default.PushPin,
+                        contentDescription = "Pinned",
+                        tint = cs.primary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
             Text(
                 amountText,
                 style = MaterialTheme.typography.labelLarge.tabular(),
@@ -175,7 +193,8 @@ internal fun NutrientRowFor(
     amount: DayAmount?,
     targets: NutritionTargetsStore,
     missingText: String = "No data",
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    pinned: Boolean = false
 ) {
     val known = amount != null && !amount.isUnknown
     NutrientProgressRow(
@@ -190,6 +209,7 @@ internal fun NutrientRowFor(
         totalMeals = amount?.totalMeals ?: 0,
         missingText = missingText,
         onClick = onClick,
-        ulSupplementOnly = nutrient.ulSupplementOnly
+        ulSupplementOnly = nutrient.ulSupplementOnly,
+        pinned = pinned
     )
 }

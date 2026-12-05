@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +39,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.theme.Space
 import kotlin.math.roundToInt
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.padding
 
 /*
  * The colour rule editor of the style editor (see FlexStyleEditor.kt): one row that shows what a rule picks on a dark
@@ -115,7 +118,7 @@ internal fun StyleEdColorRuleField(
     onChange: (FlexColorRule?) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+    Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -139,11 +142,14 @@ internal fun StyleEdColorRuleField(
                 RuleSwatch(rule, preview, onDark = false)
             }
             Icon(
-                if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = if (open) "Close $label" else "Edit $label"
+                Icons.Default.ExpandMore,
+                contentDescription = if (open) "Close $label" else "Edit $label",
+                modifier = Modifier.rotate(rememberChevronRotation(open))
             )
         }
-        if (open) RuleEditor(rule, preview, noneLabel, onChange)
+        ExpandableContent(expanded = open) {
+            Box(modifier = Modifier.padding(top = Space.sm)) { RuleEditor(rule, preview, noneLabel, onChange) }
+        }
     }
 }
 

@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +53,8 @@ import com.ashrdev.aznd.ui.theme.fillOf
 import com.ashrdev.aznd.ui.theme.readableOn
 import com.ashrdev.aznd.ui.theme.resolved
 import com.ashrdev.aznd.ui.theme.toHexString
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
 
 @Composable
 fun AppearanceColoursPage(bottomPadding: Dp) {
@@ -281,10 +282,10 @@ private fun ElementBlock(
                 contentDescription = if (open) "Close ${element.label} preview" else "Show ${element.label} preview",
                 modifier = Modifier
                     .padding(start = Space.sm)
-                    .rotate(if (open) 180f else 0f)
+                    .rotate(rememberChevronRotation(open))
             )
         }
-        AnimatedVisibility(visible = open) {
+        ExpandableContent(expanded = open) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

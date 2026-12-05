@@ -2,7 +2,6 @@
 
 package com.ashrdev.aznd.ui.common
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -451,10 +450,10 @@ private fun FillFold(
                 Icon(
                     Icons.Default.ExpandMore,
                     contentDescription = if (open) "Collapse $title" else "Expand $title",
-                    modifier = Modifier.rotate(if (open) 180f else 0f)
+                    modifier = Modifier.rotate(rememberChevronRotation(open))
                 )
             }
-            AnimatedVisibility(visible = open) {
+            ExpandableContent(expanded = open) {
                 Column(
                     modifier = Modifier.padding(start = Space.md, end = Space.md, bottom = Space.md),
                     verticalArrangement = Arrangement.spacedBy(Space.md)
@@ -700,10 +699,10 @@ private fun PatternLayerCard(
                     modifier = Modifier
                         .padding(start = Space.xs)
                         .size(20.dp)
-                        .rotate(if (expanded) 180f else 0f)
+                        .rotate(rememberChevronRotation(expanded))
                 )
             }
-            AnimatedVisibility(visible = expanded) {
+            ExpandableContent(expanded = expanded) {
                 Column(
                     modifier = Modifier.padding(start = Space.md, end = Space.md, bottom = Space.md),
                     verticalArrangement = Arrangement.spacedBy(Space.md)

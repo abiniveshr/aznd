@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -110,7 +112,15 @@ fun StatsGraph(
     // true: the chart takes all the height it is given instead of a fixed 200dp, so the page needs
     // no vertical scrolling. Give the graph a bounded height (e.g. Modifier.fillMaxSize()).
     fillHeight: Boolean = false,
-    comparable: Boolean = false
+    comparable: Boolean = false,
+    // Set: the graph shows exactly the days from..to (inclusive epoch ms) instead of the shared
+    // range (a page's own custom range). Null (default) = the shared range.
+    windowOverride: LongRange? = null,
+    // false: the graph's own range button (and its "all data" note) are hidden, e.g. when the page
+    // offers the range elsewhere.
+    showRangeControl: Boolean = true,
+    // Drawn at the end of the title row (e.g. an info or settings button). Null = the plain title.
+    headerAction: (@Composable () -> Unit)? = null
 ) {
     // No modes at all still draws an (empty) graph, so a page without data keeps its chart.
     val allModes = if (modes.isEmpty()) listOf(GraphMode(EMPTY_MODE_ID, title.orEmpty(), "", GraphStyle.LINE, emptyList())) else modes
@@ -123,7 +133,10 @@ fun StatsGraph(
     val rangeState = rememberGraphRangeState()
     val range = rangeState.range
 
-    val shown = remember(mode.points, range) { GraphWindow.selectPoints(mode.points, range, nowMs) }
+    val shown = remember(mode.points, range, windowOverride) {
+        if (windowOverride != null) mode.points.filter { it.timeMs in windowOverride }.sortedBy { it.timeMs }
+        else GraphWindow.selectPoints(mode.points, range, nowMs)
+    }
     val coversAll = remember(mode.points, range) {
         GraphWindow.coversAll(mode.points, range, nowMs) { it.timeMs }
     }
@@ -133,7 +146,12 @@ fun StatsGraph(
             (if (bordered) Modifier else modifier).then(if (fillHeight) Modifier.fillMaxSize() else Modifier).padding(Space.lg),
             verticalArrangement = Arrangement.spacedBy(Space.md)
         ) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
+            if (headerAction != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title.orEmpty(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    headerAction()
+                }
+            } else if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
 
             if (allModes.size > 1 && !(canCompare && comparing)) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -152,10 +170,10 @@ fun StatsGraph(
                 val first = if (mode.isMultiSeries) compareModes.first().id else mode.id
                 CompareBody(compareModes, nowMs, fillHeight, initial = listOf(first) + compareModes.map { it.id }.filter { it != first }.take(1))
             } else {
-                GraphRangeButton(rangeState)
+                if (showRangeControl) GraphRangeButton(rangeState)
 
                 if (mode.isMultiSeries) {
-                    MultiSeriesBody(mode, range, nowMs, fillHeight)
+                    MultiSeriesBody(mode, range, nowMs, fillHeight, windowOverride, showCoverageNote = showRangeControl && windowOverride == null)
                 } else if (shown.isEmpty()) {
                     EmptyGraph(
                         message = if (mode.points.isEmpty()) "No data yet" else "Nothing logged in this range",
@@ -189,7 +207,7 @@ fun StatsGraph(
                             if (fillHeight) Modifier.weight(1f) else Modifier.height(200.dp)
                         )
                     )
-                    if (range.months != null && coversAll) {
+                    if (showRangeControl && windowOverride == null && range.months != null && coversAll) {
                         Text(
                             "Showing all available data.",
                             style = MaterialTheme.typography.labelSmall,

@@ -3,13 +3,13 @@ package com.ashrdev.aznd.ui.nutrition
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -19,12 +19,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import com.ashrdev.aznd.data.nutrition.FoodEntry
 import com.ashrdev.aznd.domain.nutrition.NutrientCatalog
 import com.ashrdev.aznd.domain.nutrition.NutrientRow
 import com.ashrdev.aznd.domain.nutrition.NutrientSource
 import com.ashrdev.aznd.domain.nutrition.SupplementIds
+import com.ashrdev.aznd.ui.common.DialogSection
 import com.ashrdev.aznd.ui.theme.Space
 
 /**
@@ -58,7 +60,7 @@ internal fun EntrySheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.sm)
+            verticalArrangement = Arrangement.spacedBy(Space.md)
         ) {
             Column {
                 Text(entry.name, style = MaterialTheme.typography.titleLarge)
@@ -68,22 +70,36 @@ internal fun EntrySheet(
                     color = cs.onSurfaceVariant
                 )
             }
-            if (dose != null) {
-                DetailLine("Dose", dose)
-            } else {
-                DetailLine("Calories", "${n(entry.calories)} kcal")
-                DetailLine("Protein", "${n(entry.proteinG)} g", cs.primary)
-                DetailLine("Carbs", "${n(entry.carbsG)} g", cs.tertiary)
-                DetailLine("Fat", "${n(entry.fatG)} g", cs.secondary)
+            DialogSection(null) {
+                if (dose != null) {
+                    DetailLine("Dose", dose)
+                } else {
+                    // Calories and the three macros side by side instead of four stacked lines.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        StatCell("Calories", "${n(entry.calories)} kcal", Color.Unspecified, Modifier.weight(1f))
+                        StatCell("Protein", "${n(entry.proteinG)} g", cs.primary, Modifier.weight(1f))
+                        StatCell("Carbs", "${n(entry.carbsG)} g", cs.tertiary, Modifier.weight(1f))
+                        StatCell("Fat", "${n(entry.fatG)} g", cs.secondary, Modifier.weight(1f))
+                    }
+                }
             }
             if (nutrients.isNotEmpty()) {
-                HorizontalDivider(color = cs.onSurface.copy(alpha = 0.08f))
-                Text("Logged nutrients", style = MaterialTheme.typography.titleSmall)
-                nutrients.forEach { (nutrient, amount, source) ->
-                    DetailLine(
-                        nutrient.name + if (source == NutrientSource.SUPPLEMENT) " (supplement)" else "",
-                        "${formatAmount(amount)} ${nutrient.unit}"
-                    )
+                DialogSection("Logged nutrients") {
+                    // Two per line, so a long list reads wide instead of tall.
+                    nutrients.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                            pair.forEach { (nutrient, amount, source) ->
+                                StatCell(
+                                    nutrient.name + if (source == NutrientSource.SUPPLEMENT) " (supplement)" else "",
+                                    "${formatAmount(amount)} ${nutrient.unit}",
+                                    Color.Unspecified,
+                                    Modifier.weight(1f),
+                                    start = true
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             } else if (dose == null) {
                 Text(
@@ -97,6 +113,19 @@ internal fun EntrySheet(
                 TextButton(onClick = onDelete) { Text("Delete", color = cs.error) }
             }
         }
+    }
+}
+
+/** A small label over a value; [start] left-aligns it (lists), otherwise it is centred (the stat row). */
+@Composable
+private fun StatCell(label: String, value: String, labelColor: Color, modifier: Modifier = Modifier, start: Boolean = false) {
+    Column(modifier, horizontalAlignment = if (start) Alignment.Start else Alignment.CenterHorizontally) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (labelColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else labelColor
+        )
+        Text(value, style = MaterialTheme.typography.titleSmall.tabular())
     }
 }
 

@@ -1,37 +1,21 @@
 package com.ashrdev.aznd.ui.nutrition
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.data.nutrition.FoodEntry
 import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
 import com.ashrdev.aznd.domain.GraphMode
@@ -41,23 +25,33 @@ import com.ashrdev.aznd.domain.GraphStyle
 import com.ashrdev.aznd.domain.nutrition.DayAmount
 import com.ashrdev.aznd.domain.nutrition.MacroStats
 import com.ashrdev.aznd.domain.nutrition.Nutrient
+import com.ashrdev.aznd.domain.nutrition.NutrientInfo
 import com.ashrdev.aznd.domain.nutrition.NutrientRow
 import com.ashrdev.aznd.domain.nutrition.NutrientSource
 import com.ashrdev.aznd.domain.nutrition.NutrientTotals
 import com.ashrdev.aznd.domain.nutrition.TargetKind
+import com.ashrdev.aznd.ui.common.AppDialog
+import com.ashrdev.aznd.ui.common.DialogSection
 import com.ashrdev.aznd.ui.common.StatsGraph
 import com.ashrdev.aznd.ui.theme.Space
 
 private const val HISTORY_DAYS = 30
 
+/** The ⓘ text: what the nutrient does, what too little / too much does, and where to find it. */
+private fun aboutText(info: NutrientInfo): String =
+    "What it does\n${info.does}\n\n" +
+        "If you get too little\n${info.low}\n\n" +
+        "If you get too much\n${info.high}\n\n" +
+        "Where to find it\n${info.sources}"
+
 /**
- * The detail sheet of one nutrient: the day's amount against its target (with the upper-limit tick),
- * the entries that supplied it, the last 30 days as a chart, then the info text (collapsible), the
- * target and limit notes and the pin switch.
+ * The detail popup of one nutrient (sizes to its content, the body scrolls when it is long): the
+ * day's amount against its target (with the upper-limit tick), the Sources that supplied it with
+ * their share, the last 30 days as a chart, then Target and limit. The "About" text lives behind
+ * the header's ⓘ (none when the nutrient has no info text).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NutrientDetailSheet(
+internal fun NutrientDetailDialog(
     nutrient: Nutrient,
     day: Long,
     today: Long,
@@ -68,10 +62,8 @@ internal fun NutrientDetailSheet(
     meals: List<FoodEntry>,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val target = targets.effectiveTarget(nutrient.id)
     val ul = targets.effectiveUpperLimit(nutrient.id)
-    val pinned = nutrient.id in targets.pinnedNutrientIds
     val unit = nutrient.unit
 
     // Entries of the selected day that logged this nutrient: amount, whether it was a supplement, biggest first.
@@ -112,19 +104,18 @@ internal fun NutrientDetailSheet(
     val over = (ul != null && ulAmount > ul) || (nutrient.kind == TargetKind.STAY_UNDER && target != null && known && total > target)
     val (fill, tick) = nutrientBar(total, target, ul, nutrient.ulSupplementOnly)
     val cs = MaterialTheme.colorScheme
-    var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    AppDialog(
+        title = nutrient.name,
+        onDismiss = onDismiss,
+        info = nutrient.info?.let { aboutText(it) },
+        actions = { TextButton(onClick = onDismiss) { Text("Close") } }
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(start = Space.lg, end = Space.lg, bottom = Space.xl),
+            modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(Space.md)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text(nutrient.name, style = MaterialTheme.typography.titleLarge)
+            DialogSection(null) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         if (known) {
@@ -162,8 +153,7 @@ internal fun NutrientDetailSheet(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text(if (day == today) "Top sources today" else "Top sources this day", style = MaterialTheme.typography.titleSmall)
+            DialogSection(if (day == today) "Sources today" else "Sources this day") {
                 if (contributions.isEmpty()) {
                     Text(
                         "No entry has a value for ${nutrient.name} on this day.",
@@ -193,52 +183,47 @@ internal fun NutrientDetailSheet(
                 }
             }
 
-            StatsGraph(
-                modes = listOf(history),
-                title = "Last $HISTORY_DAYS days",
-                nowMs = day + HALF_DAY_MS,
-                bordered = false
-            )
-
-            nutrient.info?.let { info ->
-                HorizontalDivider(color = cs.onSurface.copy(alpha = 0.08f))
-                Row(
-                    Modifier.fillMaxWidth().clickable { aboutOpen = !aboutOpen },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("About ${nutrient.name}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    Icon(if (aboutOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = if (aboutOpen) "Collapse" else "Expand")
-                }
-                AnimatedVisibility(aboutOpen) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                        InfoBlock("What it does", info.does)
-                        InfoBlock("If you get too little", info.low)
-                        InfoBlock("If you get too much", info.high)
-                        InfoBlock("Where to find it", info.sources)
-                    }
-                }
+            DialogSection(null) {
+                StatsGraph(
+                    modes = listOf(history),
+                    title = "Last $HISTORY_DAYS days",
+                    nowMs = day + HALF_DAY_MS,
+                    bordered = false
+                )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text("Target and limit", style = MaterialTheme.typography.titleSmall)
+            DialogSection("Target and limit") {
                 val targetKind = when {
                     nutrient.kind == TargetKind.STAY_UNDER -> "limit"
                     nutrient.isAdequateIntake -> "AI, adequate intake"
                     else -> "RDA, recommended amount"
                 }
-                Text(
-                    when {
-                        target == null -> "No target set."
-                        nutrient.kind == TargetKind.STAY_UNDER -> "Stay under ${formatAmount(target)} $unit a day ($targetKind)."
-                        else -> "${formatAmount(target)} $unit a day ($targetKind)."
-                    },
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                // Target and upper limit side by side.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (nutrient.kind == TargetKind.STAY_UNDER) "Stay under" else "Target",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                        Text(
+                            if (target == null) "None set" else "${formatAmount(target)} $unit a day",
+                            style = MaterialTheme.typography.titleSmall.tabular()
+                        )
+                        if (target != null) Text(targetKind, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Upper limit", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        Text(
+                            if (ul == null) "None set" else "${formatAmount(ul)} $unit a day",
+                            style = MaterialTheme.typography.titleSmall.tabular()
+                        )
+                        if (ul != null && nutrient.ulSupplementOnly) {
+                            Text("supplements only", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                    }
+                }
                 if (ul != null) {
-                    Text(
-                        "Upper limit: ${formatAmount(ul)} $unit a day" + if (nutrient.ulSupplementOnly) ", supplements only." else ".",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
                     nutrient.ulNote?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
@@ -249,26 +234,11 @@ internal fun NutrientDetailSheet(
                             color = cs.onSurfaceVariant
                         )
                     }
-                } else {
-                    Text("No upper limit set.", style = MaterialTheme.typography.bodyMedium)
                 }
                 nutrient.unitDetail?.let {
                     Text("Measured as $it.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                Text("Pin to the Log summary and graphs", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = pinned, onCheckedChange = { targets.setPinned(nutrient.id, it) })
-            }
         }
-    }
-}
-
-@Composable
-private fun InfoBlock(title: String, text: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(text, style = MaterialTheme.typography.bodyMedium)
     }
 }

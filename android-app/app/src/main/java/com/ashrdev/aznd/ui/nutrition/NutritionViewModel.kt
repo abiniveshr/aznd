@@ -112,14 +112,20 @@ class NutritionViewModel(
     /** Local-midnight day start -> kcal burnt in finished workouts that day. */
     val burntByDay: StateFlow<Map<Long, Double>> = _burnt.asStateFlow()
 
+    private val _burntSessions = MutableStateFlow<Map<Long, List<BurnedSession>>>(emptyMap())
+    /** The same sessions [burntByDay] adds up, listed per local-midnight day (oldest first), for the Burned section. */
+    val burntSessionsByDay: StateFlow<Map<Long, List<BurnedSession>>> = _burntSessions.asStateFlow()
+
     init {
         viewModelScope.launch {
             // The unfinished session changes when one starts, finishes or is discarded.
             repository.observeActiveSession().map { it?.id }.distinctUntilChanged().collectLatest {
                 val sets = repository.loggedSetData()
                 val exercises = repository.statsExercises()
-                _burnt.value = withContext(Dispatchers.Default) {
-                    MacroStats.burntByDay(SessionStatsCalculator.all(sets, exercises, E1rmCalculator(rpeTracking = trackRpe)))
+                withContext(Dispatchers.Default) {
+                    val stats = SessionStatsCalculator.all(sets, exercises, E1rmCalculator(rpeTracking = trackRpe))
+                    _burnt.value = MacroStats.burntByDay(stats)
+                    _burntSessions.value = burnedSessionsByDay(stats, sets, exercises)
                 }
             }
         }

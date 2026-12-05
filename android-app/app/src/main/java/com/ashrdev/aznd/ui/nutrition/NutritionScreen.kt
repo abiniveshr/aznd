@@ -8,7 +8,6 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Tune
-import com.ashrdev.aznd.ui.components.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +31,8 @@ import com.ashrdev.aznd.domain.nutrition.MacroStats
 import com.ashrdev.aznd.domain.nutrition.MacroTotals
 import com.ashrdev.aznd.domain.nutrition.SupplementIds
 import com.ashrdev.aznd.domain.body.PLACEHOLDER_BODYWEIGHT_KG
+import com.ashrdev.aznd.ui.common.AppDialog
+import com.ashrdev.aznd.ui.common.AppDialogSize
 import com.ashrdev.aznd.ui.common.BackStep
 import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.ScreenScaffold
@@ -57,10 +58,10 @@ private val NutritionPages = listOf(
 /**
  * Nutrition: three swipeable pages, opening on the middle one.
  *   Stats | Log | Edit
- *  - Log: the meals of one day first (today; the top bar's calendar action views another day), a
- *    button to log a meal, a fixed summary header with the Calories / Macros / Micros view, quick-add
- *    chips, the day's meal timeline and the view's collapsible sections.
- *  - Stats (swipe left): per-day history of the same Calories / Macros / Micros view; the graph is
+ *  - Log: a sticky summary header with the Calories / Macros / Micros / Other view, then the Logged meals
+ *    card of one day (today; the top bar's calendar action views another day) with a "+" that logs
+ *    a meal or a supplement, quick-add chips, the day's timeline and the view's collapsible sections.
+ *  - Stats (swipe left): per-day history of the same Calories / Macros / Micros / Other view; the graph is
  *    drawn even with nothing logged.
  *  - Edit (swipe right): Goal, Meals, Ingredients and Picture to Calories tuning.
  */
@@ -74,6 +75,7 @@ fun NutritionScreen(
 ) {
     val entries by viewModel.entries.collectAsState()
     val burnt by viewModel.burntByDay.collectAsState()
+    val burntSessions by viewModel.burntSessionsByDay.collectAsState()
     val body by viewModel.body.collectAsState()
     val ingredients by viewModel.ingredients.collectAsState()
     val nutrientTotalsByDay by viewModel.nutrientTotalsByDay.collectAsState()
@@ -83,12 +85,12 @@ fun NutritionScreen(
     val supplementNutrients by viewModel.supplementNutrients.collectAsState()
     val today = MacroStats.dayStart(System.currentTimeMillis())
     var day by rememberSaveable { mutableStateOf(today) }
-    // One Calories / Macros / Micros switch for both the Log and Stats pages.
+    // One Calories / Macros / Micros / Other switch for both the Log and Stats pages.
     var viewName by rememberSaveable { mutableStateOf(NutritionView.CALORIES.name) }
     val view = NutritionView.fromName(viewName)
     var showLog by remember { mutableStateOf(false) }
     var pickingDay by remember { mutableStateOf(false) }
-    // A section the Edit page should open next ("Edit pins" asks for Nutrient targets).
+    // A section the Edit page should open next ("Add a supplement" asks for Supplements).
     var editSectionRequest by remember { mutableStateOf<String?>(null) }
     var toDelete by remember { mutableStateOf<FoodEntry?>(null) }
     val pagerState = rememberPagerState(initialPage = PAGE_LOG) { NutritionPages.size }
@@ -137,18 +139,20 @@ fun NutritionScreen(
         )
     }
     toDelete?.let { e ->
-        AlertDialog(
-            onDismissRequest = { toDelete = null },
-            title = { Text("Delete entry?") },
-            text = { Text("${e.name}: ${n(e.calories)} kcal") },
-            confirmButton = {
+        AppDialog(
+            title = "Delete entry?",
+            onDismiss = { toDelete = null },
+            size = AppDialogSize.COMPACT,
+            actions = {
+                TextButton(onClick = { toDelete = null }) { Text("Cancel") }
                 TextButton(onClick = {
                     viewModel.delete(e.id)
                     toDelete = null
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancel") } }
-        )
+            }
+        ) {
+            Text("${e.name}: ${n(e.calories)} kcal", style = MaterialTheme.typography.bodyMedium)
+        }
     }
 
     ScreenScaffold(
@@ -185,6 +189,7 @@ fun NutritionScreen(
                     byDay = byDay,
                     burnt = burnt,
                     nutrientTotalsByDay = nutrientTotalsByDay,
+                    supplements = supplements,
                     targets = targets,
                     body = body,
                     bottomPadding = bottom
@@ -215,6 +220,8 @@ fun NutritionScreen(
                     onViewChange = { viewName = it.name },
                     totals = totals,
                     burntKcal = burnt[day] ?: 0.0,
+                    burnedSessions = burntSessions[day].orEmpty(),
+                    bodyweightKg = body?.weightKg,
                     targetKcal = targetKcal,
                     goals = goals,
                     meals = dayEntries,
@@ -232,8 +239,8 @@ fun NutritionScreen(
                     },
                     onLogDose = { sup, done -> viewModel.logSupplementDose(sup, day) { id -> if (id != null) done(id) } },
                     onUndo = { viewModel.delete(it) },
-                    onEditPins = {
-                        editSectionRequest = "TARGETS"
+                    onAddSupplement = {
+                        editSectionRequest = "SUPPLEMENTS"
                         scope.launch { pagerState.animateScrollToPage(PAGE_EDIT) }
                     },
                     bottomPadding = bottom

@@ -1,7 +1,6 @@
 package com.ashrdev.aznd.ui.settings
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +50,8 @@ import com.ashrdev.aznd.ui.theme.azndFill
 import com.ashrdev.aznd.ui.theme.cornerFor
 import com.ashrdev.aznd.ui.theme.toHexString
 import kotlin.math.roundToInt
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
 
 /**
  * Appearance → Colours → "Inner cards": the look of cards inside cards (the workout's set tiles), as a row like the
@@ -102,10 +103,10 @@ internal fun InnerCardBlock(open: Boolean, onToggle: () -> Unit) {
                 contentDescription = if (open) "Close Inner cards preview" else "Show Inner cards preview",
                 modifier = Modifier
                     .padding(start = Space.sm)
-                    .rotate(if (open) 180f else 0f)
+                    .rotate(rememberChevronRotation(open))
             )
         }
-        AnimatedVisibility(visible = open) {
+        ExpandableContent(expanded = open) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

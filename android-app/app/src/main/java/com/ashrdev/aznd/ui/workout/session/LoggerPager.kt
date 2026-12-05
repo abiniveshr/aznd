@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.workout.session
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.SkipNext
@@ -9,13 +8,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.widthIn
@@ -24,9 +19,6 @@ import androidx.compose.ui.draw.clip
 import com.ashrdev.aznd.ui.components.Button
 import kotlin.math.roundToInt
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
@@ -176,6 +168,9 @@ import com.ashrdev.aznd.ui.workout.connectorInfo
 import com.ashrdev.aznd.ui.workout.exercise.ExercisePicker
 import com.ashrdev.aznd.ui.workout.exercise.MuscleBadge
 import com.ashrdev.aznd.ui.workout.treeConnector
+import com.ashrdev.aznd.ui.common.ExpandMotion
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
 
 private val Indent = 20.dp
 private val TouchTarget = 48.dp
@@ -755,7 +750,7 @@ private fun OpenSetContent(
                 Text(barAction.label, style = MaterialTheme.typography.labelLarge, color = onBar, maxLines = 1)
             }
             BarDivider(onBar)
-            val turn by animateFloatAsState(if (chin) 180f else 0f, tween(TILE_MS), label = "chinArrow")
+            val turn = rememberChevronRotation(chin)
             BarSegment(onClick = { chin = !chin }) {
                 Icon(
                     Icons.Default.ExpandMore,
@@ -765,11 +760,9 @@ private fun OpenSetContent(
             }
         }
     }
-    AnimatedVisibility(
-        visible = chin,
-        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(TILE_MS)),
-        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(TILE_MS))
-    ) {
+    // No animated visibility here: the tile (SetTile) already animates its own size with the shared motion, and a second
+    // size animation inside it would fight that one.
+    if (chin) {
         SetChin(
             row = row,
             onSuperset = { actions.onSuperset(row.id) },
@@ -935,11 +928,7 @@ private fun RestStrip(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val tnum = "tnum"
     Column(modifier = Modifier.fillMaxWidth()) {
-        AnimatedVisibility(
-            visible = running == null && sec > 0,
-            enter = fadeIn(tween(TILE_MS)) + expandVertically(),
-            exit = fadeOut(tween(TILE_MS)) + shrinkVertically()
-        ) {
+        ExpandableContent(expanded = running == null && sec > 0) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -958,11 +947,7 @@ private fun RestStrip(
             }
         }
         // Done pressed: the countdown grows in from the middle.
-        AnimatedVisibility(
-            visible = running != null,
-            enter = fadeIn(tween(TILE_MS)) + scaleIn(initialScale = 0.8f) + expandVertically(expandFrom = Alignment.Top),
-            exit = fadeOut(tween(TILE_MS)) + shrinkVertically()
-        ) {
+        ExpandableContent(expanded = running != null) {
             // The last timer is kept while the band animates out, so it does not go blank mid-exit.
             val kept = remember { arrayOfNulls<RestTimer>(1) }
             if (running != null) kept[0] = running
@@ -1426,7 +1411,7 @@ private fun tileCorner(): Dp {
 /**
  * One set's tile: an [InnerCard] in the theme's inner-card look (by default a light wash of the content colour, so it
  * shows on every theme). The tile holding the open set is a little stronger and edged in the primary colour. It grows
- * and shrinks on the app's glide spring when a set opens or closes.
+ * and shrinks with the shared expand motion when a set opens or closes.
  */
 @Composable
 private fun SetTile(open: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -1441,7 +1426,7 @@ private fun SetTile(open: Boolean, modifier: Modifier = Modifier, content: @Comp
         shape = shape,
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f))
+            .animateContentSize(ExpandMotion.floatSpec())
     ) {
         Column(
             modifier = Modifier

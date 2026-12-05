@@ -24,11 +24,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material3.Icon
 import androidx.compose.ui.text.style.TextOverflow
 import com.ashrdev.aznd.ui.components.Card
@@ -55,6 +53,9 @@ import com.ashrdev.aznd.ui.components.OutlinedTextField
 import java.util.Calendar
 import java.util.Locale
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
+import androidx.compose.ui.draw.rotate
 
 // The Manage data filter (top-bar icon). It adds no date logic of its own: every date it produces
 // is a universal DayRange from a universal DateRangeState (ui.common), except the "Custom amount"
@@ -300,7 +301,7 @@ private fun FilterSection(
     content: @Composable () -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -310,7 +311,7 @@ private fun FilterSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    if (!expanded) {
+                    ExpandableContent(expanded = !expanded) {
                         Text(
                             summary,
                             style = MaterialTheme.typography.bodySmall,
@@ -321,11 +322,12 @@ private fun FilterSection(
                     }
                 }
                 Icon(
-                    if (expanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                    contentDescription = if (expanded) "Collapse" else "Expand"
+                    Icons.Default.ArrowDropDown,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    modifier = Modifier.rotate(rememberChevronRotation(expanded))
                 )
             }
-            if (expanded) {
+            ExpandableContent(expanded = expanded) {
                 Column(modifier = Modifier.padding(start = Space.lg, end = Space.lg, bottom = Space.lg)) { content() }
             }
         }

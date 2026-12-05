@@ -3,8 +3,6 @@
 package com.ashrdev.aznd.ui.common.share
 
 import android.content.Context
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,6 +71,8 @@ import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedTextField
 import kotlinx.coroutines.delay
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
 
 /**
  * A titled card of controls that folds: tap its header to open or close it. Closed, the header shows [summary] (what
@@ -86,9 +86,9 @@ fun FlexFoldSection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     var open by rememberSaveable(title) { mutableStateOf(initiallyOpen) }
-    val turn by animateFloatAsState(if (open) 180f else 0f, label = "foldArrow")
+    val turn = rememberChevronRotation(open)
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.animateContentSize()) {
+        Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -98,7 +98,7 @@ fun FlexFoldSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    if (!open && summary.isNotBlank()) {
+                    ExpandableContent(expanded = !open && summary.isNotBlank()) {
                         Text(
                             summary,
                             style = MaterialTheme.typography.bodySmall,
@@ -114,7 +114,7 @@ fun FlexFoldSection(
                     modifier = Modifier.rotate(turn)
                 )
             }
-            if (open) {
+            ExpandableContent(expanded = open) {
                 Column(
                     modifier = Modifier.padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
                     verticalArrangement = Arrangement.spacedBy(Space.md)

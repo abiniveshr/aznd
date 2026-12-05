@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.workout.history
 
+import com.ashrdev.aznd.ui.common.PageArrow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -197,14 +198,16 @@ internal fun FreestyleExerciseStatsPage(
     Box(Modifier.fillMaxSize()) {
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
             Column(Modifier.fillMaxSize()) {
-                Text(
-                    if (page == PAGE_LIST) "Exercises · swipe up for graphs" else "Graphs · swipe down for the list",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = Space.lg, end = Space.xl, top = Space.lg)
-                )
+                // Page hint: a faint up chevron on the lower page (tap = back up); the first page gets a small gap.
+                if (page != PAGE_LIST) {
+                    PageArrow(
+                        up = true,
+                        onClick = { scope.launch { pager.animateScrollToPage(page - 1) } },
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                } else {
+                    Spacer(Modifier.height(Space.sm))
+                }
                 if (page == PAGE_LIST) {
                     Column(Modifier.weight(1f)) {
                         SingleChoiceSegmentedButtonRow(
@@ -277,6 +280,14 @@ internal fun FreestyleExerciseStatsPage(
                     }
                 }
             }
+        }
+        // Faint down chevron while there is a page below (tap = go down).
+        if (pager.currentPage < PAGE_COUNT - 1) {
+            PageArrow(
+                up = false,
+                onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding)
+            )
         }
         PageDots(
             count = PAGE_COUNT,

@@ -1,6 +1,6 @@
 package com.ashrdev.aznd.domain.nutrition
 
-/** Where a nutrient sits in the Micros view. */
+/** Where a nutrient sits: Vitamins and Minerals are the Micros view, Other is the Other view. */
 enum class NutrientGroup(val label: String) {
     VITAMIN("Vitamins"),
     MINERAL("Minerals"),
@@ -675,6 +675,30 @@ object NutrientCatalog {
             ulScope = UlScope.ALL
         ),
         Nutrient(
+            id = "mono_fat",
+            name = "Monounsaturated fat",
+            shortName = "Mono fat",
+            unit = "g",
+            group = NutrientGroup.OTHER,
+            kind = TargetKind.SHOW_ONLY,
+            targetMale = null,
+            targetFemale = null,
+            ul = null,
+            ulScope = UlScope.ALL
+        ),
+        Nutrient(
+            id = "poly_fat",
+            name = "Polyunsaturated fat",
+            shortName = "Poly fat",
+            unit = "g",
+            group = NutrientGroup.OTHER,
+            kind = TargetKind.SHOW_ONLY,
+            targetMale = null,
+            targetFemale = null,
+            ul = null,
+            ulScope = UlScope.ALL
+        ),
+        Nutrient(
             id = "trans_fat",
             name = "Trans fat",
             shortName = "Trans fat",
@@ -755,5 +779,5 @@ object NutrientCatalog {
     fun group(group: NutrientGroup): List<Nutrient> = all.filter { it.group == group }
 
     /** Pinned by default: the nutrients people most often fall short of or overshoot. */
-    val defaultPinnedIds: List<String> = listOf("vit_d", "b12", "fe", "ca", "mg", "na", "fiber", "water")
+    val defaultPinnedIds: List<String> = listOf("vit_d", "b12", "fe", "ca", "mg", "na", "k", "zn")
 }

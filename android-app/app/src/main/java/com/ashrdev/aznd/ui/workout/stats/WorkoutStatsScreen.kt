@@ -1,5 +1,10 @@
 package com.ashrdev.aznd.ui.workout.stats
 
+import kotlinx.coroutines.launch
+import com.ashrdev.aznd.ui.common.PageArrow
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,17 +45,20 @@ fun WorkoutStatsPages(
     bottomPadding: Dp
 ) {
     val pager = rememberPagerState { STATS_PAGES }
+    val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
             Column(Modifier.fillMaxSize()) {
-                Text(
-                    if (page == STATS_WORKOUT) "Workout · swipe up for exercises" else "Exercises · swipe down for the workout",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = Space.lg, end = Space.xl, top = Space.lg)
-                )
+                // Page hint: a faint up chevron on the lower page (tap = back up); the first page gets a small gap.
+                if (page != STATS_WORKOUT) {
+                    PageArrow(
+                        up = true,
+                        onClick = { scope.launch { pager.animateScrollToPage(page - 1) } },
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                } else {
+                    Spacer(Modifier.height(Space.sm))
+                }
                 Box(Modifier.weight(1f)) {
                     if (page == STATS_WORKOUT) {
                         StatsPage(hasExercises, graphViewModel, bottomPadding)
@@ -64,6 +72,14 @@ fun WorkoutStatsPages(
                     }
                 }
             }
+        }
+        // Faint down chevron while there is a page below (tap = go down).
+        if (pager.currentPage < STATS_PAGES - 1) {
+            PageArrow(
+                up = false,
+                onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding)
+            )
         }
         PageDots(
             count = STATS_PAGES,

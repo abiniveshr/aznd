@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.FilterChip
@@ -47,6 +46,9 @@ import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.streaks.StreakWithCount
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
+import androidx.compose.ui.draw.rotate
 
 /**
  * One dashboard page's widgets: their options (size, what they show), removing them, and their
@@ -170,10 +172,10 @@ internal fun WidgetRow(
                 )
             }
             IconButton(onClick = onToggle) {
-                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = if (expanded) "Close options" else "Open options")
+                Icon(Icons.Default.ExpandMore, contentDescription = if (expanded) "Close options" else "Open options", modifier = Modifier.rotate(rememberChevronRotation(expanded)))
             }
         }
-        if (expanded) {
+        ExpandableContent(expanded = expanded) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, bottom = Space.md),
                 verticalArrangement = Arrangement.spacedBy(Space.md)

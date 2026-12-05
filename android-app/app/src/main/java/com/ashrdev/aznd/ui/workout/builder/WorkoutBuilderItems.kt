@@ -1,7 +1,5 @@
 package com.ashrdev.aznd.ui.workout.builder
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +60,8 @@ import com.ashrdev.aznd.ui.workout.exercise.ExercisePicker
 import com.ashrdev.aznd.ui.workout.exercise.MuscleBadge
 import com.ashrdev.aznd.ui.workout.treeConnector
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.common.ExpandableContent
+import com.ashrdev.aznd.ui.common.rememberChevronRotation
 
 /** Everything the builder UI can ask for; BuilderViewModel.actions implements it. All are instant, inline edits. */
 class BuilderActions(
@@ -141,7 +141,7 @@ private fun ExerciseCard(
     val first = card.rows.first()
     val exercise = card.exerciseId?.let { byId[it] }
     var collapsed by rememberSaveable(first.id) { mutableStateOf(false) }
-    val chevron by animateFloatAsState(if (collapsed) 0f else 180f, label = "exerciseChevron")
+    val chevron = rememberChevronRotation(!collapsed)
     Card(modifier = Modifier.fillMaxWidth().then(dragModifier)) {
         Column(modifier = Modifier.padding(Space.lg)) {
             Row(
@@ -180,7 +180,7 @@ private fun ExerciseCard(
                 }
             }
             if (card.exerciseId != null) {
-                AnimatedVisibility(visible = collapsed) {
+                ExpandableContent(expanded = collapsed) {
                     Text(
                         text = setCountText(card),
                         style = MaterialTheme.typography.bodySmall,
@@ -188,7 +188,7 @@ private fun ExerciseCard(
                         modifier = Modifier.padding(top = Space.xs)
                     )
                 }
-                AnimatedVisibility(visible = !collapsed) {
+                ExpandableContent(expanded = !collapsed) {
                     val labels = setLabels(card)
                     val connectors = connectorInfo(card.rows)
                     Column(
