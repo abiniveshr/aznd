@@ -28,6 +28,27 @@ data class FlexCardPreset(
     val isShipped: Boolean get() = shippedKey != null
 }
 
+/** The sections the preset lists are split into, in the order they are shown. */
+enum class FlexPresetGroup(val label: String) {
+    COMPARISONS("Comparisons"), SCREEN_SHARES("Screen shares"), SUMMARIES("Summaries")
+}
+
+/**
+ * The section of this preset. A preset that fits several goes in the first that applies of: Screen shares (assigned to at least one screen,
+ * [menus] not empty), Comparisons (a Before / after container that is on, or the "Lift vs lift" preset, which compares two lifts without one),
+ * Summaries (the rest).
+ */
+val FlexCardPreset.group: FlexPresetGroup
+    get() = when {
+        menus.isNotEmpty() -> FlexPresetGroup.SCREEN_SHARES
+        shippedKey == "lift_vs_lift" || spec.blocks.any { it.enabled && it.type == FlexBlockType.COMPARE } -> FlexPresetGroup.COMPARISONS
+        else -> FlexPresetGroup.SUMMARIES
+    }
+
+/** [this] split into the sections of [FlexPresetGroup] (in their order, a section with no preset left out), each keeping the list's order. */
+fun List<FlexCardPreset>.inGroups(): List<Pair<FlexPresetGroup, List<FlexCardPreset>>> =
+    FlexPresetGroup.entries.mapNotNull { g -> filter { it.group == g }.takeIf { it.isNotEmpty() }?.let { g to it } }
+
 /** How many earlier versions of a preset are kept for undo. */
 const val FLEX_PRESET_HISTORY = 3
 

@@ -6,7 +6,8 @@ package com.ashrdev.aznd.ui.common.tiling
  * The old rule hid the last block in reading order, again and again, until nothing was clipped. That throws away
  * a closing paragraph and a photo alike, and sometimes the last block is not what is in the way. [choose] gives
  * blocks up in the order people miss them least: text first, then statistics, then titles, drawables last, and
- * within a kind the later in reading order first. A title that opens the card (the banner) is the last title to go.
+ * within a kind the later in reading order first. The card's first title (wherever it sits: a photo may come above
+ * it) is the last title to go, and the old rule never takes it.
  * A drawable (calendar, graph, snapshot, photo) is only hidden when no other block's removal lowers the clipped count.
  *
  * The caller lays the card out; [choose] only sees how many blocks are clipped for a list of shown blocks.
@@ -25,16 +26,17 @@ package com.ashrdev.aznd.ui.common.tiling
 object TileHide {
 
     /** The old rule: hide the last block while that strictly lowers the clipped count. Returns the ids hidden, in order. */
-    fun trailing(order: List<Int>, cutsOf: (List<Int>) -> Int): List<Int> {
+    fun trailing(order: List<Int>, cutsOf: (List<Int>) -> Int, keeps: (Int) -> Boolean = { false }): List<Int> {
         var shown = order
         if (shown.size < 2) return emptyList()
         var cuts = cutsOf(shown)
         val hide = ArrayList<Int>()
         while (cuts > 0 && shown.size > 1) {
-            val fewer = shown.dropLast(1)
+            val victim = shown.lastOrNull { !keeps(it) } ?: break
+            val fewer = shown.filter { it != victim }
             val next = cutsOf(fewer)
             if (next >= cuts) break
-            hide += shown.last()
+            hide += victim
             shown = fewer
             cuts = next
         }
@@ -53,6 +55,8 @@ object TileHide {
         var asked = 0
         fun cuts(l: List<Int>): Int = memo.getOrPut(l) { cutsOf(l) }
         fun known(l: List<Int>) = memo.containsKey(l)
+        val opening = order.firstOrNull { kindOf(it) == TileKind.TITLE }
+        val keeps = { id: Int -> id == opening }
         val known0 = cuts(order)
         asked++
         if (known0 == 0) return emptyList()
@@ -66,7 +70,7 @@ object TileHide {
             var bestId = -1
             var bestShown: List<Int>? = null
             for (group in 0..1) {
-                val pool = ranked(shown, kindOf).filter { (kindOf(it) == TileKind.DRAWABLE) == (group == 1) }
+                val pool = ranked(shown, kindOf, opening).filter { (kindOf(it) == TileKind.DRAWABLE) == (group == 1) }
                 for (id in pool) {
                     val fewer = shown.filter { it != id }
                     if (!known(fewer)) {
@@ -88,13 +92,13 @@ object TileHide {
             shown = bestShown
             cur = bestCuts
         }
-        if (exhausted) return trailing(order, ::cuts)
+        if (exhausted) return trailing(order, ::cuts, keeps)
         if (hide.isEmpty()) return hide
         fun drawables(l: List<Int>) = l.count { kindOf(it) == TileKind.DRAWABLE }
         if (cur == 0 && hide.size == 1 && drawables(hide) == 0) return hide
-        val firstStep = memo[order.dropLast(1)]
+        val firstStep = memo[order.filter { it != (order.lastOrNull { id -> !keeps(id) }) }]
         if (firstStep != null && firstStep >= known0) return hide
-        val old = trailing(order, ::cuts)
+        val old = trailing(order, ::cuts, keeps)
         val oldCuts = cuts(order.filter { it !in old })
         val oldWins = when {
             oldCuts != cur -> oldCuts < cur
@@ -105,10 +109,10 @@ object TileHide {
     }
 
     /** The shown blocks, the one given up first first: by kind, then the later in reading order first. */
-    private fun ranked(shown: List<Int>, kindOf: (Int) -> TileKind): List<Int> =
+    private fun ranked(shown: List<Int>, kindOf: (Int) -> TileKind, opening: Int?): List<Int> =
         shown.indices.sortedWith(
             compareBy<Int> { rank(kindOf(shown[it])) }
-                .thenBy { if (it == 0 && kindOf(shown[it]) == TileKind.TITLE) 1 else 0 }
+                .thenBy { if (shown[it] == opening) 1 else 0 }
                 .thenByDescending { it }
         ).map { shown[it] }
 

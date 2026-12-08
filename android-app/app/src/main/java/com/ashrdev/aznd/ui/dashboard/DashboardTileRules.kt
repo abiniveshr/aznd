@@ -15,7 +15,6 @@ object DashboardTileRules : TileRules {
     override val resizeSnap = 0.03f
     override val dropGapReach = 16f
     override val swapShare = 0.18f
-    override val snapReach = 8f
 
     override val splitLow = 0.25f
     override val splitHigh = 0.75f

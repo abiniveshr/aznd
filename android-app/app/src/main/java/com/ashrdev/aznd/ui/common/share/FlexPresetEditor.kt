@@ -2,6 +2,8 @@
 
 package com.ashrdev.aznd.ui.common.share
 
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.ashrdev.aznd.ui.common.TaperLineControls
 import com.ashrdev.aznd.ui.theme.BorderKind
 import android.net.Uri
@@ -37,6 +39,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,8 +51,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
@@ -56,16 +58,16 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Widgets
@@ -84,6 +86,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,16 +109,17 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.ashrdev.aznd.ui.common.BarPage
+import com.ashrdev.aznd.ui.common.BackStep
 import com.ashrdev.aznd.ui.common.FillCopySource
 import com.ashrdev.aznd.ui.common.FillEditor
 import com.ashrdev.aznd.ui.common.ReorderableItem
+import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.ScreenScaffold
+import com.ashrdev.aznd.ui.common.rememberSubPageBar
 import com.ashrdev.aznd.ui.common.dragReorderHandle
 import com.ashrdev.aznd.ui.common.dragReorderOnLongPress
 import com.ashrdev.aznd.ui.common.rememberImagePicker
 import com.ashrdev.aznd.ui.common.rememberReorderState
-import com.ashrdev.aznd.ui.common.rememberSubPageBar
 import com.ashrdev.aznd.ui.common.saveImageToDevice
 import com.ashrdev.aznd.ui.components.Button
 import com.ashrdev.aznd.ui.components.Card
@@ -139,18 +143,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 
 /** Left to right: how the poster looks, the poster itself, its list of cards. Opens on the middle one. */
+private const val FIT_DELAY_MS = 600L
+
+/** Text sizes (a slider) that come this close together are one change: the plan, the room and the arranging wait for the pause. */
+private const val TEXT_IDLE_MS = 150L
+
+/** A plan waits this long for a newer change (a slider's tick) before it is made; the plan on screen stays meanwhile. */
+private const val PLAN_PAUSE_MS = 30L
+
+/** The editor's pages, left to right; it opens on the Poster. */
 private val FlexEditorPages = listOf(
     BarPage("Look", Icons.Default.Palette),
     BarPage("Poster", Icons.Default.Dashboard),
     BarPage("Cards", Icons.Default.Widgets)
 )
+private const val PAGE_LOOK = 0
 private const val PAGE_POSTER = 1
-
-private const val FIT_DELAY_MS = 600L
+private const val PAGE_CARDS = 2
 
 /**
  * The block as far as the layout fit cares: zoom, move and the box in free mode do not change a tile's shape, so they
@@ -166,9 +181,26 @@ private fun fitKeyOf(spec: FlexSpec): Any {
     val st = spec.style
     val blocks = spec.blocks.sortedBy { it.id }.map { fitBlockOf(it) }
     return listOf(
-        blocks, st.aspect, st.moduleScale, st.textScale, st.font, st.padding, st.paddingV, st.spacing, st.panelPadding, st.panel,
+        blocks, st.aspect, st.moduleScale, st.text, st.font, st.padding, st.paddingV, st.spacing, st.panelPadding, st.panel,
         st.watermark && st.watermarkText.isNotBlank(), st.posterStyleId, FlexPosterStyles.stamp(st.posterStyleId)
     )
+}
+
+/**
+ * [fitKeyOf] without the sizes a slider sets (the text sizes and the Card size): a slider never sets off the automatic re-tiling after a
+ * pause. The text sizes are arranged for by their own fit (see the Text effect in [FlexPresetEditor]), the Card size by the plan itself.
+ */
+private fun rescueKeyOf(spec: FlexSpec): Any =
+    fitKeyOf(spec.copy(style = spec.style.copy(moduleScale = FLEX_MODULE_DEFAULT, text = FlexTextScales())))
+
+/** A plan with what it was made for: [shape] is the layout shape ([layoutShapeOf]) of [spec], which the plan is of. */
+private class PlanFor(val shape: FlexSpec, val spec: FlexSpec, val plan: FlexPlan)
+
+/** [sp] with the text size of [type] (null: every kind, keeping their ratios, so that they average [v]) set to [v]. */
+private fun withTextSize(sp: FlexSpec, type: FlexTextType?, v: Float): FlexSpec {
+    val t = sp.style.text
+    val next = if (type == null) t.times(v / t.mean.coerceAtLeast(0.01f)) else t.sized(type, v)
+    return sp.copy(style = sp.style.copy(text = next))
 }
 
 /**
@@ -195,11 +227,24 @@ private fun contentKeyOf(spec: FlexSpec): Any =
     spec.blocks.map { listOf(it.id, it.type, it.enabled, it.limit, it.stat, it.keys, it.graph, it.time, it.focus, it.measure, it.cal) }
 
 /**
- * The preset editor: the poster maker for one [FlexCardPreset]. Three swipeable pages, also tabs in the bottom bar:
- * Look (colours, text, background), Poster (the live poster; tap a card on it and its settings open under it) and
- * Cards (the list of cards to reorder and switch on or off, with the Add button that opens the Add screen). It works
- * on sample content, so every card shows something. Save sits in the top bar and stores the preset
- * (a new one asks for its name first); leaving with unsaved changes asks first.
+ * The preset editor: the poster maker for one [FlexCardPreset]. At the top the bar has Undo and Redo, and (editing) Discard and Save,
+ * or (Use screen) Share and More; a tap on the title renames the preset. Three pages swipe sideways (the bottom bar's tabs follow
+ * them, Poster first): Look, Poster, Cards.
+ * Look: the poster shown on top (pinch to zoom, nothing else) and under it the poster tool strip (Style, Colours, Layout, Text,
+ * Spacing); a tool opens one small panel between the poster and the strip (a header with the tool's name, a reset arrow that puts
+ * only that tool's style fields back to the defaults, and Done), opening at a peek, its handle pulled to half or the whole area and
+ * pulled down it closes.
+ * Poster: the live poster (tap, drag and pinch it; a double tap on a Title or Text card opens its text) with one round floating
+ * button (Best fit, or Tile it in a Free poster); on the selected card a pill with Duplicate and Delete (Delete is at once, with an
+ * Undo bar) and the strip of that card's tools (Data, Inside, Content, Dates, Style, Layout, whichever it has, and Nudge, the move
+ * and resize pads), led by a chip with the card's name (and "In Before / after" to go up to the container), with the same one panel.
+ * With no card selected there is no strip. Selecting a card opens no panel; another card keeps the open tool if it has it.
+ * Cards: Add at the head over the list of the poster's cards (see [FlexCardsPage]); Add opens the Add view in place, and picking a
+ * card or adding one goes to the Poster page with it selected.
+ * The pages swipe except on the Poster page while a card is selected on a Free poster, while a card or a resize is being dragged,
+ * and while a panel's handle is held. It works on sample content, so every card shows something. Save stores the preset (a new one
+ * asks for its name first); leaving with unsaved changes asks first. Back goes one step: the open panel, the Add view, the selected
+ * card (a card inside a container goes to the container), a side page back to Poster, the screen.
  * [initial] is null for a new preset (it starts from the blank card), else the preset to edit; one with an id of 0 or
  * less is not stored yet.
  *
@@ -208,10 +253,16 @@ private fun contentKeyOf(spec: FlexSpec): Any =
  * the preset's own (layout edits apply to it, it is what "Update preset to current" stores) and the one drawn, which
  * is the first with the choices applied ([bound]). A card that needs data and has none yet is an empty slot: it is drawn as an
  * empty photo card with a + (opens [FlexFillDialog] to choose its data) and a delete button (takes the card off this poster; the
- * stored preset changes only with Update preset to current). Share opens the Export screen, after asking what to do with empty
+ * stored preset changes only with Update preset to current). Share opens the share sheet, after asking what to do with empty
  * cards; Update preset to current stores the layout, look and card options (not the choices) as the preset's new spec
- * ([onSaved] gets it, the screen stays); a card's choices are changed under the poster (Data) while it is selected. Only this
+ * ([onSaved] gets it, the screen stays); a card's choices are changed in its Data tool while it is selected. Only this
  * mode has Share. Leaving with layout changes asks first. [onKept] says an export was added to the Saved page.
+ *
+ * With [quick] the Use screen opens as the quick-share screen ([FlexQuickPage]): the poster large and not editable, the size chips, the
+ * [templates] carousel of a screen share and one Share button; the top bar has More and an "Edit & share" button under Share switches this same editor to the full one (keeping
+ * every change and the undo history). Back from the full editor returns to it, back from it leaves ([onClose]) without asking,
+ * unless the full editor was opened. When Share finds empty cards the dialog offers to share without them (a copy for the share sheet;
+ * the poster is not changed), to remove them, or to go back. A Story poster can show its safe zone guides (More > Story safe zones).
  */
 @Composable
 internal fun FlexPresetEditor(
@@ -232,7 +283,25 @@ internal fun FlexPresetEditor(
      * Screen share only: where the share started (a [initial] that is an assigned preset filled with the item). Fills the cards
      * turned on or added here with what the screen supplies, and gives "Save layout to <preset name>" on the Use screen.
      */
-    share: FlexShareContext? = null
+    share: FlexShareContext? = null,
+    /**
+     * Use screen only: opens on the quick-share screen ([FlexQuickPage]) instead of the full editor. The "Edit & share" button
+     * switches this same editor to the full one (all changes and the undo history are kept); back from the full editor returns to
+     * the quick screen, back from the quick screen leaves ([onClose]).
+     */
+    quick: Boolean = false,
+    /** Screen share only: the presets assigned to the screen, shown as the quick screen's template carousel when there are two or more. */
+    templates: List<FlexCardPreset> = emptyList(),
+    /** Quick screen: a template of the carousel was picked (or swiped to); gets the poster's current size so it carries over. */
+    onSwitchTemplate: (FlexCardPreset, FlexAspect) -> Unit = { _, _ -> },
+    /** Quick screen: "All presets…", the carousel's last tile, opens the full list; null shows no such tile. */
+    onAllPresets: (() -> Unit)? = null,
+    /**
+     * Screen share only: the start worked out ahead ([flexPrepareStart]; [initial] and [initialBindings] are its spec and bindings). The editor
+     * takes its content as loaded, treats the spec as already fitted (no fit on opening, so there are no unsaved changes) and the quick
+     * screen shows its picture until the poster's own pictures are loaded.
+     */
+    prepared: FlexPrepared? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -257,7 +326,9 @@ internal fun FlexPresetEditor(
     /** The person's data choices (Use screen only). */
     var bindings by remember { mutableStateOf(initialBindings) }
     val contentKey = spec?.let { contentKeyOf(it) }
-    val content by produceState<FlexContent?>(null, use, contentKey, bindings) {
+    val content by produceState<FlexContent?>(prepared?.content, use, contentKey, bindings) {
+        // A prepared start already has its content: it is loaded again only once the spec or the choices are not the starting ones.
+        if (prepared != null && value === prepared.content && spec == startSpec && bindings === initialBindings) return@produceState
         value = if (use) {
             val sp = spec
             if (sp == null) null else runCatching {
@@ -284,32 +355,79 @@ internal fun FlexPresetEditor(
     val startName = initial?.name.orEmpty()
     var name by remember { mutableStateOf(startName) }
     /** True from opening until the card's first automatic fit is done: that fit is part of the starting card, not an edit. */
-    var settling by remember { mutableStateOf(true) }
+    var settling by remember { mutableStateOf(prepared == null) }
 
     val assets = rememberFlexAssets(shown, content)
     // The layout of the card as it is right now: its height, shrink, block positions, what is hidden or cut off.
     val layoutShape = remember(shown) { shown?.let { layoutShapeOf(it) } }
-    val plan = remember(layoutShape, content, assets) {
+    // The plan is made off the main thread; the one on screen stays until the next is ready, and what is drawn is the poster that plan is of.
+    val planned = produceState<PlanFor?>(null, layoutShape, content, assets) {
         val sp = shown
         val ct = content
-        if (sp != null && ct != null) FlexPainter.plan(sp, ct, assets) else null
-    }
+        val shape = layoutShape
+        if (sp == null || ct == null || shape == null) {
+            value = null
+            return@produceState
+        }
+        if (value != null) delay(PLAN_PAUSE_MS)
+        value = PlanFor(shape, sp, withContext(Dispatchers.Default) { FlexPainter.plan(sp, ct, assets) })
+    }.value
+    val plan = planned?.plan
+    /** The poster to draw with [plan]: the current one when only colours changed since the plan, else the one the plan was made for. */
+    val drawnSpec = planned?.let { if (it.shape == layoutShape) shown else it.spec }
     /** The card selected on the poster (its settings are open under the poster while one is). */
     var selectedBlock by remember { mutableStateOf<Int?>(null) }
-    /** The Add screen is open (it replaces the pages). */
+    /** The tool whose panel is open above the strip (a poster tool, or a tool of the selected card); null = no panel. */
+    var openTool by remember { mutableStateOf<FlexTool?>(null) }
+    /** How far the panel is open (a peek, half, the whole area). */
+    var sheetLevel by remember { mutableStateOf(FlexSheetLevel.PEEK) }
+    /** Look page: the poster tool whose panel is open (null: none) and how far it is open. */
+    var lookTool by remember { mutableStateOf<FlexTool?>(null) }
+    var lookLevel by remember { mutableStateOf(FlexSheetLevel.PEEK) }
+    /** Cards page: the Add view is showing in place of the list. */
     var adding by remember { mutableStateOf(false) }
-    /** The Export screen is open (Use screen; it replaces the pages). */
-    var exporting by remember { mutableStateOf(false) }
+    /** The photo card a card added from the Add view goes on (the photo card's "Add on this photo"); null = an ordinary add. */
+    var addOnPhoto by remember { mutableStateOf<Int?>(null) }
+    /** A card, a resize or a panel handle is being dragged: the pages do not swipe meanwhile. */
+    var pagerBusy by remember { mutableStateOf(false) }
+    val pagerState = rememberPagerState(initialPage = PAGE_POSTER, pageCount = { FlexEditorPages.size })
+    val bar = rememberSubPageBar(pagerState, FlexEditorPages)
+    /** A Title or Text card that was double-tapped on the poster: its text opens (and takes the keyboard) once it is selected. */
+    var pendingEdit by remember { mutableStateOf<Int?>(null) }
+    /** The open Content panel puts the keyboard in the card's text field (the double tap). */
+    var focusText by remember { mutableStateOf(false) }
+    /** Which deletion the "Card deleted" bar is for (null: no bar); a new deletion starts the bar again. */
+    var deletedToken by remember { mutableStateOf<Long?>(null) }
+    /** The share sheet is open (Use screen). */
+    var sharing by remember { mutableStateOf(false) }
     /** Share was tapped while a card on the poster is empty: the dialog that offers to remove them is open. */
     var askEmpty by remember { mutableStateOf(false) }
     /** The empty card the + on the poster was tapped for: its data is being chosen ([FlexFillDialog]). */
     var fillFor by remember { mutableStateOf<Int?>(null) }
     var moreMenu by remember { mutableStateOf(false) }
-    /** Set after a card was added: once the pages are back, go to the Poster page. */
-    var goPoster by remember { mutableStateOf(false) }
-    /** Selects a card (its settings open); an empty card has none yet, so its data is asked instead. */
+    /** Use screen: the quick-share screen is showing (see [quick]); "Edit & share" turns it off, back from the full editor turns it on. */
+    var quickMode by rememberSaveable { mutableStateOf(quick) }
+    val quickNow = use && quickMode
+    /** True once the full editor was opened from the quick screen: leaving then asks about unsaved changes like any Use screen. */
+    var openedFull by remember { mutableStateOf(false) }
+    /** Use screen: draws the Story safe zone guides over a Story poster (only on the screen, never in the export). */
+    var safeZones by rememberSaveable { mutableStateOf(true) }
+    /** Share was chosen with "Share without them": the poster as drawn without its empty cards, what is stored with the picture and its choices. */
+    var shareCopy by remember { mutableStateOf<ShareCopy?>(null) }
+    /**
+     * Selects a card (the strip shows its tools; no panel opens by itself); an empty card has no settings yet, so its data is
+     * asked instead. A full panel gives the poster back so the card can be seen.
+     */
     fun select(id: Int?) {
-        if (id != null && id in emptyIds) fillFor = id else selectedBlock = id
+        if (id != null && id in emptyIds) {
+            fillFor = id
+        } else {
+            if (id != null && sheetLevel == FlexSheetLevel.FULL) sheetLevel = FlexSheetLevel.HALF
+            selectedBlock = id
+            focusText = false
+            // A card picked on another page is shown on the Poster page.
+            if (id != null && pagerState.currentPage != PAGE_POSTER) scope.launch { pagerState.animateScrollToPage(PAGE_POSTER) }
+        }
     }
 
     // Everything done to the card on this screen can be undone and redone (from the drop-down over the card).
@@ -317,7 +435,11 @@ internal fun FlexPresetEditor(
     // The poster's content budget: a change that would take the poster past what it can hold (a card added or turned on,
     // more items, a bigger size, a smaller poster ...) is not made, and the person is told it cannot fit any more.
     var full by remember { mutableStateOf(false) }
+    // A slider or a dragged handle that runs into the budget gives one short buzz, not the dialog: it stays at the last value that fitted.
+    val haptic = LocalHapticFeedback.current
+    val lastRefusedAt = remember { LongArray(1) }
     /**
+     * [continuous] changes (sliders, dragged handles) that do not fit are refused with a buzz instead of the dialog.
      * [join]: the change belongs to the undo step before it (best fit following the change that set it off). [force]:
      * not held to the content budget (fits, which never add content, and putting the preset's card back).
      */
@@ -346,7 +468,14 @@ internal fun FlexPresetEditor(
             val added = next.blocks.filter { it.id !in known && it.enabled }.map { it.id }.toSet()
             val off = if (added.isEmpty()) null else next.copy(blocks = next.blocks.map { if (it.id in added) it.copy(enabled = false) else it })
             if (off == null || FlexPainter.refuses(view(before), view(off), ct, assets)) {
-                full = true
+                if (continuous) {
+                    // One buzz per refused run: the refusals of one drag follow each other closely, a new drag after a pause buzzes again.
+                    val now = System.currentTimeMillis()
+                    if (now - lastRefusedAt[0] > REFUSED_RUN_GAP_MS) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    lastRefusedAt[0] = now
+                } else {
+                    full = true
+                }
                 return false
             }
             next = off
@@ -391,21 +520,36 @@ internal fun FlexPresetEditor(
         val newId = sp.nextBlockId()
         if (tryCommit(sp.withDuplicate(id, newId))) duplicated = newId
     }
-    /** The card whose Delete on the poster is waiting for the answer to "Delete this card?". */
-    var deleteFor by remember { mutableStateOf<Int?>(null) }
-    /** Delete on the poster, after the question: the same as Delete in the card's settings. */
+    /**
+     * Delete, from the pill on the poster, the Cards list and a container's Inside rows: at once, with a bar that offers Undo for a few
+     * seconds (the editor's own undo).
+     */
     fun deleteCard(id: Int) {
+        // A card inside a container goes back to the container's tools.
+        val container = spec?.blocks?.firstOrNull { it.id == id }?.parent?.takeIf { it != 0 }
         update { it.withoutBlock(id) }
-        select(null)
+        select(container)
+        deletedToken = System.nanoTime()
     }
 
-    var fittedKey by remember { mutableStateOf<Any?>(null) }
-    fun markFitted(sp: FlexSpec?) {
-        if (sp != null) fittedKey = fitKeyOf(view(sp))
+    // A prepared start is already fitted: its fit key is the fitted one, so nothing is fitted again on opening.
+    var fittedKey by remember {
+        mutableStateOf<Any?>(if (prepared != null) spec?.let { rescueKeyOf(it.bound(initialBindings)) } else null)
     }
+    fun markFitted(sp: FlexSpec?) {
+        if (sp != null) fittedKey = rescueKeyOf(view(sp))
+    }
+    // Look > Text. The kind of text the slider sizes (null: all text); the most the poster takes of a kind (worked out when the sizes pause);
+    // the poster the text sizes are held against (the one when they last paused: a size is never drawn smaller than there); and whether the
+    // next change is an undo or redo, which brings its own arrangement and is not fitted again.
+    var textType by remember { mutableStateOf<FlexTextType?>(null) }
+    var textMax by remember { mutableStateOf<Pair<FlexTextType?, Float>?>(null) }
+    var textBase by remember { mutableStateOf<FlexSpec?>(null) }
+    val skipTextFit = remember { BooleanArray(1) }
     fun undo() {
         val now = spec ?: return
         history.undo(now)?.let {
+            skipTextFit[0] = true
             spec = it
             markFitted(it)
         }
@@ -413,16 +557,11 @@ internal fun FlexPresetEditor(
     fun redo() {
         val now = spec ?: return
         history.redo(now)?.let {
+            skipTextFit[0] = true
             spec = it
             markFitted(it)
         }
     }
-
-    /** Undo and Redo for the pages that have no poster menu of their own (Look, Cards), as the floating menu of the Poster page. */
-    val undoRedo = listOf(
-        FlexMenuAction(Icons.AutoMirrored.Filled.Undo, "Undo", history.canUndo) { undo() },
-        FlexMenuAction(Icons.AutoMirrored.Filled.Redo, "Redo", history.canRedo) { redo() }
-    )
 
     var aligning by remember { mutableStateOf(false) }
     var fitAgain by remember { mutableStateOf(false) }
@@ -449,7 +588,7 @@ internal fun FlexPresetEditor(
                 aligning = false
             }
             val stale = spec != sp
-            run.finish(if (fixed != null && !stale) ({ if (spec == sp) commit(fixed, join = join, force = true) }) else null)
+            run.finish(if (fixed != null && !stale) ({ if (spec == sp) commit(fixed, join = join, force = settling || join) }) else null)
             if (fitAgain || (fixed != null && stale)) {
                 fitAgain = false
                 rescue(join = true)
@@ -532,7 +671,7 @@ internal fun FlexPresetEditor(
         }
     }
 
-    var alignOnOpen by remember { mutableStateOf(true) }
+    var alignOnOpen by remember { mutableStateOf(prepared == null) }
     LaunchedEffect(spec != null, content, assets, alignOnOpen) {
         if (!alignOnOpen || spec == null || content == null || !assets.ready) return@LaunchedEffect
         alignOnOpen = false
@@ -570,13 +709,65 @@ internal fun FlexPresetEditor(
             .mapNotNull { b -> share.supplyFor(b, exerciseName)?.let { b.id to it } }.toMap()
         if (supplied.isNotEmpty()) bindings = bindings.adding(sp, supplied)
     }
-    val fitKey = shown?.let { fitKeyOf(it) }
+    val fitKey = shown?.let { rescueKeyOf(it) }
     LaunchedEffect(fitKey, assets.ready) {
         val key = fitKey ?: return@LaunchedEffect
         if (alignOnOpen || !assets.ready || content == null || key == fittedKey) return@LaunchedEffect
         delay(FIT_DELAY_MS)
         fittedKey = key
-        fitByItself(join = true)
+        // Only a poster that is broken (a card hidden or cut) is arranged again, as a step of its own.
+        fitByItself(join = false)
+    }
+
+    /**
+     * A text size is a request: it is kept at or under what the poster can take (the mark on the slider, [textMax]) and the cards give up
+     * room for it when the sizes pause (the effect below). Not held to the content budget: a size adds no content.
+     */
+    fun setTextSize(type: FlexTextType?, v: Float) {
+        val sp = spec ?: return
+        val now = if (type == null) sp.style.text.mean else sp.style.text.of(type)
+        val cap = textMax?.takeIf { it.first == type }?.second
+        var next = (v * 100f).roundToInt() / 100f
+        if (cap != null && next > now) next = min(next, max(cap, now))
+        if (next == now) return
+        commit(withTextSize(sp, type, next), continuous = true, force = true)
+    }
+    val textOpen = lookTool == FlexTool.TEXT
+    val textKey = shown?.let { listOf(it.style.text, rescueKeyOf(it), textType, textOpen) }
+    LaunchedEffect(textKey, assets.ready) {
+        val sp = spec ?: return@LaunchedEffect
+        val ct = content ?: return@LaunchedEffect
+        if (alignOnOpen || !assets.ready || settling) return@LaunchedEffect
+        val held = textBase ?: sp
+        val undone = skipTextFit[0]
+        skipTextFit[0] = false
+        if (!textOpen && (undone || sp.style.text == held.style.text)) {
+            textBase = sp
+            return@LaunchedEffect
+        }
+        delay(TEXT_IDLE_MS)
+        val snapshot = assets
+        val drawn = view(sp)
+        val type = textType
+        fun sizeOf(s: FlexSpec) = if (type == null) s.style.text.mean else s.style.text.of(type)
+        val result = withContext(Dispatchers.Default) {
+            runCatching {
+                val refs = FlexPainter.textReferences(view(held), ct, snapshot)
+                val changed = !undone && drawn.style.text != view(held).style.text
+                val fitted = if (changed) FlexPainter.fitText(drawn, refs, ct, snapshot) else drawn
+                val room = if (textOpen) FlexPainter.textRoom(refs, { v -> withTextSize(fitted ?: drawn, type, v) }, sizeOf(fitted ?: drawn), FLEX_TEXT_MAX, ct, snapshot) else null
+                Triple(fitted, room, refs)
+            }.getOrNull()
+        } ?: return@LaunchedEffect
+        if (spec != sp) return@LaunchedEffect
+        val (fitted, room, _) = result
+        if (room != null) textMax = type to room
+        var next: FlexSpec? = null
+        if (fitted != null && fitted != drawn) next = rebaseSpec(fitted, drawn, sp)
+        // A size over what the poster takes (nothing arranges it) stops at that: the one move the thumb makes by itself.
+        if (fitted == null && room != null && sizeOf(sp) > room + 0.004f) next = withTextSize(sp, type, room)
+        if (next != null) commit(next, force = true)
+        textBase = spec
     }
 
     val picker = rememberImagePicker(aspect = null, outputWidth = 1600, outputHeight = 1600) { uri ->
@@ -592,8 +783,6 @@ internal fun FlexPresetEditor(
         update { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == id) it.copy(keys = listOf(picked), text = "") else it }) }
     }
 
-    val pagerState = rememberPagerState(initialPage = PAGE_POSTER, pageCount = { FlexEditorPages.size })
-    val bar = rememberSubPageBar(pagerState, FlexEditorPages)
     val ready = spec != null && content != null
 
     val stored = initial != null && initial.id > 0
@@ -681,142 +870,141 @@ internal fun FlexPresetEditor(
         nameDialog = mode
     }
     fun requestClose() {
-        if (dirty) askDiscard = true else onClose()
-    }
-
-    // After a card was added the Add screen is gone and the pages are back: show the poster with the new card selected.
-    LaunchedEffect(adding, goPoster) {
-        if (goPoster && !adding) {
-            goPoster = false
-            pagerState.scrollToPage(PAGE_POSTER)
+        if (use && quick && !quickMode) {
+            // Back from the full editor goes to the quick-share screen, keeping every change.
+            selectedBlock = null
+            openTool = null
+            focusText = false
+            quickMode = true
+        } else if (dirty && !(quickNow && !openedFull)) {
+            // The quick screen only changes the size (and fills cards): nothing is lost by leaving it, so nothing is asked.
+            askDiscard = true
+        } else {
+            onClose()
         }
     }
+    /** Share was tapped: a poster with an empty card is not shared as it is (see [FLEX_EMPTY_CARDS_MESSAGE]); the person is asked first. */
+    fun startShare() {
+        if (emptyIds.isNotEmpty()) askEmpty = true else sharing = true
+    }
 
-    // Back first puts away the selected card (its settings), and only then leaves.
-    BackHandler(enabled = !adding && !exporting) { if (selectedBlock != null) selectedBlock = null else requestClose() }
-    val addSpec = shown
-    val addContent = content
-    if (exporting && addSpec != null && addContent != null && initial != null) {
-        FlexExportScreen(
-            spec = addSpec,
-            content = addContent,
-            presetId = initial.id,
-            presetName = initial.name,
-            bindings = bindings,
-            onKept = onKept,
-            onBack = { exporting = false },
-            onHome = onHome,
-            onOpenSettings = onOpenSettings,
-            rememberChoices = !screenFlow
-        )
-    } else if (adding && addSpec != null && addContent != null) {
-        FlexAddPage(
-            spec = addSpec,
-            content = addContent,
-            onAdd = { draft, newId ->
-                // A refused add leaves the poster as it was (the full dialog tells why) and the popup open.
-                val done = tryCommit(rebaseSpec(draft, addSpec, spec ?: addSpec))
-                if (done) {
-                    select(newId)
-                    adding = false
-                    goPoster = true
+    // Back: the open panel and the selected card first, then the screen. The steps are registered inside the scaffold below.
+    BackHandler(enabled = true) { requestClose() }
+    val openCard = selectedBlock?.takeIf { id -> spec?.blocks?.any { it.id == id } == true }
+    // What every colour row of the editor offers besides the quick swatches: the colours already on the poster and those of its photo.
+    val posterColours = remember(shown) { shown?.let { flexPosterColours(it.style) }.orEmpty() }
+    val photoUri = remember(shown, content) { flexColourPhotoOf(shown, content) }
+    val photoColours by produceState(emptyList<Int>(), photoUri) {
+        value = photoUri?.let { uri ->
+            withContext(Dispatchers.Default) {
+                runCatching { FlexBitmaps.load(context, uri, 96)?.let { flexDominantColours(it) } }.getOrNull()
+            }
+        }.orEmpty()
+    }
+    val colourSources = remember(posterColours, photoColours) { FlexColourSources(posterColours, photoColours) }
+    /** Use screen: the ⋮ button and its menu (update or save the layout, the Story safe zones guide). */
+    val moreButton: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { moreMenu = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = "More")
+            }
+            DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                if (screenFlow) {
+                    val target = layoutTarget
+                    DropdownMenuItem(
+                        text = { Text("Save layout to ${target?.name.orEmpty()}") },
+                        enabled = ready && dirty && target != null,
+                        onClick = {
+                            moreMenu = false
+                            saveToPreset()
+                        }
+                    )
+                } else {
+                    DropdownMenuItem(
+                        text = { Text("Update preset to current") },
+                        enabled = ready && dirty,
+                        onClick = {
+                            moreMenu = false
+                            updatePreset()
+                        }
+                    )
                 }
-                done
-            },
-            onBack = { adding = false },
-            onHome = onHome,
-            onOpenSettings = onOpenSettings,
-            library = if (use) library else null,
-            screens = menuScreens
-        )
-    } else {
+                DropdownMenuItem(
+                    text = { Text("Story safe zones") },
+                    trailingIcon = if (safeZones) ({ Icon(Icons.Default.Check, contentDescription = "On") }) else null,
+                    onClick = {
+                        moreMenu = false
+                        safeZones = !safeZones
+                    }
+                )
+            }
+        }
+    }
+    CompositionLocalProvider(
+        LocalFlexColourSources provides colourSources,
+        LocalFlexDeleteCard provides { id: Int -> deleteCard(id) }
+    ) {
         ScreenScaffold(
             title = name.ifBlank { "New preset" },
-            subtitle = if (use) "Use preset" else "Preset",
+            subtitle = if (quickNow) "Share" else if (use) "Use preset" else "Preset",
+            // Editing: a tap on the title renames the preset.
+            onTitleClick = if (use) null else ({ askName(2) }),
+            subPages = if (quickNow) null else bar,
             onBack = { requestClose() },
             onHome = onHome,
             onOpenSettings = onOpenSettings,
-            subPages = bar,
             topBarActions = {
-                if (use) {
-                    IconButton(enabled = ready && !aligning && !veil.up, onClick = {
-                        // A poster with an empty card is not shared (see FLEX_EMPTY_CARDS_MESSAGE): remove the empty cards or fill them first.
-                        if (emptyIds.isNotEmpty()) askEmpty = true else exporting = true
-                    }) {
-                        Icon(Icons.Default.Share, contentDescription = "Share")
-                    }
-                    Box {
-                        IconButton(onClick = { moreMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More")
-                        }
-                        DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                            if (screenFlow) {
-                                val target = layoutTarget
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text("Save layout to ${target?.name.orEmpty()}")
-                                            if (!dirty) {
-                                                Text(
-                                                    "Nothing changed yet",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    },
-                                    enabled = ready && dirty && target != null,
-                                    onClick = {
-                                        moreMenu = false
-                                        saveToPreset()
-                                    }
-                                )
-                            } else {
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text("Update preset to current")
-                                            if (!dirty) {
-                                                Text(
-                                                    "Nothing changed yet",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    },
-                                    enabled = ready && dirty,
-                                    onClick = {
-                                        moreMenu = false
-                                        updatePreset()
-                                    }
-                                )
-                            }
-                        }
-                    }
+                if (quickNow) {
+                    moreButton()
                 } else {
-                    IconButton(enabled = ready, onClick = { askName(2) }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Rename")
+                    IconButton(enabled = ready && history.canUndo, onClick = { undo() }) {
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
                     }
-                    IconButton(onClick = { requestClose() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Discard")
+                    IconButton(enabled = ready && history.canRedo, onClick = { redo() }) {
+                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
                     }
-                    // A stored preset is saved once something changed; a new one can always be saved (it is not stored yet).
-                    val canSave = ready && (dirty || !stored)
-                    IconButton(
-                        enabled = canSave,
-                        onClick = {
-                            if (!refuseNoMetric()) {
-                                if (stored) save(name.ifBlank { initial?.name.orEmpty() }) else askName(1)
-                            }
+                    if (use) {
+                        IconButton(enabled = ready && !aligning && !veil.up, onClick = { startShare() }) {
+                            Icon(Icons.Default.Share, contentDescription = "Share")
                         }
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = if (canSave || !ready) "Save" else "Save (nothing changed yet)")
+                        moreButton()
+                    } else {
+                        IconButton(onClick = { requestClose() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Discard")
+                        }
+                        // A stored preset is saved once something changed; a new one can always be saved (it is not stored yet).
+                        val canSave = ready && (dirty || !stored)
+                        IconButton(
+                            enabled = canSave,
+                            onClick = {
+                                if (!refuseNoMetric()) {
+                                    if (stored) save(name.ifBlank { initial?.name.orEmpty() }) else askName(1)
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = if (canSave || !ready) "Save" else "Save (nothing changed yet)")
+                        }
                     }
                 }
             }
         ) { padding ->
-            val sp = shown
+            // Back goes one step: the open panel, the Add view, the selected card, a side page back to Poster (the scaffold's own),
+            // then the screen. Registered in the reverse order, since the last one registered runs first.
+            val onPoster = !quickNow && pagerState.currentPage == PAGE_POSTER
+            // Back from a card inside a container goes to the container first.
+            BackStep(active = openCard != null && onPoster) {
+                selectedBlock = spec?.blocks?.firstOrNull { it.id == openCard }?.parent?.takeIf { it != 0 }
+            }
+            BackStep(active = adding && !quickNow && pagerState.currentPage == PAGE_CARDS) {
+                adding = false
+                addOnPhoto = null
+            }
+            BackStep(active = openTool != null && onPoster) {
+                openTool = null
+                focusText = false
+            }
+            BackStep(active = lookTool != null && !quickNow && pagerState.currentPage == PAGE_LOOK) { lookTool = null }
+            val sp = drawnSpec
             val ct = content
             val pl = plan
             if (sp == null || ct == null || pl == null) {
@@ -825,128 +1013,336 @@ internal fun FlexPresetEditor(
                 }
             } else {
                 val bottom = padding.calculateBottomPadding()
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
+                // The selected card: what its data choice is (Use screen), and its tools.
+                val cardBlock = openCard?.let { id -> sp.blocks.firstOrNull { it.id == id } }
+                val choiceBlock = openCard?.let { id ->
+                    val own = spec?.blocks?.firstOrNull { it.id == id }
+                    // A share from a screen: the screen fixes the data it supplies (the session, lifts, workout, streaks
+                    // and day note), so only the title, text, photo and a graph's range are chosen here for those (a
+                    // screen's own photo cards are shown as a photo choice too: the item's pictures and the gallery).
+                    // A card of a kind the screen does not supply is chosen as on Home.
+                    when {
+                        own == null -> null
+                        !screenFlow -> own
+                        own.type == FlexBlockType.PHOTO -> own.copy(text = "")
+                        own.type == FlexBlockType.HEADER || own.type == FlexBlockType.TEXT ||
+                            own.readsMetric || own.dataNeed() == FlexDataNeed.PERIOD -> own
+                        share != null && own.suppliedBy(share.source) -> null
+                        else -> own
+                    }
+                }
+                // The data choice is the card's first tool (Use screen); the card's own tabs follow it.
+                // A card inside a container never asks for dates or sessions (its container does, in Dates).
+                val needsContainer = choiceBlock != null && choiceBlock.parent != 0 &&
+                    choiceBlock.dataNeed().let { it == FlexDataNeed.SESSION || it == FlexDataNeed.PERIOD }
+                val dataTab = use && library != null && choiceBlock != null && choiceBlock.type != FlexBlockType.COMPARE &&
+                    choiceBlock.dataNeed() != null && !needsContainer
+                val cardTabs = cardBlock?.let { flexCardTabs(it, dataTab = dataTab, dataBound = use, photoSlot = slotEdit) }.orEmpty()
+                // The strip: the poster's tools, or the selected card's (one per tab it has, then Nudge; the poster's backdrop photo cannot move).
+                val nudgeable = cardBlock != null && cardBlock.enabled &&
+                    !(cardBlock.type == FlexBlockType.PHOTO && cardBlock.variant == FLEX_PHOTO_BACKGROUND_VARIANT)
+                val tools = if (cardBlock == null) FlexTool.posterTools
+                else cardTabs.map { FlexTool.of(it) } + listOfNotNull(FlexTool.NUDGE.takeIf { nudgeable })
+                val activeTool = openTool?.takeIf { it in tools }
+                // Another card keeps the open tool when it has it; with no such tool (or no card) the panel closes.
+                LaunchedEffect(openCard, tools) {
+                    if (openTool != null && openTool !in tools) {
+                        openTool = null
+                        focusText = false
+                    }
+                }
+                // A double tap on a Title or Text card: its Content tool opens at half height with the text field focused.
+                LaunchedEffect(pendingEdit) {
+                    val id = pendingEdit ?: return@LaunchedEffect
+                    pendingEdit = null
+                    if (openCard == id && FlexTool.CONTENT in tools) {
+                        openTool = FlexTool.CONTENT
+                        if (sheetLevel == FlexSheetLevel.PEEK) sheetLevel = FlexSheetLevel.HALF
+                        focusText = true
+                    }
+                }
+                fun pickTool(tool: FlexTool) {
+                    focusText = false
+                    if (activeTool == tool) {
+                        openTool = null
+                    } else {
+                        openTool = tool
+                    }
+                }
+                val container = cardBlock?.let { c -> sp.blocks.firstOrNull { it.id == c.parent && c.parent != 0 } }
+                if (quickNow) FlexQuickPage(
+                    spec = sp,
+                    content = ct,
+                    assets = assets,
+                    plan = pl,
+                    bottom = bottom,
+                    veiled = veil.up,
+                    sizes = FLEX_QUICK_SIZES +
+                        listOfNotNull(FlexAspect.FREE.takeIf { sp.style.aspect == it || (blueprint ?: initial?.spec)?.style?.aspect == it }),
+                    onSize = { picked -> update { it.copy(style = it.style.copy(aspect = picked)) } },
+                    suggestedAspect = rememberSuggestedAspect(sp, ct, assets),
+                    templates = templates,
+                    currentPresetId = initial?.id ?: 0L,
+                    onTemplate = { picked -> onSwitchTemplate(picked, sp.style.aspect) },
+                    onAllPresets = onAllPresets,
+                    safeZones = safeZones,
+                    onPickEmpty = { id -> fillFor = id },
+                    onRemoveEmpty = { id -> removeEmpty(setOf(id)) },
+                    shareEnabled = ready && !aligning && !veil.up,
+                    onShare = { startShare() },
+                    onEdit = {
+                        openedFull = true
+                        quickMode = false
+                    },
+                    holding = prepared?.bitmap,
+                    peek = if (share != null) ({ other: FlexCardPreset, shape: FlexAspect -> flexPeekPrepared(other, share, shape) }) else null,
+                    prepare = if (share != null && library != null && workoutViewModel != null && streakViewModel != null) {
+                        // Typed first: a lambda inside an if-expression is not taken as a suspend lambda on its own.
+                        val work: suspend (FlexCardPreset, FlexAspect) -> FlexPrepared? = { other, shape ->
+                            flexPrepareStart(context, other, share, shape, library, workoutViewModel, streakViewModel)
+                        }
+                        work
+                    } else null
+                ) else Box(modifier = Modifier.fillMaxSize()) {
+                    // Paging is off while a card is selected on a Free poster (a drag there moves the card), while anything is being dragged
+                    // on a poster, and while a panel's handle is held.
+                    val paging = !pagerBusy && !(pagerState.currentPage == PAGE_POSTER && openCard != null && sp.style.layoutMode == FlexLayoutMode.FREE)
+                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), userScrollEnabled = paging) { page ->
                         when (page) {
-                            0 -> Box(modifier = Modifier.fillMaxSize()) {
-                                EditorPage(sp, ct, assets, pl, veil.up, bottom) {
-                                    LookTab(
-                                        spec = sp,
-                                        hasDefaultPhoto = ct.photoUri != null,
-                                        bottom = bottom,
-                                        style = { updateStyle(it) },
-                                        onMode = { setMode(it) },
-                                        onPickPhoto = {
-                                            picker.launch()
-                                        },
-                                        onReset = {
-                                            startSpec?.let { commit(it, force = true) }
+                            // Look: the poster shown on top (pinch only) and the poster's tools in the strip under it.
+                            PAGE_LOOK -> Column(modifier = Modifier.fillMaxSize()) {
+                                FlexViewPage(
+                                    spec = sp,
+                                    content = ct,
+                                    assets = assets,
+                                    plan = pl,
+                                    onCard = {},
+                                    selectedId = null,
+                                    onSelect = {},
+                                    sheetOpen = lookTool != null,
+                                    level = lookLevel,
+                                    onLevel = { lookLevel = it },
+                                    onSheetClose = { lookTool = null },
+                                    sheet = { _ ->
+                                        // The tool is held while the panel closes, so the panel fades out with its content; another tool fades through.
+                                        val heldTool = rememberHeld(lookTool)
+                                        if (heldTool != null) FlexFadeThrough(heldTool) { tool ->
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                FlexPanelHeader(
+                                                    title = tool.label,
+                                                    onDone = { lookTool = null },
+                                                    // The tool puts back only its own style fields (one undo step).
+                                                    onReset = {
+                                                        update { it.copy(style = flexResetToolStyle(tool, it.style)) }
+                                                    }
+                                                )
+                                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                                    FlexPosterToolPanel(
+                                                        tool = tool,
+                                                        spec = sp,
+                                                        content = ct,
+                                                        assets = assets,
+                                                        onStyle = { updateStyle(it) },
+                                                        onMode = { setMode(it) },
+                                                        onAutoAlign = { bestFit() },
+                                                        aligning = aligning,
+                                                        onPickPhoto = { picker.launch() },
+                                                        textType = textType,
+                                                        onTextType = { textType = it },
+                                                        textMax = textMax?.takeIf { it.first == textType }?.second,
+                                                        onTextSize = { t, v -> setTextSize(t, v) }
+                                                    )
+                                                }
+                                            }
                                         }
+                                    },
+                                    onDuplicate = {},
+                                    onDelete = {},
+                                    onEditText = {},
+                                    onAutoAlign = { bestFit() },
+                                    aligning = aligning,
+                                    onMode = { setMode(it) },
+                                    onResizeLayout = {},
+                                    onFreeBox = { _, _, _, _, _, _ -> },
+                                    onLayer = { _, _ -> },
+                                    modifier = Modifier.weight(1f),
+                                    veiled = veil.up,
+                                    readOnly = true,
+                                    onBusy = { pagerBusy = it },
+                                    safeZones = use && safeZones
+                                )
+                                FlexToolStrip(
+                                    tools = FlexTool.posterTools,
+                                    active = lookTool,
+                                    onTool = { tool ->
+                                        lookTool = if (lookTool == tool) null else tool
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(bottom))
+                            }
+                            // Poster: the live poster; a selected card brings its tools (and their panel) in the strip under it.
+                            PAGE_POSTER -> Column(modifier = Modifier.fillMaxSize()) {
+                                FlexViewPage(
+                                    spec = sp,
+                                    content = ct,
+                                    assets = assets,
+                                    plan = pl,
+                                    onCard = { card -> spec?.let { base -> commit(rebaseSpec(card, sp, base)) } },
+                                    selectedId = selectedBlock,
+                                    onSelect = { select(it) },
+                                    sheetOpen = activeTool != null,
+                                    level = sheetLevel,
+                                    onLevel = { sheetLevel = it },
+                                    onSheetClose = {
+                                        openTool = null
+                                        focusText = false
+                                    },
+                                    sheet = { placement ->
+                                        val heldTool = rememberHeld(activeTool)
+                                        if (heldTool != null) FlexFadeThrough(heldTool) { activeTool ->
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                FlexPanelHeader(
+                                                    title = activeTool.label,
+                                                    onDone = {
+                                                        openTool = null
+                                                        focusText = false
+                                                    }
+                                                )
+                                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                                    when {
+                                                        activeTool == FlexTool.NUDGE -> CompositionLocalProvider(LocalFlexFlat provides FlexFlat(titles = false)) {
+                                                            Column(
+                                                                modifier = Modifier
+                                                                    .fillMaxSize()
+                                                                    .verticalScroll(rememberScrollState())
+                                                                    .padding(horizontal = Space.lg)
+                                                            ) {
+                                                                if (openCard != null) placement(openCard)
+                                                            }
+                                                        }
+                                                        openCard != null -> Column(
+                                                            modifier = Modifier
+                                                                .fillMaxSize()
+                                                                .verticalScroll(rememberScrollState())
+                                                                .padding(horizontal = Space.lg)
+                                                        ) {
+                                                            FlexCardConfig(
+                                                                blockId = openCard,
+                                                                spec = sp,
+                                                                content = ct,
+                                                                assets = assets,
+                                                                mode = FlexConfigMode.PANEL,
+                                                                onChange = { continuous, transform ->
+                                                                    update(continuous = continuous, transform = transform)
+                                                                },
+                                                                onSelect = { select(it) },
+                                                                // Free placement (Tiles / Flow): the card floats where it is drawn now, or goes back into the layout.
+                                                                onFloat = if (sp.style.layoutMode == FlexLayoutMode.SPLIT) ({ on: Boolean ->
+                                                                    update { s -> s.withFloating(openCard, on, pl.box(openCard)) }
+                                                                }) else null,
+                                                                onAddOnPhoto = { photoId ->
+                                                                    // The Add view of the Cards page, with the new card going on this photo.
+                                                                    addOnPhoto = photoId
+                                                                    adding = true
+                                                                    openTool = null
+                                                                    scope.launch { pagerState.animateScrollToPage(PAGE_CARDS) }
+                                                                },
+                                                                dataBound = use,
+                                                                photoSlot = slotEdit,
+                                                                data = if (dataTab && library != null && choiceBlock != null) ({
+                                                                    FlexDataChoice(
+                                                                        block = choiceBlock,
+                                                                        binding = bindings[openCard] ?: FlexBinding(),
+                                                                        library = library,
+                                                                        onChange = { chosen -> bindings = bindings.choosingThen(spec ?: sp, library.sessions, openCard, chosen) },
+                                                                        // The screen supplies a graph's subject (the exercise, the streak): only its window is chosen here.
+                                                                        subjectFixed = share != null && choiceBlock.suppliedBy(share.source),
+                                                                        anchor = ct.anchor(),
+                                                                        onThen = { next -> bindings = bindings.withThen(spec ?: sp, library.sessions, openCard, next) }
+                                                                    )
+                                                                }) else null,
+                                                                // A Before / after container of the Use screen: its dates (and sessions) are kept in its data choice.
+                                                                pairDates = if (use && library != null && choiceBlock != null && choiceBlock.type == FlexBlockType.COMPARE) ({
+                                                                    FlexDataChoice(
+                                                                        block = choiceBlock,
+                                                                        binding = bindings[openCard] ?: FlexBinding(),
+                                                                        library = library,
+                                                                        onChange = { chosen -> bindings = bindings + (openCard to chosen) },
+                                                                        anchor = ct.anchor(),
+                                                                        inside = (spec ?: sp).insideOf(openCard)
+                                                                    )
+                                                                }) else null,
+                                                                pairLink = pl.pairLink(openCard),
+                                                                openTab = activeTool.tab?.name,
+                                                                showTabs = false,
+                                                                focusText = focusText && activeTool == FlexTool.CONTENT
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onDuplicate = { id -> duplicateCard(id) },
+                                    onDelete = { id -> deleteCard(id) },
+                                    onEditText = { id ->
+                                        select(id)
+                                        pendingEdit = id
+                                    },
+                                    onAutoAlign = { bestFit() },
+                                    aligning = aligning,
+                                    onMode = { setMode(it) },
+                                    onResizeLayout = { tree -> update(continuous = true) { it.copy(layout = tree) } },
+                                    onFreeBox = { id, x, y, w, h, continuous ->
+                                        update(continuous = continuous) { sp ->
+                                            sp.copy(blocks = sp.blocks.map { if (it.id == id) it.copy(freeX = x, freeY = y, freeW = w, freeH = h) else it })
+                                        }
+                                    },
+                                    onLayer = { id, front ->
+                                        update { sp ->
+                                            val b = sp.blocks.first { it.id == id }
+                                            val rest = sp.blocks.filter { it.id != id }
+                                            sp.copy(blocks = if (front) rest + b else listOf(b) + rest)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    veiled = veil.up,
+                                    // Assigned preset's editor: photo cards are slots (the shared item's photos), there is nothing to pick.
+                                    // Use screen: the + of an empty card chooses its data; its delete button takes the card off this poster.
+                                    onPickPhoto = if (slotEdit) null else ({ id: Int ->
+                                        if (use) {
+                                            fillFor = id
+                                        } else {
+                                            photoFor = id
+                                            cardPicker.launch()
+                                        }
+                                    }),
+                                    onRemoveEmpty = if (use) ({ id: Int -> removeEmpty(setOf(id)); Unit }) else null,
+                                    onBusy = { pagerBusy = it },
+                                    safeZones = use && safeZones
+                                )
+                                // No card selected: no strip, the poster has the room (the Look page is a swipe away).
+                                // It is held while it hides, so it slides down and fades with its tools still drawn.
+                                val liveStrip = cardBlock?.let { c ->
+                                    PosterStrip(
+                                        tools, if (container != null) c.insideName() else c.type.label, flexTypeIcon(c.type),
+                                        container?.let { "In " + it.type.label }, container?.id
                                     )
                                 }
-                                FlexFloatingMenu(
-                                    actions = undoRedo,
-                                    label = "Undo and redo",
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .padding(start = Space.xs, end = Space.xs, top = Space.xs, bottom = bottom)
+                                val strip = rememberHeld(liveStrip)
+                                if (strip != null) FlexToolStrip(
+                                    tools = strip.tools,
+                                    active = if (liveStrip != null) activeTool else null,
+                                    onTool = { pickTool(it) },
+                                    cardName = strip.cardName,
+                                    cardIcon = strip.cardIcon,
+                                    crumb = strip.crumb,
+                                    onCrumb = strip.containerId?.let { id -> { select(id) } },
+                                    visible = liveStrip != null
                                 )
+                                Spacer(modifier = Modifier.height(bottom))
                             }
-                            PAGE_POSTER -> FlexViewPage(
-                                spec = sp,
-                                content = ct,
-                                assets = assets,
-                                plan = pl,
-                                bottom = bottom,
-                                onCard = { card -> spec?.let { base -> commit(rebaseSpec(card, sp, base)) } },
-                                selectedId = selectedBlock,
-                                onSelect = { select(it) },
-                                panel = { id ->
-                                    val own = spec?.blocks?.firstOrNull { it.id == id }
-                                    // A share from a screen: the screen fixes the data it supplies (the session, lifts, workout, streaks
-                                    // and day note), so only the title, text, photo and a graph's range are chosen here for those (a
-                                    // screen's own photo cards are shown as a photo choice too: the item's pictures and the gallery).
-                                    // A card of a kind the screen does not supply is chosen as on Home.
-                                    val choiceBlock = when {
-                                        own == null -> null
-                                        !screenFlow -> own
-                                        own.type == FlexBlockType.PHOTO -> own.copy(text = "")
-                                        own.type == FlexBlockType.HEADER || own.type == FlexBlockType.TEXT ||
-                                            own.readsMetric || own.dataNeed() == FlexDataNeed.PERIOD -> own
-                                        share != null && own.suppliedBy(share.source) -> null
-                                        else -> own
-                                    }
-                                    // The data choice is the panel's first (open) fold; the card's own folds below start closed.
-                                    val dataFold = use && library != null && choiceBlock != null && choiceBlock.dataNeed() != null
-                                    if (dataFold && library != null && choiceBlock != null) {
-                                        FlexFoldSection("Data", "What this card shows", initiallyOpen = true) {
-                                            FlexDataChoice(
-                                                block = choiceBlock,
-                                                binding = bindings[id] ?: FlexBinding(),
-                                                library = library,
-                                                onChange = { chosen -> bindings = bindings.choosingThen(spec ?: sp, library.sessions, id, chosen) },
-                                                // The screen supplies a graph's subject (the exercise, the streak): only its window is chosen here.
-                                                subjectFixed = share != null && choiceBlock.suppliedBy(share.source),
-                                                anchor = ct.anchor(),
-                                                onThen = { next -> bindings = bindings.withThen(spec ?: sp, library.sessions, id, next) }
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(Space.md))
-                                    }
-                                    FlexCardConfig(
-                                        blockId = id,
-                                        spec = sp,
-                                        content = ct,
-                                        assets = assets,
-                                        mode = FlexConfigMode.PANEL,
-                                        onChange = { continuous, transform ->
-                                            update(continuous = continuous, transform = transform)
-                                        },
-                                        onSelect = { select(it) },
-                                        dataBound = use,
-                                        photoSlot = slotEdit,
-                                        firstOpen = !dataFold
-                                    )
-                                },
-                                canUndo = history.canUndo,
-                                canRedo = history.canRedo,
-                                onUndo = { undo() },
-                                onRedo = { redo() },
-                                onAutoAlign = { bestFit() },
-                                onResizeLayout = { tree -> update(continuous = true) { it.copy(layout = tree) } },
-                                onFreeBox = { id, x, y, w, h, continuous ->
-                                    update(continuous = continuous) { sp ->
-                                        sp.copy(blocks = sp.blocks.map { if (it.id == id) it.copy(freeX = x, freeY = y, freeW = w, freeH = h) else it })
-                                    }
-                                },
-                                onLayer = { id, front ->
-                                    update { sp ->
-                                        val b = sp.blocks.first { it.id == id }
-                                        val rest = sp.blocks.filter { it.id != id }
-                                        sp.copy(blocks = if (front) rest + b else listOf(b) + rest)
-                                    }
-                                },
-                                onMode = { setMode(it) },
-                                aligning = aligning,
-                                veiled = veil.up,
-                                // Assigned preset's editor: photo cards are slots (the shared item's photos), there is nothing to pick.
-                                // Use screen: the + of an empty card chooses its data; its delete button takes the card off this poster.
-                                onPickPhoto = if (slotEdit) null else ({ id: Int ->
-                                    if (use) {
-                                        fillFor = id
-                                    } else {
-                                        photoFor = id
-                                        cardPicker.launch()
-                                    }
-                                }),
-                                onRemoveEmpty = if (use) ({ id: Int -> removeEmpty(setOf(id)); Unit }) else null,
-                                // The Duplicate and Delete buttons on the selected card; Delete asks first (see the dialog below).
-                                onDuplicate = { id -> duplicateCard(id) },
-                                onDelete = { id -> deleteFor = id }
-                            )
+                            // Cards: the list, with Add at its head; picking a card goes to the Poster page with it selected.
                             else -> FlexCardsPage(
                                 spec = sp,
                                 content = ct,
@@ -954,45 +1350,112 @@ internal fun FlexPresetEditor(
                                 plan = pl,
                                 selectedId = selectedBlock,
                                 bottom = bottom,
-                                onPick = { id ->
-                                    select(id)
-                                    scope.launch { pagerState.animateScrollToPage(PAGE_POSTER) }
-                                },
+                                onPick = { id -> select(id) },
+                                adding = adding,
                                 onAdd = { adding = true },
+                                onAddBack = {
+                                    adding = false
+                                    addOnPhoto = null
+                                },
+                                addView = {
+                                    FlexAddPage(
+                                        spec = sp,
+                                        content = ct,
+                                        onAdd = { draft, newId ->
+                                            // A refused add leaves the poster as it was (the full dialog tells why).
+                                            val done = tryCommit(rebaseSpec(draft, sp, spec ?: sp))
+                                            if (done) {
+                                                // The new card is selected on the Poster page, with its tools in the strip and no panel open.
+                                                adding = false
+                                                addOnPhoto = null
+                                                openTool = null
+                                                select(newId)
+                                            }
+                                            done
+                                        },
+                                        library = if (use) library else null,
+                                        screens = menuScreens,
+                                        onPhotoId = addOnPhoto
+                                    )
+                                },
                                 update = { transform -> update(transform = transform) },
                                 reorder = { transform -> update(continuous = true, transform = transform) },
-                                historyActions = undoRedo,
                                 emptyTypes = spec?.blocks?.filter { it.id in emptyIds }?.associate { it.id to it.type }.orEmpty()
                             )
                         }
                     }
+                    deletedToken?.let { token ->
+                        // Above the strip of the page that is showing (the Look page's, or the Poster page's while a card is selected).
+                        val stripShown = when (pagerState.currentPage) {
+                            PAGE_LOOK -> true
+                            PAGE_POSTER -> cardBlock != null
+                            else -> false
+                        }
+                        FlexUndoBar(
+                            message = "Card deleted",
+                            token = token,
+                            onUndo = { undo() },
+                            onGone = { if (deletedToken == token) deletedToken = null },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = bottom + (if (stripShown) FLEX_STRIP_HEIGHT else 0.dp) + Space.sm)
+                        )
+                    }
                 }
             }
         }
+    }
+    val shareSpec = shareCopy?.drawn ?: shown
+    val shareContent = content
+    if (sharing && shareSpec != null && shareContent != null && initial != null) {
+        FlexShareSheet(
+            spec = shareSpec,
+            content = shareContent,
+            presetId = initial.id,
+            bindings = shareCopy?.bindings ?: bindings,
+            onKept = onKept,
+            onDismiss = {
+                sharing = false
+                shareCopy = null
+            },
+            rememberChoices = !screenFlow,
+            presetName = name,
+            baseSpec = shareCopy?.base ?: spec
+        )
     }
     if (full) FlexFullDialog { full = false }
     if (askEmpty) {
         AlertDialog(
             onDismissRequest = { askEmpty = false },
             title = { Text(if (emptyIds.size == 1) "1 card is empty" else "${emptyIds.size} cards are empty") },
-            text = { Text("Empty cards are not shared. Remove them from this poster and share it, or go back and fill them in with the +.") },
+            text = { Text("Empty cards are not shared. Share the poster without them, remove them from it, or go back and fill them in with the +.") },
             confirmButton = {
-                TextButton(onClick = {
-                    askEmpty = false
-                    // The share goes on with what is left (the poster as it is without them).
-                    if (removeEmpty(emptyIds.toSet())) exporting = true
-                }) { Text("Remove empty cards") }
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        askEmpty = false
+                        // The poster stays as it is (no undo step): the sheet gets a copy without the empty cards, laid out again for it.
+                        val sp = spec
+                        val ct = content
+                        if (sp != null && ct != null) {
+                            val ids = emptyIds.toSet()
+                            val base = sp.withoutCards(ids)
+                            val left = bindings - ids
+                            val snapshot = assets
+                            scope.launch {
+                                val drawn = withContext(Dispatchers.Default) { fittedTo(base.bound(left), ct, snapshot) }
+                                shareCopy = ShareCopy(drawn, base, left)
+                                sharing = true
+                            }
+                        }
+                    }) { Text("Share without them") }
+                    TextButton(onClick = {
+                        askEmpty = false
+                        // The share goes on with what is left (the poster as it is without them).
+                        if (removeEmpty(emptyIds.toSet())) sharing = true
+                    }) { Text("Remove empty cards") }
+                }
             },
             dismissButton = { TextButton(onClick = { askEmpty = false }) { Text("Back to fill them") } }
-        )
-    }
-    deleteFor?.let { id ->
-        FlexDeleteCardDialog(
-            onDelete = {
-                deleteFor = null
-                deleteCard(id)
-            },
-            onKeep = { deleteFor = null }
         )
     }
     val fillBlock = fillFor?.let { id -> spec?.blocks?.firstOrNull { it.id == id } }
@@ -1006,7 +1469,8 @@ internal fun FlexPresetEditor(
                 fillFor = null
             },
             onCancel = { fillFor = null },
-            anchor = content?.anchor() ?: flexToday()
+            anchor = content?.anchor() ?: flexToday(),
+            inside = spec?.insideOf(fillBlock.id).orEmpty()
         )
     }
     if (nameDialog != 0) {
@@ -1050,5 +1514,37 @@ internal fun FlexPresetEditor(
             },
             dismissButton = { TextButton(onClick = { askDiscard = false }) { Text("Keep editing") } }
         )
+    }
+}
+
+/** What the Poster page's strip shows for the selected card (see [FlexToolStrip]); held while the strip hides. */
+private data class PosterStrip(
+    val tools: List<FlexTool>,
+    val cardName: String,
+    val cardIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    val crumb: String?,
+    val containerId: Int?
+)
+
+/**
+ * What "Share without them" hands the share sheet: [drawn], the poster as drawn without its empty cards (laid out again), [base] the
+ * preset's own spec without them (stored with the picture, see [FlexSavedImages]) and the [bindings] that are left. The poster in the
+ * editor is not changed.
+ */
+private class ShareCopy(val drawn: FlexSpec, val base: FlexSpec, val bindings: FlexBindings)
+
+/** Refusals closer together than this belong to one drag (one buzz); a longer pause starts a new run. */
+private const val REFUSED_RUN_GAP_MS = 500L
+
+/**
+ * The picture the poster's colours are taken from: its background photo (the one picked, or the share's own) when the
+ * background is a photo, else the picture of the first card that has one; null when there is none.
+ */
+private fun flexColourPhotoOf(spec: FlexSpec?, content: FlexContent?): String? {
+    if (spec == null || content == null) return null
+    val style = spec.style
+    if (style.bgMode == FlexBgMode.PHOTO) (style.photoUri ?: content.photoUri)?.let { return it }
+    return spec.blocks.firstNotNullOfOrNull { b ->
+        if (b.enabled && b.type == FlexBlockType.PHOTO && !b.isEmptyPhoto()) b.keys?.firstOrNull() ?: content.forBlock(b.id).photoUri else null
     }
 }

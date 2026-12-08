@@ -192,21 +192,21 @@ private fun RuleEditor(
     var picking by remember { mutableIntStateOf(0) }
     val modes = remember(noneLabel) { RuleMode.entries.filter { it != RuleMode.NONE || noneLabel != null } }
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        ChipChoice(
+        DropdownField(
+            label = "Colour from",
             options = modes,
             selected = modeOf(rule),
-            label = { if (it == RuleMode.NONE) noneLabel.orEmpty().ifBlank { it.label } else it.label }
+            optionLabel = { if (it == RuleMode.NONE) noneLabel.orEmpty().ifBlank { it.label } else it.label },
+            info = "Theme: one of the poster's own colours.\nFixed: a colour you pick.\n" +
+                "Pick between two: whichever of two colours is easier to read on the background behind it.\n" +
+                "Pick in a range: the lightness in a range that reads best on the background."
         ) { picked -> if (picked != modeOf(rule)) onChange(ruleFor(picked, rule, preview)) }
 
         when (rule) {
-            null -> Text(
-                noneLabel.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            null -> Unit
             is FlexColorRule.Theme -> {
-                ChipChoice(FlexThemeColor.entries, rule.which, { it.label }) { which -> onChange(rule.copy(which = which)) }
-                LabeledSlider("Opacity", percent(rule.alpha), rule.alpha, 0f..1f) { v -> onChange(rule.copy(alpha = v)) }
+                FlexSegmented(FlexThemeColor.entries, rule.which, { it.label }) { which -> onChange(rule.copy(which = which)) }
+                LabeledSlider("Opacity", percent(rule.alpha), rule.alpha, 0f..1f, default = 1f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v -> onChange(rule.copy(alpha = v)) }
             }
             is FlexColorRule.Fixed -> {
                 Row(
@@ -217,7 +217,7 @@ private fun RuleEditor(
                     Text(hexOf(rule.argb), style = MaterialTheme.typography.bodyMedium)
                 }
                 val alpha = (rule.argb ushr 24) / 255f
-                LabeledSlider("Opacity", percent(alpha), alpha, 0f..1f) { v -> onChange(rule.copy(argb = withAlpha(rule.argb, v))) }
+                LabeledSlider("Opacity", percent(alpha), alpha, 0f..1f, default = 1f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v -> onChange(rule.copy(argb = withAlpha(rule.argb, v))) }
             }
             is FlexColorRule.PickTwo -> {
                 Row(
@@ -229,26 +229,16 @@ private fun RuleEditor(
                     ColorButton(rule.b, "Pick colour B") { picking = 3 }
                     Text("B " + hexOf(rule.b), style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(
-                    "Uses whichever is easier to read on the background behind it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
             is FlexColorRule.Range -> {
                 LabeledSlider("Hue", "${rule.hue.roundToInt()}°", rule.hue, 0f..360f) { v -> onChange(rule.copy(hue = v)) }
-                LabeledSlider("Saturation", percent(rule.sat), rule.sat, 0f..1f) { v -> onChange(rule.copy(sat = v)) }
-                LabeledSlider("Darkest lightness", percent(rule.lightMin), rule.lightMin, 0f..1f) { v ->
+                LabeledSlider("Saturation", percent(rule.sat), rule.sat, 0f..1f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v -> onChange(rule.copy(sat = v)) }
+                LabeledSlider("Darkest lightness", percent(rule.lightMin), rule.lightMin, 0f..1f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
                     onChange(rule.copy(lightMin = v, lightMax = maxOf(rule.lightMax, v)))
                 }
-                LabeledSlider("Lightest lightness", percent(rule.lightMax), rule.lightMax, 0f..1f) { v ->
+                LabeledSlider("Lightest lightness", percent(rule.lightMax), rule.lightMax, 0f..1f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
                     onChange(rule.copy(lightMax = v, lightMin = minOf(rule.lightMin, v)))
                 }
-                Text(
-                    "Picks the lightness in this range that reads best on the background.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 

@@ -2,6 +2,9 @@ package com.ashrdev.aznd.ui.common.share
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -27,6 +30,50 @@ object FlexBitmaps {
 
     fun load(context: Context, uri: String, maxDimension: Int): Bitmap? =
         runCatching { PhotoStore.loadBitmap(context, uri.toUri(), maxDimension) }.getOrNull()
+
+    private data class TurnKey(val src: Bitmap, val turns: Int, val flipH: Boolean)
+
+    /** The last few turned pictures, so a card drawn again (a drag, a slider) does not rebuild them. */
+    private val turnedCache = object : LinkedHashMap<TurnKey, Bitmap>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TurnKey, Bitmap>?): Boolean = size > TURNED_KEPT
+    }
+
+    private const val TURNED_KEPT = 4
+
+    /**
+     * [src] turned [turns] quarter turns clockwise and then mirrored left to right when [flipH] (the mirror is the turned
+     * picture's, so it always mirrors across the screen); [src] itself when neither applies. Cached by ([src], [turns],
+     * [flipH]); the picture is never changed.
+     */
+    fun turned(src: Bitmap, turns: Int, flipH: Boolean): Bitmap {
+        val q = Math.floorMod(turns, 4)
+        if (q == 0 && !flipH) return src
+        val key = TurnKey(src, q, flipH)
+        synchronized(turnedCache) { turnedCache[key]?.let { return it } }
+        val m = Matrix()
+        if (q != 0) m.postRotate(q * 90f, src.width / 2f, src.height / 2f)
+        val (w, h) = FlexCrop.turnedSize(src.width.toFloat(), src.height.toFloat(), q)
+        val out = Bitmap.createBitmap(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        // Turning about the middle puts the picture half a side off when it is not square: move it to the corner.
+        m.postTranslate((out.width - src.width) / 2f, (out.height - src.height) / 2f)
+        if (flipH) m.postScale(-1f, 1f, out.width / 2f, out.height / 2f)
+        Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
+        synchronized(turnedCache) { turnedCache[key] = out }
+        return out
+    }
+
+    /**
+     * The matrix that draws a picture [bw] by [bh] (already turned) tilted [degrees] clockwise about its middle and zoomed by
+     * [zoom] (see [FlexCrop.straightenCover]) in a frame of the same size.
+     */
+    internal fun tiltMatrix(bw: Float, bh: Float, degrees: Float, zoom: Float, out: Matrix = Matrix()): Matrix {
+        out.reset()
+        out.postTranslate(-bw / 2f, -bh / 2f)
+        out.postScale(zoom, zoom)
+        out.postRotate(degrees)
+        out.postTranslate(bw / 2f, bh / 2f)
+        return out
+    }
 
     /**
      * Cheap, good-looking blur: shrink the picture, box-blur the small one, stretch it back. [strength]
@@ -97,7 +144,15 @@ internal fun flexNeededImages(spec: FlexSpec?, content: FlexContent?): Set<Strin
         val own = content.forBlock(b.id)
         when (b.type) {
             FlexBlockType.STREAKS -> own.streaks.forEach { s -> s.logoUri?.let { out += it } }
-            FlexBlockType.PHOTO -> if (!b.isEmptyPhoto()) (b.keys?.firstOrNull() ?: own.photoUri)?.let { out += it }
+            FlexBlockType.PHOTO -> {
+                if (!b.isEmptyPhoto()) (b.keys?.firstOrNull() ?: own.photoUri)?.let { out += it }
+                // A photo inside a Before / after card also shows its before side's picture.
+                if (b.parent != 0) {
+                    content.beforeFor(b.id)?.photoUri?.let { out += it }
+                    // and the pictures of the earlier points of a timeline
+                    for (k in 2 until FLEX_POINTS_MAX) content.pointFor(b.id, k)?.photoUri?.let { out += it }
+                }
+            }
             FlexBlockType.MODEL -> own.modelUri?.let { out += it }
             else -> {}
         }

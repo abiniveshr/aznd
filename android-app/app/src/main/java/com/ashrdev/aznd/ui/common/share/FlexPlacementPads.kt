@@ -39,12 +39,16 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlin.math.abs
 import kotlin.math.min
 
-/** The speeds of the pads: one press moves or resizes by the speed times [PAD_STEP] card pixels. */
-internal val FLEX_PAD_SPEEDS = 1..10
-internal const val FLEX_PAD_SPEED_DEFAULT = 4
-
-/** Card pixels per speed step, on the app's 4 px grid. */
+/** Card pixels one tap on a pad moves or resizes by, on the app's 4 px grid. */
 private const val PAD_STEP = 4
+
+/** A held button speeds up: the step doubles every [PAD_DOUBLE_EVERY] repeats, up to [PAD_STEP_MAX] card pixels. */
+private const val PAD_DOUBLE_EVERY = 4
+private const val PAD_STEP_MAX = 64
+
+/** The step of the [repeat]th repeat (0 is the first) of a held button: 4, 4, 4, 4, 8, 8, 8, 8, 16 ... up to 64 card pixels. */
+private fun padStepOfRepeat(repeat: Int): Int =
+    (PAD_STEP shl (repeat / PAD_DOUBLE_EVERY).coerceAtMost(8)).coerceAtMost(PAD_STEP_MAX)
 
 /** How long a pad button is held before it starts repeating, and how often it repeats then. */
 private const val HOLD_MS = 400L
@@ -54,9 +58,10 @@ private val PAD_BUTTON = 48.dp
 
 /**
  * What dragging on the poster does, as buttons, for the selected card [id]: a folded section with a Move pad, a Resize
- * pad and one [speed] slider for both.
+ * pad. A tap moves or resizes by [PAD_STEP] card pixels; holding a button repeats and speeds up (see [padStepOfRepeat]).
  *
- * Free poster: Move shifts the card's box; Resize moves its bottom right corner (right wider, left narrower, down
+ * Free poster (and a floating card): Move shifts the card's box, a tap jumping to the next snap place that way (see [FlexSnap.next]) and
+ * holding moving it smoothly and faster, with no snapping; Resize moves its bottom right corner (right wider, left narrower, down
  * taller, up shorter). Tiled poster: Move puts the card one place over (see [TileLock.stepped]; a grouped card that
  * leaves its place takes its group along), one place per press. Resize moves the card's border with its neighbours the
  * same four ways. Holding a button repeats it, except the tiled Move pad.
@@ -69,23 +74,32 @@ internal fun FlexPlacementPads(
     plan: FlexPlan,
     id: Int,
     barSides: Set<FlexSide>,
-    speed: Int,
-    onSpeed: (Int) -> Unit,
     onCard: (FlexSpec) -> Unit,
     onFreeBox: (id: Int, x: Float, y: Float, w: Float, h: Float, continuous: Boolean) -> Unit,
     onResizeLayout: (com.ashrdev.aznd.ui.common.tiling.TileNode?) -> Unit
 ) {
     val context = LocalContext.current
     val box = plan.box(id) ?: return
-    val free = spec.style.layoutMode == FlexLayoutMode.FREE
-    val step = (speed * PAD_STEP).toFloat()
+    // A Free poster's cards and a floating card of a tiled one are moved by the box; the others by their place in the tiling.
+    val free = spec.style.layoutMode == FlexLayoutMode.FREE || spec.blocks.any { it.id == id && it.floats }
 
     /** Says why nothing happened; not while a button is held, which would repeat the message. */
     fun refuse(held: Boolean, message: String = FLEX_NO_ROOM) {
         if (!held) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    fun moveFree(side: FlexSide, held: Boolean) {
+    fun moveFree(side: FlexSide, held: Boolean, step: Float) {
+        if (!held) {
+            // A tap goes to the next snap place that way (a line, a card's edge, an equal spacing, else the poster's edge); holding moves smoothly, with no snapping.
+            val to = FlexSnap.next(plan, id, side, box.cellLeft, box.cellTop, box.cellWidth, box.cellHeight, FlexPainter.gridColumns(spec.style))
+            if (to == null) {
+                refuse(false, "The card is at the edge")
+                return
+            }
+            val across = side == FlexSide.LEFT || side == FlexSide.RIGHT
+            onFreeBox(id, if (across) to else box.cellLeft, if (across) box.cellTop else to, box.cellWidth, box.cellHeight, false)
+            return
+        }
         val dx = when (side) { FlexSide.LEFT -> -step; FlexSide.RIGHT -> step; else -> 0f }
         val dy = when (side) { FlexSide.TOP -> -step; FlexSide.BOTTOM -> step; else -> 0f }
         val x = (box.cellLeft + dx).coerceIn(0f, (plan.width - box.cellWidth).coerceAtLeast(0f))
@@ -94,7 +108,7 @@ internal fun FlexPlacementPads(
         onFreeBox(id, x, y, box.cellWidth, box.cellHeight, held)
     }
 
-    fun resizeFree(side: FlexSide, held: Boolean) {
+    fun resizeFree(side: FlexSide, held: Boolean, step: Float) {
         val w = box.cellWidth + when (side) { FlexSide.LEFT -> -step; FlexSide.RIGHT -> step; else -> 0f }
         val h = box.cellHeight + when (side) { FlexSide.TOP -> -step; FlexSide.BOTTOM -> step; else -> 0f }
         val limits = FlexPainter.boxLimits(spec, content, assets, id)
@@ -126,7 +140,7 @@ internal fun FlexPlacementPads(
         if (wide) edges.firstOrNull { it.side == FlexSide.RIGHT } ?: edges.firstOrNull { it.side == FlexSide.LEFT }
         else edges.firstOrNull { it.side == FlexSide.BOTTOM } ?: edges.firstOrNull { it.side == FlexSide.TOP }
 
-    fun resizeTiled(side: FlexSide, held: Boolean) {
+    fun resizeTiled(side: FlexSide, held: Boolean, step: Float) {
         val wide = side == FlexSide.LEFT || side == FlexSide.RIGHT
         val grow = side == FlexSide.RIGHT || side == FlexSide.BOTTOM
         val edge = edgeFor(wide) ?: return
@@ -147,13 +161,6 @@ internal fun FlexPlacementPads(
     }
 
     FlexFoldSection("Move & resize") {
-        LabeledSlider(
-            label = "Speed",
-            valueText = "$speed",
-            value = speed.toFloat(),
-            range = FLEX_PAD_SPEEDS.first.toFloat()..FLEX_PAD_SPEEDS.last.toFloat(),
-            steps = FLEX_PAD_SPEEDS.last - FLEX_PAD_SPEEDS.first - 1
-        ) { v -> onSpeed((v + 0.5f).toInt().coerceIn(FLEX_PAD_SPEEDS.first, FLEX_PAD_SPEEDS.last)) }
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -165,13 +172,13 @@ internal fun FlexPlacementPads(
                 labels = listOf("Move up", "Move left", "Move right", "Move down"),
                 enabled = { free || plan.boxes.size > 1 },
                 repeats = free
-            ) { side, held -> if (free) moveFree(side, held) else moveTiled(side) }
+            ) { side, held, step -> if (free) moveFree(side, held, step) else moveTiled(side) }
             DPad(
                 title = "Resize",
                 labels = listOf("Shorter", "Narrower", "Wider", "Taller"),
                 enabled = { side -> free || edgeFor(side == FlexSide.LEFT || side == FlexSide.RIGHT) != null },
                 repeats = true
-            ) { side, held -> if (free) resizeFree(side, held) else resizeTiled(side, held) }
+            ) { side, held, step -> if (free) resizeFree(side, held, step) else resizeTiled(side, held, step) }
         }
     }
 }
@@ -183,14 +190,14 @@ private fun DPad(
     labels: List<String>,
     enabled: (FlexSide) -> Boolean,
     repeats: Boolean,
-    onPress: (side: FlexSide, held: Boolean) -> Unit
+    onPress: (side: FlexSide, held: Boolean, step: Float) -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = MaterialTheme.typography.labelMedium)
+        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(modifier = Modifier.size(Space.sm))
         @Composable
         fun button(side: FlexSide, label: String) {
-            PadButton(enabled = enabled(side), repeats = repeats, onPress = { held -> onPress(side, held) }) {
+            PadButton(enabled = enabled(side), repeats = repeats, onPress = { held, step -> onPress(side, held, step.toFloat()) }) {
                 val icon = when (side) {
                     FlexSide.TOP -> Icons.Default.ArrowUpward
                     FlexSide.LEFT -> Icons.AutoMirrored.Filled.ArrowBack
@@ -210,12 +217,12 @@ private fun DPad(
     }
 }
 
-/** One pad button: a tap is one press; holding it presses again and again (when [repeats]). */
+/** One pad button: a tap is one press of [PAD_STEP]; holding it presses again and again (when [repeats]), each press with the step it has sped up to. */
 @Composable
 private fun PadButton(
     enabled: Boolean,
     repeats: Boolean,
-    onPress: (held: Boolean) -> Unit,
+    onPress: (held: Boolean, step: Int) -> Unit,
     icon: @Composable () -> Unit
 ) {
     val interactions = remember { MutableInteractionSource() }
@@ -231,16 +238,17 @@ private fun PadButton(
             if (event !is PressInteraction.Press) return@collectLatest
             repeated[0] = false
             delay(HOLD_MS)
+            var repeat = 0
             while (live) {
                 repeated[0] = true
-                press(true)
+                press(true, padStepOfRepeat(repeat++))
                 delay(REPEAT_MS)
             }
         }
     }
     FilledTonalIconButton(
         onClick = {
-            if (!repeated[0]) press(false)
+            if (!repeated[0]) press(false, PAD_STEP)
             repeated[0] = false
         },
         enabled = enabled,

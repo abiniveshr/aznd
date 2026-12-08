@@ -1,9 +1,11 @@
 package com.ashrdev.aznd.ui.common.share
 
+import com.ashrdev.aznd.domain.streaks.epochDayOf
 import com.ashrdev.aznd.domain.streaks.epochDayOfMillis
 import com.ashrdev.aznd.domain.streaks.epochDayOrNull
 import com.ashrdev.aznd.domain.streaks.keyOfEpochDay
 import com.ashrdev.aznd.domain.streaks.todayEpochDay
+import com.ashrdev.aznd.domain.streaks.weekdayOfEpochDay
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
@@ -114,18 +116,26 @@ private fun changeNote(change: String, same: Boolean, gap: FlexGap): String =
  * time series; a series that is missing leaves its stat out). With a comparison each stat carries a [FlexStat.note] under its
  * label that says the change against the earlier window ("+3,400 vs last month", "same as last month"; the words follow the gap).
  */
-fun periodStats(graphs: List<FlexGraphSeries>, time: FlexTime, anchor: Int): List<FlexStat> {
+fun periodStats(graphs: List<FlexGraphSeries>, time: FlexTime, anchor: Int, per: FlexPer = FlexPer.SESSION): List<FlexStat> {
     val now = time.main(anchor)
     val before = time.earlier(anchor)
     val gap = time.compare?.gap
     val volume = graphs.firstOrNull { it.id == "volume" }
     val sets = graphs.firstOrNull { it.id == "sets" }
     val minutes = graphs.firstOrNull { it.id == "workout_minutes" }
+    // Per week / per month the totals become averages of that unit over the window (a window shorter than one unit counts as one).
+    fun units(d: FlexDays): Double {
+        if (per == FlexPer.SESSION) return 1.0
+        val from = d.start ?: volume?.points?.minOfOrNull { epochDayOfMillis(it.timeMs) } ?: d.end
+        val days = (d.end - from + 1).coerceAtLeast(1)
+        return maxOf(1.0, if (per == FlexPer.WEEK) days / 7.0 else days / 30.4)
+    }
+    val tail = when (per) { FlexPer.SESSION -> ""; FlexPer.WEEK -> " / week"; FlexPer.MONTH -> " / month" }
     fun stat(label: String, of: (FlexDays) -> Double?, show: (Double) -> String, change: (Double) -> String = { flexSigned(it) }): FlexStat? {
-        val a = of(now) ?: return null
-        val b = before?.let(of)
+        val a = of(now)?.let { it / units(now) } ?: return null
+        val b = before?.let { d -> of(d)?.let { it / units(d) } }
         val note = if (b == null || gap == null) "" else changeNote(change(a - b), abs(a - b) < 0.5, gap)
-        return FlexStat(label, show(a), note)
+        return FlexStat(label + tail, show(a), note)
     }
     // A series that exists but has nothing in the window totals 0; one that is missing leaves its stat out.
     fun total(s: FlexGraphSeries?, how: FlexTotal): (FlexDays) -> Double? = { d -> if (s == null) null else s.totalIn(d, how) ?: 0.0 }
@@ -165,6 +175,29 @@ fun metricStats(series: FlexGraphSeries, metric: FlexMetric, time: FlexTime, anc
         FlexFocus.THEN -> listOf(thenStat, nowStat, changeStat)
         FlexFocus.CHANGE -> listOf(changeStat, nowStat, thenStat)
     }
+}
+
+/**
+ * This series with its points grouped by [per]: one point per week (Monday first) or month, worth the metric's total of the points in it
+ * (their sum for bars, else the last), placed at the group's last point. [FlexPer.SESSION] returns the series as it is.
+ */
+fun FlexGraphSeries.grouped(per: FlexPer): FlexGraphSeries {
+    if (per == FlexPer.SESSION || points.isEmpty()) return this
+    val how = FlexMetrics.byId(metric)?.total ?: if (bars) FlexTotal.SUM else FlexTotal.LAST
+    fun bucket(ms: Long): Int {
+        val d = epochDayOfMillis(ms)
+        return if (per == FlexPer.WEEK) d - weekdayOfEpochDay(d) else flexCivil(d).let { epochDayOf(it.year, it.month, 1) }
+    }
+    val grouped = points.sortedBy { it.timeMs }.groupBy { bucket(it.timeMs) }.toSortedMap().values.map { g ->
+        val value = when (how) {
+            FlexTotal.SUM -> g.sumOf { it.value }
+            FlexTotal.AVERAGE -> g.sumOf { it.value } / g.size
+            FlexTotal.BEST -> g.maxOf { it.value }
+            FlexTotal.LAST -> g.last().value
+        }
+        FlexChartPoint(g.last().timeMs, value)
+    }
+    return copy(points = grouped)
 }
 
 /** The line of words under a stats card's heading: what it measures and over when ("Bodyweight · Past 3 months"). */

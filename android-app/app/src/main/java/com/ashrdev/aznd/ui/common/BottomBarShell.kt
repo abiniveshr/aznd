@@ -110,8 +110,8 @@ fun bottomBarClearance(hasMainRow: Boolean = true): Dp = bottomBarHeight(hasMain
 // Shared shell: rounded-top surface, drag-to-reveal handle, and the Home / Settings / Manage data
 // row. `row1` is whatever a screen wants as its main row (always visible); null leaves just the
 // handle. Pulling the bar up reveals the Home / Settings / Manage data row. [onHome] is null on
-// the Home pager itself, which hides the Home tile. [onShare] takes that tile's place there (it opens Flex, drawn as a
-// box), so the pull-up row is Flex / Settings / Manage data on Home and Home / Settings / Manage data everywhere else.
+// the Home pager itself, which hides the Home tile. [onShare] takes that tile's place there (it opens Flex, drawn like the
+// other tiles), so the pull-up row is Flex / Settings / Manage data on Home and Home / Settings / Manage data everywhere else.
 @Composable
 fun BottomBarShell(
     tray: Animatable<Float, AnimationVector1D>,
@@ -281,8 +281,7 @@ private fun QuickActionTray(
                     ActionTile(
                         icon = Icons.Default.IosShare,
                         label = "Flex",
-                        tint = MaterialTheme.colorScheme.primary,
-                        boxed = true,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         onClick = if (trayOpen) {
                             {
                                 collapseTray()
@@ -328,8 +327,6 @@ fun RowScope.ActionTile(
     icon: ImageVector,
     label: String,
     tint: Color,
-    // A soft box in the tint colour behind the tile, for the one tile that should stand out (Flex on Home).
-    boxed: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val style = LocalAzndStyle.current
@@ -340,7 +337,6 @@ fun RowScope.ActionTile(
             .fillMaxHeight()
             .padding(Space.xs)
             .clip(style.buttonShape)
-            .then(if (boxed) Modifier.background(tint.copy(alpha = 0.12f)) else Modifier)
             .then(clickModifier),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center

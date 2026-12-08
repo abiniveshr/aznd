@@ -113,7 +113,7 @@ fun WorkoutsScreen(
                 TextButton(onClick = {
                     blockedDialog = false
                     if (running != null) onOpenSession(running.workoutId)
-                }) { Text("Go to session") }
+                }) { Text("Resume") }
             },
             dismissButton = {
                 TextButton(onClick = { blockedDialog = false }) { Text("Cancel") }
@@ -141,7 +141,7 @@ fun WorkoutsScreen(
         pageTitle = { page ->
             when (page) {
                 PAGE_EXERCISES -> "Exercises"
-                PAGE_SPLIT -> "Workout split"
+                PAGE_SPLIT -> "Workout Split"
                 else -> "Workouts"
             }
         },

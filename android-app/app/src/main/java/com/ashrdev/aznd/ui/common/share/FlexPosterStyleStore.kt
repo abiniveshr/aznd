@@ -428,6 +428,7 @@ private fun elementToJson(e: FlexElement): JSONObject {
         .put("xUnit", e.xUnit.name)
         .put("yUnit", e.yUnit.name)
         .put("pinBottom", e.pinBottom)
+        .put("reserve", e.reserve)
     when (e) {
         is FlexElement.Image -> o.put("kind", "image").put("path", e.path)
         is FlexElement.Text -> o.put("kind", "text")
@@ -462,10 +463,11 @@ private fun elementFromJson(o: JSONObject): FlexElement? {
     val xUnit = enumNamed(o.optString("xUnit"), FlexUnit.FRACTION)
     val yUnit = enumNamed(o.optString("yUnit"), FlexUnit.FRACTION)
     val pinBottom = o.optBoolean("pinBottom", false)
+    val reserve = o.optBoolean("reserve", false)
     return when (o.optString("kind")) {
         "image" -> FlexElement.Image(
             id = id, path = o.optString("path", ""), anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation,
-            opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom
+            opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom, reserve = reserve
         )
         "text" -> FlexElement.Text(
             id = id, text = o.optString("text", ""),
@@ -476,7 +478,7 @@ private fun elementFromJson(o: JSONObject): FlexElement? {
             letterSpacing = o.optDouble("letterSpacing", 0.0).toFloat(),
             color = ruleFromJson(o.optJSONObject("color")) ?: FlexColorRule.Theme(FlexThemeColor.TEXT),
             anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer,
-            flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom
+            flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom, reserve = reserve
         )
         "shape" -> FlexElement.Shape(
             id = id, kind = enumNamed(o.optString("shape"), FlexShapeKind.RECT),
@@ -484,7 +486,7 @@ private fun elementFromJson(o: JSONObject): FlexElement? {
             strokeWidth = o.optDouble("strokeWidth", 4.0).toFloat().coerceAtLeast(0f),
             corner = o.optDouble("corner", 24.0).toFloat().coerceAtLeast(0f),
             anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer,
-            flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom
+            flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom, reserve = reserve
         )
         else -> null
     }

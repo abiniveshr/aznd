@@ -5,10 +5,12 @@ import com.ashrdev.aznd.data.workout.Exercise
 import com.ashrdev.aznd.data.workout.SessionWithSets
 import com.ashrdev.aznd.data.workout.SetMode
 import com.ashrdev.aznd.domain.streaks.displayDate
+import com.ashrdev.aznd.domain.streaks.epochDayOfMillis
 import com.ashrdev.aznd.domain.streaks.parseKey
 import com.ashrdev.aznd.ui.calendar.todayDayKey
 import com.ashrdev.aznd.ui.streaks.StreakViewModel
 import com.ashrdev.aznd.ui.workout.WorkoutViewModel
+import com.ashrdev.aznd.ui.workout.stats.SessionE1rmPoint
 import com.ashrdev.aznd.ui.workout.stats.allSessionSetPoints
 import com.ashrdev.aznd.ui.workout.stats.buildSessionE1rmPoints
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,12 @@ import org.json.JSONObject
 // A binding is separate from the card's spec: "Update preset to current" saves the layout and the
 // card options, never these choices. The binding types and the rules for empty cards are in FlexSlots.kt.
 // ---------------------------------------------------------------------------------------------
+
+/** The two days the sides of a Before / after container end on, and whether they are sessions' days ([bySession]) or the ends of two windows. */
+private class FlexSideDays(val after: Int, val before: Int, val bySession: Boolean, val earlier: List<Int> = emptyList())
+
+/** The most sessions a before / after card reads to break a window down by exercise or muscle group (the newest). */
+private const val MAX_WINDOW_SESSIONS = 40
 
 /** Remembers each preset's last data choices (per preset id, per card id). SharedPreferences, one JSON string per preset. */
 object FlexBindingStore {
@@ -301,8 +309,12 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
                 }
                 FlexBinding(graph = g, time = last.time)
             }
-            FlexDataNeed.PERIOD -> FlexBinding(time = last.time)
-            FlexDataNeed.PHOTO -> {
+            // A Before / after container asks once for its dates; one that holds session cards also starts on the session its screen is about, else the latest.
+            FlexDataNeed.PERIOD ->
+                if (b.type == FlexBlockType.COMPARE && spec.holdsSessions(b.id)) FlexBinding(time = last.time, sessionId = ctxSession?.id ?: library.sessions.firstOrNull()?.id)
+                else FlexBinding(time = last.time)
+            // A photo inside a container finds the picture nearest each side's date by itself (loadBoundContent); only a pick of the person is kept.
+            FlexDataNeed.PHOTO -> if (b.parent != 0) FlexBinding(photoUri = last.photoUri, beforePhotoUri = last.beforePhotoUri) else {
                 val own = when {
                     ctxSession != null -> library.photos.firstOrNull { it.group == FlexLibrary.GROUP_WORKOUTS && it.dateMs == ctxSession.startedAt && it.label.startsWith(ctxSession.name) }
                     ctxStreak != null && ctxDayMs != null -> library.photos.firstOrNull { it.group == FlexLibrary.GROUP_STREAKS && it.dateMs == ctxDayMs && it.label.startsWith(ctxStreak.name) }
@@ -329,7 +341,8 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
             }
         }
     }
-    return out
+    // Before / after cards of a group start on the same dates.
+    return out.sharingGroupDates(spec)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -343,15 +356,23 @@ fun defaultBindings(spec: FlexSpec, library: FlexLibrary, remembered: FlexBindin
 suspend fun loadBoundContent(
     context: Context,
     spec: FlexSpec,
-    bindings: FlexBindings,
+    choices: FlexBindings,
     library: FlexLibrary,
     workout: WorkoutViewModel,
     streaks: StreakViewModel,
     /** The streak day a share started from ("yyyy-MM-dd"), null for other shares: the date windows end on, if no session says otherwise. */
     shareDay: String? = null
 ): FlexContent = withContext(Dispatchers.Default) {
+    // Before / after cards of a group share their dates, whatever the choices say (see sharingGroupDates).
+    val bindings = choices.sharingGroupDates(spec)
+    // Cards inside a Before / after container read the container's rules (see withInsideRules) and its dates; they are loaded after the cards of the poster.
+    val ruled = spec.withInsideRules()
+    val boxes = ruled.blocks.filter { it.enabled && it.type == FlexBlockType.COMPARE }.associateBy { it.id }
     // An empty slot (see isUnfilled) is not loaded: it has no data, and no other card may take its place.
-    val cards = spec.blocks.filter { it.enabled && it.dataNeed() != null && !it.isUnfilled(bindings[it.id]) }
+    val cards = ruled.blocks.filter { it.enabled && it.parent == 0 && it.dataNeed() != null && !it.isUnfilled(bindings[it.id]) }
+    val inside = ruled.blocks.filter { it.enabled && it.parent in boxes && !it.isUnfilled(bindings[it.id]) }
+    // The containers that hold a session card: their session is the one the poster is about.
+    val sessionBoxes = cards.filter { it.type == FlexBlockType.COMPARE && ruled.holdsSessions(it.id) }
     val today = todayDayKey()
     fun bindingOf(b: FlexBlock) = bindings[b.id] ?: FlexBinding()
 
@@ -361,7 +382,7 @@ suspend fun loadBoundContent(
         val use = id ?: library.sessions.firstOrNull()?.id ?: return null
         return sessionCache.getOrPut(use) { runCatching { workout.getSession(use) }.getOrNull()?.let { FlexContentLoader.sessionContent(it) } }
     }
-    val sessionCards = cards.filter { it.dataNeed() == FlexDataNeed.SESSION || it.dataNeed() == FlexDataNeed.SESSION_EXERCISES }
+    val sessionCards = cards.filter { it.dataNeed() == FlexDataNeed.SESSION || it.dataNeed() == FlexDataNeed.SESSION_EXERCISES } + sessionBoxes
     val primary = sessionCards.firstOrNull()?.let { sessionOf(bindingOf(it).sessionId) }
 
     val needStreaks = cards.any { it.type == FlexBlockType.STREAKS }
@@ -406,9 +427,136 @@ suspend fun loadBoundContent(
             ?: primary?.lifts?.firstOrNull { it.name == name }
     }
 
+    // Before / after cards: both sides of every housing card (see FlexThen.kt). A session side covers a session, or its week / month; a window
+    // side covers a date window. Window cards read sessions only for a breakdown (item) of Period totals, newest MAX_WINDOW_SESSIONS of them.
+    val muscles = library.exercisesWithData.associate { it.name to flexMuscleLabel(it.primaryMuscle.name) }
+    val muscleOf = { name: String -> muscles[name].orEmpty() }
+    suspend fun sessionsIn(days: FlexDays): List<FlexContent> =
+        library.sessions.filter { days.containsMs(it.startedAt) }.take(MAX_WINDOW_SESSIONS).mapNotNull { sessionOf(it.id) }
+    val pointCache = HashMap<String, List<SessionE1rmPoint>>()
+    /** The exact best set of each chosen exercise inside [days] (history, not the series); null when no exercise is chosen (the series decide). */
+    suspend fun liftsIn(names: List<String>?, days: FlexDays): List<FlexLiftItem>? {
+        if (names.isNullOrEmpty()) return null
+        return names.mapNotNull { name ->
+            val ex = library.exercisesWithData.firstOrNull { it.name == name } ?: return@mapNotNull null
+            val points = pointCache.getOrPut(name) {
+                runCatching { buildSessionE1rmPoints(allSessionSetPoints(ex, workout.loggedSetsForExercise(ex.id))) }.getOrDefault(emptyList())
+            }
+            points.filter { days.containsMs(it.startedAt) }.maxByOrNull { it.e1rm }
+                ?.let { FlexLiftItem(name, it.topSetWeight, it.topSetReps, it.topSetRpe, it.e1rm, it.startedAt) }
+        }
+    }
+    suspend fun housingSides(b: FlexBlock, v: FlexBinding): Map<Int, FlexContent> {
+        val pair = b.pair ?: FlexPair()
+        val time = b.housingTime(v)
+        val gap = (time.compare ?: FLEX_HOUSING_GAP).gap
+        if (b.housingKind == FlexHousingKind.SESSION) {
+            val loaded = v.sessionId?.let { id -> runCatching { workout.getSession(id) }.getOrNull() }
+            val nowInfo = library.sessions.firstOrNull { it.id == v.sessionId } ?: loaded?.let {
+                FlexSessionInfo(it.session.id, it.session.workoutName, it.session.startedAt, 0.0, emptyList(), it.session.workoutId.takeIf { w -> w > 0L })
+            } ?: return emptyMap()
+            val nowDay = epochDayOfMillis(nowInfo.startedAt)
+            val beforeInfo = b.housingBeforeSession(v, library.sessions, nowInfo)
+            val beforeDay = beforeInfo?.let { epochDayOfMillis(it.startedAt) } ?: gap.from(nowDay)
+            suspend fun around(day: Int, own: FlexSessionInfo?): List<FlexContent> =
+                if (pair.per == FlexPer.SESSION) listOfNotNull(own?.let { sessionOf(it.id) }) else sessionsIn(flexPeriodDays(day, pair.per))
+            val after = flexSessionSide(shared, b, FLEX_SIDE_AFTER, nowDay, around(nowDay, nowInfo), muscleOf)
+            // The before side's exercises follow the after side's, so a row compares the same lift.
+            val out = LinkedHashMap<Int, FlexContent>()
+            out[b.id] = after
+            out[-b.id] = flexFollowingExercises(flexSessionSide(shared, b, FLEX_SIDE_BEFORE, beforeDay, around(beforeDay, beforeInfo), muscleOf), after)
+            // The points of a timeline further back: automatic sessions, none found leaves the side empty ("No data").
+            for (k in 2 until pair.points) {
+                val info = b.housingPointSession(v, library.sessions, nowInfo, k)
+                val day = info?.let { epochDayOfMillis(it.startedAt) } ?: flexShift(nowDay, k * gap.length, gap.unit)
+                out[flexPointKey(b.id, k)] = flexFollowingExercises(flexSessionSide(shared, b, FLEX_SIDE_BEFORE, day, around(day, info), muscleOf), after)
+            }
+            return out
+        }
+        val anchor = shared.anchor()
+        suspend fun side(label: String, end: Int): FlexContent {
+            val days = time.sideTime().sideDays(end)
+            val breakdown = b.type == FlexBlockType.WORKOUT_STATS && b.stat == FlexWorkoutStat.PERIOD && pair.item != FlexPerItem.TOTAL
+            val lifts = if (b.type == FlexBlockType.WORKOUT_STATS && b.dataNeed() == FlexDataNeed.LIFTS) liftsIn(v.exerciseNames, days) else null
+            return flexWindowSide(shared, b, v, label, end, if (breakdown) sessionsIn(days) else emptyList(), muscleOf, lifts)
+        }
+        val out = LinkedHashMap<Int, FlexContent>()
+        out[b.id] = side(FLEX_SIDE_AFTER, time.afterEnd(anchor))
+        out[-b.id] = side(FLEX_SIDE_BEFORE, time.beforeEnd(anchor))
+        for (k in 2 until pair.points) out[flexPointKey(b.id, k)] = side(FLEX_SIDE_BEFORE, time.pointEnd(k, anchor))
+        return out
+    }
+
+    // Before / after containers: the two days their sides end on (the session's day and the one before it, else the ends of the two windows).
+    val dayCache = HashMap<Int, FlexSideDays>()
+    suspend fun sideDaysOf(box: FlexBlock): FlexSideDays = dayCache.getOrPut(box.id) {
+        val v = bindingOf(box)
+        val time = box.housingTime(v)
+        val anchor = shared.anchor()
+        val bySession = ruled.holdsSessions(box.id)
+        val id = if (bySession) v.sessionId ?: library.sessions.firstOrNull()?.id else null
+        val nowInfo = id?.let { want ->
+            library.sessions.firstOrNull { it.id == want } ?: runCatching { workout.getSession(want) }.getOrNull()?.let {
+                FlexSessionInfo(it.session.id, it.session.workoutName, it.session.startedAt, 0.0, emptyList(), it.session.workoutId.takeIf { w -> w > 0L })
+            }
+        }
+        val points = (box.pair ?: FlexPair()).points
+        if (nowInfo == null) FlexSideDays(time.afterEnd(anchor), time.beforeEnd(anchor), false, (2 until points).map { time.pointEnd(it, anchor) })
+        else {
+            val nowDay = epochDayOfMillis(nowInfo.startedAt)
+            val beforeInfo = box.housingBeforeSession(v, library.sessions, nowInfo)
+            val gap = (time.compare ?: FLEX_HOUSING_GAP).gap
+            // The points of a timeline further back follow the gap by themselves: the session nearest k gaps before, else the day itself.
+            val earlier = (2 until points).map { k ->
+                box.housingPointSession(v, library.sessions, nowInfo, k)?.let { epochDayOfMillis(it.startedAt) } ?: flexShift(nowDay, k * gap.length, gap.unit)
+            }
+            FlexSideDays(nowDay, beforeInfo?.let { epochDayOfMillis(it.startedAt) } ?: gap.from(nowDay), true, earlier)
+        }
+    }
+    /** What a card inside [box] reads of the container's choices: its own subject choices, the container's session(s) and dates. */
+    fun insideBinding(c: FlexBlock, box: FlexBlock): FlexBinding {
+        val cv = bindingOf(box)
+        return bindingOf(c).copy(sessionId = cv.sessionId ?: library.sessions.firstOrNull()?.id, beforeSessionId = cv.beforeSessionId, time = cv.time ?: box.time)
+    }
+    /** Both sides of a PHOTO inside [box]: the picture the person picked for a side, else the k-th nearest picture to the side's day (the k-th photo of the container takes the k-th nearest). */
+    fun photoSides(c: FlexBlock, box: FlexBlock, v: FlexBinding): Map<Int, FlexContent> {
+        val days = dayCache[box.id] ?: return emptyMap()
+        val pool = library.photos.filter { it.group == FlexLibrary.GROUP_BODY }.ifEmpty { library.photos }
+        val rank = ruled.photoRank(c)
+        fun dayOf(p: FlexPhotoInfo) = epochDayOfMillis(p.dateMs)
+        fun nearest(target: Int, not: String?): FlexPhotoInfo? =
+            pool.filter { it.uri != not }.sortedWith(compareBy<FlexPhotoInfo> { Math.abs(dayOf(it) - target) }.thenByDescending { it.dateMs })
+                .distinctBy { it.uri }.getOrNull(rank)
+        val after = v.photoUri?.let { u -> pool.firstOrNull { it.uri == u } ?: FlexPhotoInfo(u, "", "", 0L) } ?: nearest(days.after, null)
+        val before = v.beforePhotoUri?.let { u -> pool.firstOrNull { it.uri == u } ?: FlexPhotoInfo(u, "", "", 0L) } ?: nearest(days.before, after?.uri)
+        fun side(label: String, day: Int, p: FlexPhotoInfo?) =
+            flexPhotoSide(shared, label, day, p?.uri, if (p != null && p.dateMs > 0L) flexDayText(dayOf(p), 0) else flexDayText(day, 0))
+        val out = LinkedHashMap<Int, FlexContent>()
+        out[c.id] = side(FLEX_SIDE_AFTER, days.after, after)
+        out[-c.id] = side(FLEX_SIDE_BEFORE, days.before, before)
+        // The earlier points of a timeline: the picture nearest each one's day that no later point uses.
+        val used = listOfNotNull(after?.uri, before?.uri).toMutableList()
+        days.earlier.forEachIndexed { i, day ->
+            val p = pool.filter { it.uri !in used }.sortedWith(compareBy<FlexPhotoInfo> { Math.abs(dayOf(it) - day) }.thenByDescending { it.dateMs })
+                .distinctBy { it.uri }.getOrNull(rank)
+            p?.let { used += it.uri }
+            out[flexPointKey(c.id, i + 2)] = side(FLEX_SIDE_BEFORE, day, p)
+        }
+        return out
+    }
+
     val parts = HashMap<Int, FlexContent>()
     for (b in cards) {
         val v = bindingOf(b)
+        if (b.type == FlexBlockType.COMPARE) {
+            val days = sideDaysOf(b)
+            parts.putAll(flexContainerSides(shared, b, v, days.after, days.before, days.bySession, days.earlier))
+            continue
+        }
+        if (b.isHousing) {
+            parts.putAll(housingSides(b, v))
+            continue
+        }
         when (b.dataNeed()) {
             // The workout's name and day travel with the stats (the card's "Show session & date" line).
             FlexDataNeed.SESSION -> sessionOf(v.sessionId)?.let { parts[b.id] = shared.copy(stats = it.stats, title = it.title, dateText = it.dateText, kicker = spec.pairKicker(b)) }
@@ -448,7 +596,7 @@ suspend fun loadBoundContent(
                 }
             }
             FlexDataNeed.PHOTO -> parts[b.id] = shared.copy(photoUri = v.photoUri ?: shared.photoUri)
-            FlexDataNeed.TITLE -> parts[b.id] = titlePart(shared, v, cards, bindings, primary, library, workout, streaks)
+            FlexDataNeed.TITLE -> parts[b.id] = titlePart(shared, v, cards, sessionBoxes, bindings, primary, library, workout, streaks)
             // Metric change reads a metric's series over its windows; a Graph card plots the shared series itself (see bound).
             FlexDataNeed.GRAPH -> if (b.type == FlexBlockType.WORKOUT_STATS) {
                 metricPart(shared, b, v, library.sessions) { id: Long? -> sessionOf(id) }?.let { parts[b.id] = it }
@@ -460,6 +608,26 @@ suspend fun loadBoundContent(
                 )
             }
             else -> {}     // TEXT and CALENDAR read the shared fields; their choices live on the block (see bound)
+        }
+    }
+    // The cards inside the containers: both sides each, from the container's dates and their own subject.
+    for (c in inside) {
+        val box = boxes.getValue(c.parent)
+        sideDaysOf(box)
+        val v = insideBinding(c, box)
+        when {
+            c.type == FlexBlockType.PHOTO -> parts.putAll(photoSides(c, box, v))
+            c.housingKind != null -> {
+                // The lifts and exercises the person chose are the card's keys, as they are when it is drawn (see bound).
+                val keyed = when {
+                    c.type == FlexBlockType.WORKOUT_STATS && c.dataNeed() == FlexDataNeed.LIFTS -> c.copy(keys = v.exerciseNames?.takeIf { it.isNotEmpty() })
+                    c.type == FlexBlockType.EXERCISES -> c.copy(keys = v.exerciseNames?.takeIf { it.isNotEmpty() })
+                    c.type == FlexBlockType.STREAKS -> c.copy(keys = v.streakIds?.takeIf { it.isNotEmpty() }?.map { "s$it" })
+                    else -> c
+                }
+                parts.putAll(housingSides(keyed, v))
+            }
+            else -> {}
         }
     }
     shared.copy(parts = parts)
@@ -494,7 +662,7 @@ private suspend fun metricPart(
 
 /** A title card's part: its kicker, default title (when the card has no text of its own) and date. */
 private suspend fun titlePart(
-    shared: FlexContent, v: FlexBinding, cards: List<FlexBlock>, bindings: FlexBindings, primary: FlexContent?,
+    shared: FlexContent, v: FlexBinding, cards: List<FlexBlock>, sessionBoxes: List<FlexBlock>, bindings: FlexBindings, primary: FlexContent?,
     library: FlexLibrary, workout: WorkoutViewModel, streaks: StreakViewModel
 ): FlexContent {
     var kicker = ""
@@ -504,7 +672,7 @@ private suspend fun titlePart(
     val noteCard = cards.firstOrNull { it.dataNeed() == FlexDataNeed.DAY_NOTE }
     // The poster's subject: a kicker and a default title only when it is about ONE session, workout, streak day or exercise.
     // Several different sessions or lifts (a comparison) have no single subject: no kicker.
-    val sessionIds = cards.filter { it.dataNeed() == FlexDataNeed.SESSION || it.dataNeed() == FlexDataNeed.SESSION_EXERCISES }
+    val sessionIds = (cards.filter { it.dataNeed() == FlexDataNeed.SESSION || it.dataNeed() == FlexDataNeed.SESSION_EXERCISES } + sessionBoxes)
         .map { bindings[it.id]?.sessionId ?: library.sessions.firstOrNull()?.id }.distinct()
     val liftNames = cards.filter { it.dataNeed() == FlexDataNeed.LIFTS }.map { bindings[it.id]?.exerciseNames.orEmpty() }
     val oneExercise = liftNames.isNotEmpty() && liftNames.all { it.size == 1 } && liftNames.map { it.first() }.distinct().size == 1

@@ -59,7 +59,9 @@ fun FlexStyle.withAppTheme(app: AzndStyle): FlexStyle {
         borderColor = outline,
         panelBorderKind = if (app.cardBorderLine) BorderKind.LINE else BorderKind.OUTLINE,
         borderKind = if (outerLine) BorderKind.LINE else BorderKind.OUTLINE,
-        lineTaper = app.borderTaper
+        lineTaper = app.borderTaper,
+        // The app theme's own base colour is already in these colours, so the card's base colour goes off (it would recolour twice).
+        baseColor = null
     )
 }
 

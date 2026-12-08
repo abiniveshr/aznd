@@ -66,7 +66,8 @@ suspend fun prepareScreenShare(
     // Every card (except the 3D model) is bound as if on, so a card the blueprint or the data turned off has its data ready.
     val all = blueprint.copy(blocks = blueprint.blocks.filter { it.type != FlexBlockType.MODEL }.map { it.copy(enabled = true) })
     /** Whether this screen fills the card's data itself (a Graph card: the subject of its metric); the title and text cards need none. */
-    fun supplies(b: FlexBlock): Boolean = b.suppliedBy(source)
+    fun supplies(b: FlexBlock): Boolean =
+        b.suppliedBy(source) || (b.type == FlexBlockType.COMPARE && source == FlexPreset.SESSION && all.holdsSessions(b.id))
     // The titles' names come from the defaults; every other card keeps only what the screen supplies (no "smart" defaults).
     val base = defaultBindings(all, library, emptyMap(), share).filter { (id, _) ->
         all.blocks.firstOrNull { it.id == id }?.let { b -> supplies(b) || b.dataNeed() == FlexDataNeed.TITLE } == true
@@ -75,7 +76,8 @@ suspend fun prepareScreenShare(
 
     // The item's pictures in order: a workout's photo; a streak day's photo, then the streak's other pictures.
     val photos = withContext(Dispatchers.Default) { itemPhotos(share, workout, streaks) }
-    val photoBlocks = all.blocks.filter { it.type == FlexBlockType.PHOTO }
+    // A photo inside a Before / after container is not a slot of the screen: it finds the pictures nearest each side's date by itself.
+    val photoBlocks = all.blocks.filter { it.type == FlexBlockType.PHOTO && it.parent == 0 }
     // Slots: the blueprint's photo cards that are on take the pictures first, the cards that are off the rest.
     val slotOrder = photoBlocks.filter { wasOn[it.id] == true } + photoBlocks.filter { wasOn[it.id] != true }
     val photoOf = HashMap<Int, String?>()
@@ -89,7 +91,7 @@ suspend fun prepareScreenShare(
             // The card's own text; a Title with none shows the item's name (what the defaults hold).
             FlexBlockType.HEADER -> v = v.copy(text = b.text.ifBlank { v.text.orEmpty() }.ifBlank { null })
             FlexBlockType.TEXT -> v = v.copy(text = b.text)
-            FlexBlockType.PHOTO -> {
+            FlexBlockType.PHOTO -> if (b.parent == 0) {
                 val uri = photoOf[b.id]
                 v = v.copy(photoUri = uri)
                 nb = b.copy(keys = listOf(uri ?: FLEX_NO_PHOTO), text = "")
@@ -117,6 +119,8 @@ suspend fun prepareScreenShare(
     // A Then session card (Then vs now) shows the session of the same workout nearest to the Now session's date, a gap earlier.
     val following = bindings.followingNow(all, library.sessions)
     if (following !== bindings) following.forEach { (id, v) -> bindings[id] = v }
+    // Before / after cards of a group share their dates.
+    bindings.sharingGroupDates(all).also { linked -> if (linked !== bindings) linked.forEach { (id, v) -> bindings[id] = v } }
     val bound = all.copy(blocks = blocks)
     val content = loadBoundContent(context, bound, bindings, library, workout, streaks, shareDay = share.anchorDay())
 
@@ -135,9 +139,11 @@ suspend fun prepareScreenShare(
             FlexBlockType.STREAKS -> !v.streakIds.isNullOrEmpty() && part.streaks.isNotEmpty()
             FlexBlockType.GRAPH -> hasGraphData(b, v, content)
             FlexBlockType.DAY_NOTE -> part.dayNote.isNotBlank()
-            FlexBlockType.PHOTO -> v.photoUri != null
+            FlexBlockType.PHOTO -> v.photoUri != null || b.parent != 0
             FlexBlockType.CALENDAR -> part.calendars.isNotEmpty()
             FlexBlockType.MODEL -> false
+            // A container stays on; its cards decide what it shows.
+            FlexBlockType.COMPARE -> true
         }
         // A card of a kind the screen does not supply stays on as an empty slot, whatever the item holds.
         val slot = b.isUnfilled(v) && !supplies(b)

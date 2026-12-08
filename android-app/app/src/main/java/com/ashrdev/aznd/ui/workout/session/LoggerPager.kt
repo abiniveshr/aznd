@@ -305,22 +305,39 @@ fun LoggerPager(
     }
 
     Column(modifier = modifier) {
-        Row(
+        // The workout's progress: a segment per exercise, filled by its complete sets, with the card in view outlined.
+        val parts = remember(cards, env) {
+            cards.map { c -> WorkoutPart(c.rows.size, c.rows.count { env.completion(it) == SetCompletion.COMPLETE }) }
+        }
+        val setsDone = parts.sumOf { it.done }
+        val setsTotal = parts.sumOf { it.sets }
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Space.lg, vertical = Space.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End
+                .padding(start = Space.lg, end = Space.lg, top = Space.sm)
         ) {
-            // The counter drifts and cross-fades with the swipe, like a top-bar title.
-            ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) {
-                SlidingPageTitle(
-                    pageCount = pagerState.pageCount,
-                    position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
-                    title = { page -> if (page < cards.size) "${page + 1} / ${cards.size}" else "Add" },
-                    endAligned = true
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "$setsDone of $setsTotal sets",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
                 )
+                // The counter drifts and cross-fades with the swipe, like a top-bar title.
+                ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) {
+                    SlidingPageTitle(
+                        pageCount = pagerState.pageCount,
+                        position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                        title = { page -> if (page < cards.size) "${page + 1} / ${cards.size}" else "Add" },
+                        endAligned = true
+                    )
+                }
             }
+            WorkoutProgressBar(
+                parts = parts,
+                position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                modifier = Modifier.padding(top = Space.xs)
+            )
         }
         if (undoVisible) UndoStrip(onUndo = actions.onUndoDelete)
         HorizontalPager(
@@ -354,7 +371,7 @@ fun LoggerPager(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = Space.lg, bottom = bottomPadding)
+                    .padding(top = Space.sm, bottom = bottomPadding)
             ) {
                 if (card != null) {
                     LoggerCard(

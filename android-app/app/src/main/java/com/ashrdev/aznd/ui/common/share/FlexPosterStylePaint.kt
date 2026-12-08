@@ -353,6 +353,9 @@ internal fun joinFormatted(cache: HashMap<Any, CharSequence>, sep: String, a: Ch
 // A poster style ready to draw
 // ---------------------------------------------------------------------------------------------
 
+/** The most a reserving element may keep clear in one band, card pixels (a poster is only so tall). */
+private const val FLEX_RESERVE_MAX = 320f
+
 private val ROLES = FlexTextRole.entries
 private val TILES = FlexBlockType.entries
 
@@ -387,8 +390,17 @@ private fun compile(style: FlexRoleStyle): Compiled {
 /** A poster style prepared for the painter. Immutable and shared by every thread; what changes per draw lives in the kit. */
 internal class PosterStyleRuntime(val posterStyle: FlexPosterStyle, val stamp: Long, val draftId: String? = null) {
     val font: FlexFont? = posterStyle.font
-    val insetTop: Float = posterStyle.insetTop.coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET).toFloat()
-    val insetBottom: Float = posterStyle.insetBottom.coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET).toFloat()
+    /** The room kept clear above and under the tiles: the style's own margins plus what its reserving Poster elements need. */
+    val insetTop: Float = posterStyle.insetTop.coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET).toFloat() +
+        posterStyle.reservedTop(FlexAnchor.Poster).coerceIn(0f, FLEX_RESERVE_MAX)
+    val insetBottom: Float = posterStyle.insetBottom.coerceIn(0, FLEX_POSTER_STYLE_MAX_INSET).toFloat() +
+        posterStyle.reservedBottom(FlexAnchor.Poster).coerceIn(0f, FLEX_RESERVE_MAX)
+
+    /** What the reserving elements of each card type keep clear at the top and the bottom of its tile, card pixels (see [FlexElement.reserve]). */
+    private val tileTop = FloatArray(TILES.size) { posterStyle.reservedTop(FlexAnchor.Tile(TILES[it])).coerceIn(0f, FLEX_RESERVE_MAX) }
+    private val tileBottom = FloatArray(TILES.size) { posterStyle.reservedBottom(FlexAnchor.Tile(TILES[it])).coerceIn(0f, FLEX_RESERVE_MAX) }
+    fun reservedTop(type: FlexBlockType): Float = tileTop[type.ordinal]
+    fun reservedBottom(type: FlexBlockType): Float = tileBottom[type.ordinal]
     val below: Array<FlexElement> = posterStyle.elements.filter { it.layer == FlexLayer.BELOW_TILES }.toTypedArray()
     val above: Array<FlexElement> = posterStyle.elements.filter { it.layer == FlexLayer.ABOVE_TILES }.toTypedArray()
     val hasElements: Boolean = below.isNotEmpty() || above.isNotEmpty()
@@ -551,7 +563,7 @@ internal class FlexBackdrop {
 
     /** Starts a new draw of a card [w] by [h] in style [st] (whose background photo, if any, is [photo]); forgets every panel. */
     fun reset(st: FlexStyle, photo: Bitmap?, w: Float, h: Float) {
-        this.st = st
+        this.st = st.shown()
         this.photo = photo
         this.w = w
         this.h = h

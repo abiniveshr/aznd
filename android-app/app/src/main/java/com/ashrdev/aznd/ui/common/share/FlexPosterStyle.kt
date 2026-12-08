@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.common.share
 
+import com.ashrdev.aznd.ui.theme.BorderKind
 import java.util.UUID
 
 /*
@@ -48,7 +49,7 @@ enum class FlexThemeColor(val label: String) { TEXT("Text"), ACCENT("Accent"), P
 
 /** The poster's colours colour rules read (see [FlexColorRule.resolve]): [FlexStyle.textColor], [FlexStyle.accent], [FlexStyle.panelColor]. */
 class FlexThemeColors(val text: Int, val accent: Int, val panel: Int) {
-    constructor(st: FlexStyle) : this(st.textColor, st.accent, st.panelColor)
+    constructor(st: FlexStyle) : this(st.shown().textColor, st.shown().accent, st.shown().panelColor)
 
     fun of(which: FlexThemeColor): Int = when (which) {
         FlexThemeColor.TEXT -> text
@@ -132,6 +133,8 @@ fun FlexBlockType.textRoles(): List<FlexTextRole> = when (this) {
     FlexBlockType.TEXT -> listOf(FlexTextRole.BODY)
     FlexBlockType.CALENDAR -> listOf(FlexTextRole.CALENDAR_LABEL)
     FlexBlockType.PHOTO, FlexBlockType.MODEL -> emptyList()
+    // The container's own text: the two side labels and their dates (the cards inside it draw their own roles).
+    FlexBlockType.COMPARE -> listOf(FlexTextRole.KICKER, FlexTextRole.DATE)
 }
 
 /** The template that leaves a text as it is. */
@@ -200,6 +203,15 @@ sealed interface FlexElement {
     val yUnit: FlexUnit
     val pinBottom: Boolean
 
+    /**
+     * True: the tiles keep clear of this element (chrome such as a window bar, a masthead rule or a footer line) instead of
+     * being drawn under it. Only the vertical extent counts and only a pixel ([yUnit] [FlexUnit.PIXELS]) element can
+     * reserve: a Poster element adds its bottom (or, with [pinBottom], its distance up from the bottom) to the poster's top
+     * (bottom) margin; a Tile element adds the same to that tile's top (bottom) padding, so the tile is measured with it
+     * and its content starts below it. See [FlexPosterStyle.reservedTop].
+     */
+    val reserve: Boolean
+
     /** A PNG kept with the poster style: [path] is the file name inside the poster style's folder (see [FlexPosterStyleFiles]). Drawn whole, centred in its box. */
     data class Image(
         override val id: String,
@@ -215,7 +227,8 @@ sealed interface FlexElement {
         override val flipH: Boolean = false,
         override val xUnit: FlexUnit = FlexUnit.FRACTION,
         override val yUnit: FlexUnit = FlexUnit.FRACTION,
-        override val pinBottom: Boolean = false
+        override val pinBottom: Boolean = false,
+        override val reserve: Boolean = false
     ) : FlexElement
 
     /**
@@ -243,7 +256,8 @@ sealed interface FlexElement {
         override val flipH: Boolean = false,
         override val xUnit: FlexUnit = FlexUnit.FRACTION,
         override val yUnit: FlexUnit = FlexUnit.FRACTION,
-        override val pinBottom: Boolean = false
+        override val pinBottom: Boolean = false,
+        override val reserve: Boolean = false
     ) : FlexElement
 
     /**
@@ -268,7 +282,8 @@ sealed interface FlexElement {
         override val flipH: Boolean = false,
         override val xUnit: FlexUnit = FlexUnit.FRACTION,
         override val yUnit: FlexUnit = FlexUnit.FRACTION,
-        override val pinBottom: Boolean = false
+        override val pinBottom: Boolean = false,
+        override val reserve: Boolean = false
     ) : FlexElement
 }
 
@@ -285,11 +300,12 @@ fun FlexElement.withBase(
     flipH: Boolean = this.flipH,
     xUnit: FlexUnit = this.xUnit,
     yUnit: FlexUnit = this.yUnit,
-    pinBottom: Boolean = this.pinBottom
+    pinBottom: Boolean = this.pinBottom,
+    reserve: Boolean = this.reserve
 ): FlexElement = when (this) {
-    is FlexElement.Image -> copy(anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom)
-    is FlexElement.Text -> copy(anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom)
-    is FlexElement.Shape -> copy(anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom)
+    is FlexElement.Image -> copy(anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom, reserve = reserve)
+    is FlexElement.Text -> copy(anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom, reserve = reserve)
+    is FlexElement.Shape -> copy(anchor = anchor, x = x, y = y, w = w, h = h, rotation = rotation, opacity = opacity, layer = layer, flipH = flipH, xUnit = xUnit, yUnit = yUnit, pinBottom = pinBottom, reserve = reserve)
 }
 
 /** A new random element id, unique within any poster style. */
@@ -335,6 +351,19 @@ data class FlexPosterStyle(
     fun roleStyle(role: FlexTextRole, tile: FlexBlockType? = null): FlexRoleStyle? =
         (if (tile != null) tileRoles[tile]?.get(role) else null) ?: roles[role]
 
+    /**
+     * The card pixels the reserving elements ([FlexElement.reserve]) of [anchor] keep clear at the top of their box: the
+     * lowest bottom edge of those that are not pinned to the bottom (0 when there are none). [bottomOf] is the same up from
+     * the bottom edge for the pinned ones. A Poster anchor adds these to [insetTop] / [insetBottom].
+     */
+    fun reservedTop(anchor: FlexAnchor): Float = elements
+        .filter { it.reserve && it.anchor == anchor && it.yUnit == FlexUnit.PIXELS && !it.pinBottom }
+        .maxOfOrNull { it.y + it.h } ?: 0f
+
+    fun reservedBottom(anchor: FlexAnchor): Float = elements
+        .filter { it.reserve && it.anchor == anchor && it.yUnit == FlexUnit.PIXELS && it.pinBottom }
+        .maxOfOrNull { it.y + it.h } ?: 0f
+
     /** True when [other] is this poster style apart from its [updatedAt] and [history]. */
     fun sameDesign(other: FlexPosterStyle): Boolean =
         copy(updatedAt = 0L, history = emptyList()) == other.copy(updatedAt = 0L, history = emptyList())
@@ -345,29 +374,86 @@ object FlexPosterStyles {
     private val tagBlue = FlexColorRule.PickTwo(0xFF8DB4FF.toInt(), 0xFF1D4ED8.toInt())
     private val promptGreen = FlexColorRule.Range(hue = 135f, sat = 0.62f, lightMin = 0.30f, lightMax = 0.62f)
 
+    private val ink = FlexColorRule.Theme(FlexThemeColor.TEXT)
+    private val accentRule = FlexColorRule.Theme(FlexThemeColor.ACCENT)
+
     /**
-     * The Terminal theme: a near-black solid screen, light grey text (13:1 on it), a green accent (10:1), and tiles drawn as
-     * outlined boxes: a thin dim green frame (2.4:1 on the screen, so the boxes read as boxes without competing with the text),
-     * no fill. The panel colour stays white and is not used for the frame (the border colour is), so the window bar (a 16%
-     * panel-colour shape) still reads as a lighter strip.
+     * The content's side margin as a share of the card width and the width between the two margins: the margins the built-in
+     * looks use (40 px on a 1080 px card), so a rule or a line of text under the title sits exactly on the tiles' edges.
+     */
+    private const val MARGIN_X = 0.037f
+    private const val MARGIN_W = 0.926f
+
+    /**
+     * Editorial: a printed page. Paper (#F4EFE6) and ink (#1B1A17, 15.2:1), one oxblood accent (#9E1B1B, 7.0:1); no panels, the
+     * tiles are told apart by 2 px warm grey rules (#CFC6B6, decoration only) between them.
+     */
+    private val editorialTheme = FlexStyle(
+        bgMode = FlexBgMode.SOLID, bgA = 0xFFF4EFE6.toInt(), bgB = 0xFFF4EFE6.toInt(), bgGradient = null, bgPatterns = emptyList(),
+        textColor = 0xFF1B1A17.toInt(), accent = 0xFF9E1B1B.toInt(),
+        panel = FlexPanel.NONE, panelColor = 0xFF1B1A17.toInt(), panelAlpha = 0.05f, panelRadius = 0,
+        panelBorderWidth = 2, panelBorderColor = 0xFFCFC6B6.toInt(), panelBorderKind = BorderKind.LINE, panelBorderDash = 0,
+        cardRadius = 0, borderWidth = 0, borderColor = 0xFF9E1B1B.toInt()
+    )
+
+    /**
+     * Swiss grid: a flat off-white sheet (#FAFAF7), black text (18.1:1), one red accent (#D7261E, 4.8:1) and tiles drawn as
+     * square boxes with a 3 px black frame.
+     */
+    private val swissTheme = FlexStyle(
+        bgMode = FlexBgMode.SOLID, bgA = 0xFFFAFAF7.toInt(), bgB = 0xFFFAFAF7.toInt(), bgGradient = null, bgPatterns = emptyList(),
+        textColor = 0xFF111111.toInt(), accent = 0xFFD7261E.toInt(),
+        panel = FlexPanel.OUTLINE, panelColor = 0xFF111111.toInt(), panelAlpha = 0.05f, panelRadius = 0,
+        panelBorderWidth = 3, panelBorderColor = 0xFF111111.toInt(), panelBorderKind = BorderKind.OUTLINE, panelBorderDash = 0,
+        cardRadius = 0, borderWidth = 0, borderColor = 0xFFD7261E.toInt()
+    )
+
+    /**
+     * Receipt: thermal paper (#F7F5F0) and dark ink (#222222, 14.6:1, also the accent); no panels, the tiles are told apart by
+     * dashed 2 px lines (#9A968C, decoration only) like the tear lines of a till slip. Square corners.
+     */
+    private val receiptTheme = FlexStyle(
+        bgMode = FlexBgMode.SOLID, bgA = 0xFFF7F5F0.toInt(), bgB = 0xFFF7F5F0.toInt(), bgGradient = null, bgPatterns = emptyList(),
+        textColor = 0xFF222222.toInt(), accent = 0xFF222222.toInt(),
+        panel = FlexPanel.NONE, panelColor = 0xFF222222.toInt(), panelAlpha = 0.05f, panelRadius = 0,
+        panelBorderWidth = 2, panelBorderColor = 0xFF9A968C.toInt(), panelBorderKind = BorderKind.LINE, panelBorderDash = 8,
+        cardRadius = 0, borderWidth = 0, borderColor = 0xFF222222.toInt()
+    )
+
+    /**
+     * Scoreboard: a flat black screen (#121212) with filled tiles (#1E1E1E, 8 px corners, a 2 px #2C2C2C frame), near-white text
+     * (15.3:1 on a tile) and one amber accent (#FFB81C, 9.6:1 on a tile).
+     */
+    private val scoreboardTheme = FlexStyle(
+        bgMode = FlexBgMode.SOLID, bgA = 0xFF121212.toInt(), bgB = 0xFF121212.toInt(), bgGradient = null, bgPatterns = emptyList(),
+        textColor = 0xFFF5F5F5.toInt(), accent = 0xFFFFB81C.toInt(),
+        panel = FlexPanel.FILLED, panelColor = 0xFF1E1E1E.toInt(), panelAlpha = 1f, panelRadius = 8,
+        panelBorderWidth = 2, panelBorderColor = 0xFF2C2C2C.toInt(), panelBorderKind = BorderKind.OUTLINE, panelBorderDash = 0,
+        cardRadius = 0, borderWidth = 0, borderColor = 0xFFFFB81C.toInt()
+    )
+
+    /**
+     * The Terminal theme: a near-black solid screen, light grey text (13.4:1 on it), a green accent (11:1), and every tile drawn as
+     * an outlined box: a 2 px dim green frame (#2E5A3C, 2.4:1 on the screen, so the boxes read as boxes without competing with the
+     * text), 6 px corners, no fill. The panel colour stays white (the window bar is a 16% panel-colour shape).
      */
     private val terminalTheme = FlexStyle(
         bgMode = FlexBgMode.SOLID, bgA = 0xFF0C100C.toInt(), bgB = 0xFF0C100C.toInt(), bgGradient = null, bgPatterns = emptyList(),
         textColor = 0xFFD4D9D4.toInt(), accent = 0xFF4ADE80.toInt(),
-        panel = FlexPanel.OUTLINE, panelColor = 0xFFFFFFFF.toInt(), panelAlpha = 0.08f, panelRadius = 10,
-        panelBorderWidth = 2, panelBorderColor = 0xFF2E5A3C.toInt(),
+        panel = FlexPanel.OUTLINE, panelColor = 0xFFFFFFFF.toInt(), panelAlpha = 0.08f, panelRadius = 6,
+        panelBorderWidth = 2, panelBorderColor = 0xFF2E5A3C.toInt(), panelBorderKind = BorderKind.OUTLINE, panelBorderDash = 0,
         cardRadius = 0, borderWidth = 0, borderColor = 0xFF4ADE80.toInt()
     )
 
     /**
      * The HTML theme: a code-editor dark grey screen (#1E1E1E), lighter filled panels (#2D2D30) with a thin grey border, light
-     * grey text (9:1 on the panels) and a blue accent (5.8:1 on the panels); the card border colour is the editor's orange (unused until a border width is set).
+     * grey text (9.3:1 on the panels) and a blue accent (5.8:1 on the panels); the card border colour is the editor's orange (unused until a border width is set).
      */
     private val htmlTheme = FlexStyle(
         bgMode = FlexBgMode.SOLID, bgA = 0xFF1E1E1E.toInt(), bgB = 0xFF1E1E1E.toInt(), bgGradient = null, bgPatterns = emptyList(),
         textColor = 0xFFD4D4D4.toInt(), accent = 0xFF61AFEF.toInt(),
         panel = FlexPanel.FILLED, panelColor = 0xFF2D2D30.toInt(), panelAlpha = 1f, panelRadius = 14,
-        panelBorderWidth = 2, panelBorderColor = 0xFF3E3E42.toInt(),
+        panelBorderWidth = 2, panelBorderColor = 0xFF3E3E42.toInt(), panelBorderKind = BorderKind.OUTLINE, panelBorderDash = 0,
         cardRadius = 0, borderWidth = 0, borderColor = 0xFFCE9178.toInt()
     )
 
@@ -383,9 +469,132 @@ object FlexPosterStyles {
     /** A fresh poster style id. */
     fun newId(): String = "style_" + UUID.randomUUID().toString().replace("-", "").take(12)
 
+    /** A rule or bar across the content: a filled rectangle [h] px tall, [y] px from the top, over the content's width. */
+    private fun bar(id: String, y: Float, h: Float, color: FlexColorRule, pinBottom: Boolean = false, reserve: Boolean = true) = FlexElement.Shape(
+        id = id, kind = FlexShapeKind.RECT, fill = color, stroke = null,
+        x = MARGIN_X, y = y, w = MARGIN_W, h = h, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
+        pinBottom = pinBottom, reserve = reserve, layer = FlexLayer.BELOW_TILES
+    )
+
+    /** A line of text across the content, [y] px from the top (or the bottom), [h] px tall. */
+    private fun line(
+        id: String, text: String, y: Float, h: Float, sizePx: Float, align: FlexAlign, font: FlexFont? = null,
+        bold: Boolean = false, color: FlexColorRule = ink, pinBottom: Boolean = false, letterSpacing: Float = 0f
+    ) = FlexElement.Text(
+        id = id, text = text, font = font, sizePx = sizePx, bold = bold, align = align, letterSpacing = letterSpacing, color = color,
+        x = MARGIN_X, y = y, w = MARGIN_W, h = h, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
+        pinBottom = pinBottom, reserve = true, layer = FlexLayer.BELOW_TILES
+    )
+
+    /**
+     * Editorial: SANS text; the title and the statistics' numbers in DM Serif, the subtitle in Serif; kickers (in the accent), stat
+     * labels, dates and the watermark in capitals. A masthead of two ink rules (6 px, then 2 px) at the top keeps the tiles clear.
+     */
+    private fun editorial(): FlexPosterStyle {
+        val upper = FlexRoleStyle(case = FlexCase.UPPER)
+        return FlexPosterStyle(
+            id = shippedId("editorial"), name = "Editorial", shippedKey = "editorial", font = FlexFont.SANS,
+            roles = mapOf(
+                FlexTextRole.KICKER to FlexRoleStyle(case = FlexCase.UPPER, textColor = accentRule),
+                FlexTextRole.TITLE to FlexRoleStyle(font = FlexFont.DM_SERIF),
+                FlexTextRole.SUBTITLE to FlexRoleStyle(font = FlexFont.SERIF),
+                FlexTextRole.DATE to upper,
+                FlexTextRole.STAT_LABEL to upper,
+                FlexTextRole.STAT_VALUE to FlexRoleStyle(font = FlexFont.DM_SERIF),
+                FlexTextRole.WATERMARK to upper
+            ),
+            elements = listOf(
+                bar("masthead_thick", y = 32f, h = 6f, color = ink),
+                bar("masthead_thin", y = 44f, h = 2f, color = ink)
+            ),
+            theme = editorialTheme
+        )
+    }
+
+    /**
+     * Swiss grid: SANS text, the title and the numbers in Heavy; kickers, stat labels and dates in capitals. A 32 px accent square
+     * at the top left of the content with the date, small, on its right.
+     */
+    private fun swiss(): FlexPosterStyle {
+        val upper = FlexRoleStyle(case = FlexCase.UPPER)
+        return FlexPosterStyle(
+            id = shippedId("swiss"), name = "Swiss grid", shippedKey = "swiss", font = FlexFont.SANS,
+            roles = mapOf(
+                FlexTextRole.KICKER to upper,
+                FlexTextRole.TITLE to FlexRoleStyle(font = FlexFont.HEAVY),
+                FlexTextRole.DATE to upper,
+                FlexTextRole.STAT_LABEL to upper,
+                FlexTextRole.STAT_VALUE to FlexRoleStyle(font = FlexFont.HEAVY)
+            ),
+            elements = listOf(
+                FlexElement.Shape(
+                    id = "square", kind = FlexShapeKind.RECT, fill = accentRule, stroke = null,
+                    x = 40f, y = 20f, w = 32f, h = 32f, xUnit = FlexUnit.PIXELS, yUnit = FlexUnit.PIXELS,
+                    reserve = true, layer = FlexLayer.BELOW_TILES
+                ),
+                line("date", "{date}", y = 20f, h = 32f, sizePx = 24f, align = FlexAlign.END, bold = true)
+            ),
+            theme = swissTheme
+        )
+    }
+
+    /**
+     * Receipt: Space Mono everywhere. Kickers read `*** KICKER ***`, titles, stat labels and list items are capitals, dates read
+     * `DATE ...`. A centred RECEIPT with a dashed line under it at the top, THANK YOU FOR LIFTING at the foot.
+     */
+    private fun receipt(): FlexPosterStyle {
+        val inkTag = FlexColorRule.Theme(FlexThemeColor.TEXT)
+        return FlexPosterStyle(
+            id = shippedId("receipt"), name = "Receipt", shippedKey = "receipt", font = FlexFont.SPACE_MONO,
+            roles = mapOf(
+                FlexTextRole.KICKER to FlexRoleStyle("*** {text} ***", FlexCase.UPPER, tagColor = inkTag),
+                FlexTextRole.TITLE to FlexRoleStyle(case = FlexCase.UPPER),
+                FlexTextRole.DATE to FlexRoleStyle("DATE {text}", tagColor = inkTag),
+                FlexTextRole.STAT_LABEL to FlexRoleStyle(case = FlexCase.UPPER),
+                FlexTextRole.LIST_TITLE to FlexRoleStyle(case = FlexCase.UPPER)
+            ),
+            elements = listOf(
+                line("receipt", "RECEIPT", y = 16f, h = 32f, sizePx = 28f, align = FlexAlign.CENTER, bold = true),
+                // A dashed look made of dashes: the shape line is solid, and this one stays a dashed line on every card width.
+                line(
+                    "tear_top", "- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -", y = 44f, h = 20f, sizePx = 20f,
+                    align = FlexAlign.CENTER, color = FlexColorRule.Fixed(0xFF6B675E.toInt())
+                ),
+                line("thanks", "THANK YOU FOR LIFTING", y = 12f, h = 28f, sizePx = 22f, align = FlexAlign.CENTER, pinBottom = true)
+            ),
+            theme = receiptTheme
+        )
+    }
+
+    /**
+     * Scoreboard: Condensed text; the title in Anton capitals, the numbers in Anton; kickers (accent), stat labels and list titles in
+     * capitals. An 8 px accent band across the very top edge.
+     */
+    private fun scoreboard(): FlexPosterStyle {
+        val upper = FlexRoleStyle(case = FlexCase.UPPER)
+        return FlexPosterStyle(
+            id = shippedId("scoreboard"), name = "Scoreboard", shippedKey = "scoreboard", font = FlexFont.CONDENSED,
+            roles = mapOf(
+                FlexTextRole.KICKER to FlexRoleStyle(case = FlexCase.UPPER, textColor = accentRule),
+                FlexTextRole.TITLE to FlexRoleStyle(case = FlexCase.UPPER, font = FlexFont.ANTON),
+                FlexTextRole.STAT_LABEL to upper,
+                FlexTextRole.STAT_VALUE to FlexRoleStyle(font = FlexFont.ANTON),
+                FlexTextRole.LIST_TITLE to upper
+            ),
+            elements = listOf(
+                FlexElement.Shape(
+                    id = "band", kind = FlexShapeKind.RECT, fill = accentRule, stroke = null,
+                    x = 0f, y = 0f, w = 1f, h = 8f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
+                    reserve = true, layer = FlexLayer.BELOW_TILES
+                )
+            ),
+            theme = scoreboardTheme
+        )
+    }
+
     private fun html(): FlexPosterStyle {
         // A tag part: [size] is the tags' share of the text's size, [corners] puts the opening tag over the text (left) and the closing one under it (right).
-        fun tag(template: String, case: FlexCase = FlexCase.AS_IS, size: Float = 0.7f, corners: Boolean = false) = FlexRoleStyle(
+        fun tag(template: String, case: FlexCase = FlexCase.AS_IS, size: Float = 0.5f, corners: Boolean = false) = FlexRoleStyle(
             template, case, tagColor = tagBlue, tagSize = size,
             tagPlacement = if (corners) FlexTagPlacement.CORNERS else FlexTagPlacement.INLINE
         )
@@ -393,35 +602,23 @@ object FlexPosterStyles {
             id = shippedId("html"), name = "HTML", shippedKey = "html", font = FlexFont.SPACE_MONO,
             roles = mapOf(
                 FlexTextRole.KICKER to tag("<!-- {text} -->", FlexCase.LOWER),
-                FlexTextRole.TITLE to tag("<title>{text}</title>", size = 0.35f, corners = true),
-                FlexTextRole.SUBTITLE to tag("<h2>{text}</h2>", size = 0.75f, corners = true),
+                FlexTextRole.TITLE to tag("<title>{text}</title>", size = 0.3f),
+                FlexTextRole.SUBTITLE to tag("<h2>{text}</h2>", size = 0.5f),
                 FlexTextRole.DATE to tag("<time>{text}</time>"),
-                FlexTextRole.STAT_LABEL to tag("<th>{text}</th>", FlexCase.LOWER),
-                FlexTextRole.STAT_VALUE to tag("<td>{text}</td>", size = 0.35f),
+                FlexTextRole.STAT_LABEL to FlexRoleStyle(case = FlexCase.LOWER),
+                FlexTextRole.STAT_VALUE to FlexRoleStyle(textColor = FlexColorRule.Theme(FlexThemeColor.ACCENT)),
                 FlexTextRole.LIST_TITLE to tag("<li>{text}</li>"),
-                FlexTextRole.LIST_DETAIL to tag("<span>{text}</span>"),
-                FlexTextRole.BODY to tag("<p>{text}</p>", size = 0.75f, corners = true),
-                FlexTextRole.CHART_LABEL to tag("<figcaption>{text}</figcaption>", FlexCase.LOWER),
-                FlexTextRole.CALENDAR_LABEL to tag("<caption>{text}</caption>"),
+                FlexTextRole.LIST_DETAIL to FlexRoleStyle(),
+                FlexTextRole.BODY to tag("<p>{text}</p>", size = 0.4f, corners = true),
+                FlexTextRole.CHART_LABEL to FlexRoleStyle(case = FlexCase.LOWER),
+                FlexTextRole.CALENDAR_LABEL to FlexRoleStyle(case = FlexCase.LOWER),
                 FlexTextRole.WATERMARK to tag("<{text}>", size = 1f)
             ),
             elements = listOf(
-                // Small, at the poster's margins: <!DOCTYPE html> top left, </html> bottom right (the watermark sits at the bottom left).
-                FlexElement.Text(
-                    id = "doctype", text = "<!DOCTYPE html>", sizePx = 24f, color = tagBlue,
-                    anchor = FlexAnchor.Poster, x = 0.0333f, y = 24f, w = 0.4f, h = 36f,
-                    xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS, align = FlexAlign.START,
-                    opacity = 0.8f, layer = FlexLayer.ABOVE_TILES
-                ),
-                FlexElement.Text(
-                    id = "html_end", text = "</html>", sizePx = 24f, color = tagBlue,
-                    anchor = FlexAnchor.Poster, x = 0.5667f, y = 24f, w = 0.4f, h = 36f,
-                    xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS, align = FlexAlign.END, pinBottom = true,
-                    opacity = 0.8f, layer = FlexLayer.ABOVE_TILES
-                )
+                // <!DOCTYPE html> on the first line, </html> on the last (right-aligned; the watermark sits at the bottom left); both keep the tiles clear.
+                line("doctype", "<!DOCTYPE html>", y = 16f, h = 32f, sizePx = 22f, align = FlexAlign.START, color = tagBlue),
+                line("html_end", "</html>", y = 12f, h = 32f, sizePx = 22f, align = FlexAlign.END, color = tagBlue, pinBottom = true)
             ),
-            insetTop = 20,
-            insetBottom = 20,
             theme = htmlTheme
         )
     }
@@ -431,9 +628,10 @@ object FlexPosterStyles {
         val red = 0xFFFF5F57.toInt()
         val yellow = 0xFFFEBC2E.toInt()
         val green = 0xFF28C840.toInt()
+        // The bar is 40 px tall at y 16 (its middle is y 36), so a 20 px light at y 26 sits exactly on the middle.
         fun light(id: String, x: Float, color: Int) = FlexElement.Shape(
             id = id, kind = FlexShapeKind.CIRCLE, fill = FlexColorRule.Fixed(color), stroke = null,
-            x = x, y = 38f, w = 20f, h = 20f, xUnit = FlexUnit.PIXELS, yUnit = FlexUnit.PIXELS, layer = FlexLayer.ABOVE_TILES
+            x = x, y = 26f, w = 20f, h = 20f, xUnit = FlexUnit.PIXELS, yUnit = FlexUnit.PIXELS, layer = FlexLayer.ABOVE_TILES
         )
         return FlexPosterStyle(
             id = shippedId("terminal"), name = "Terminal", shippedKey = "terminal", font = FlexFont.SPACE_MONO,
@@ -442,7 +640,7 @@ object FlexPosterStyles {
                 FlexTextRole.TITLE to prompt("$ {text}"),
                 FlexTextRole.SUBTITLE to prompt("> {text}"),
                 FlexTextRole.DATE to prompt("[{text}]"),
-                FlexTextRole.STAT_LABEL to prompt("{text}:", FlexCase.LOWER),
+                FlexTextRole.STAT_LABEL to FlexRoleStyle(case = FlexCase.LOWER),
                 FlexTextRole.STAT_VALUE to FlexRoleStyle(),
                 FlexTextRole.LIST_TITLE to prompt("> {text}"),
                 FlexTextRole.LIST_DETAIL to prompt("- {text}"),
@@ -452,28 +650,28 @@ object FlexPosterStyles {
                 FlexTextRole.WATERMARK to prompt("{text}@flex:~$ ▌")
             ),
             elements = listOf(
+                // The window bar keeps the tiles clear: they start under it. The lights and the title sit on it.
                 FlexElement.Shape(
                     id = "bar", kind = FlexShapeKind.ROUND_RECT, fill = FlexColorRule.Theme(FlexThemeColor.PANEL, 0.16f), stroke = null,
-                    corner = 14f, x = 0.0333f, y = 24f, w = 0.9333f, h = 48f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
-                    layer = FlexLayer.ABOVE_TILES
+                    corner = 12f, x = MARGIN_X, y = 16f, w = MARGIN_W, h = 40f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
+                    reserve = true, layer = FlexLayer.ABOVE_TILES
                 ),
-                light("light_red", 56f, red),
-                light("light_yellow", 88f, yellow),
-                light("light_green", 120f, green),
+                light("light_red", 60f, red),
+                light("light_yellow", 92f, yellow),
+                light("light_green", 124f, green),
                 FlexElement.Text(
-                    id = "bar_title", text = "aznd — bash", sizePx = 24f,
+                    id = "bar_title", text = "aznd — bash", sizePx = 22f,
                     color = FlexColorRule.Theme(FlexThemeColor.TEXT, 0.65f), align = FlexAlign.CENTER,
-                    x = 0.0333f, y = 24f, w = 0.9333f, h = 48f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
+                    x = MARGIN_X, y = 16f, w = MARGIN_W, h = 40f, xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.PIXELS,
                     layer = FlexLayer.ABOVE_TILES
                 )
             ),
-            insetTop = 36,
             theme = terminalTheme
         )
     }
 
     /** The built-in poster styles, in the order they are listed. */
-    val shipped: List<FlexPosterStyle> by lazy { listOf(terminal(), html()) }
+    val shipped: List<FlexPosterStyle> by lazy { listOf(editorial(), swiss(), receipt(), scoreboard(), terminal(), html()) }
 
     /** The built-in with this [shippedKey] as it ships. */
     fun shippedByKey(key: String): FlexPosterStyle? = shipped.firstOrNull { it.shippedKey == key }

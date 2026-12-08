@@ -66,13 +66,16 @@ object FlexPlaceholderContent {
     fun contentFor(spec: FlexSpec): FlexContent {
         val base = content()
         val parts = HashMap<Int, FlexContent>()
-        for (b in spec.blocks) {
+        // A card inside a Before / after container reads the container's rules (its pair and windows).
+        val eff = spec.withInsideRules()
+        for (b in eff.blocks) {
             if (b.type != FlexBlockType.WORKOUT_STATS) continue
             if (b.stat == FlexWorkoutStat.PERIOD) {
                 val stats = listOf(FlexStat("Sessions", "0"), FlexStat("Volume", "0 kg"), FlexStat("Sets", "0"), FlexStat("Time", "0 min"))
                 parts[b.id] = base.copy(stats = stats, title = "Activity", dateText = b.time.span.label())
             } else if (b.stat == FlexWorkoutStat.METRIC) {
-                val earlier = b.time.compare?.gap?.label()?.replaceFirstChar { it.uppercase() }
+                // A before / after card shows no comparison of its own: each side is one value and its change inside the window.
+                val earlier = if (b.pair != null) null else b.time.compare?.gap?.label()?.replaceFirstChar { it.uppercase() }
                 val now = FlexStat("Now", "0")
                 val change = FlexStat("Change", "0")
                 val stats = when {
@@ -83,6 +86,11 @@ object FlexPlaceholderContent {
                 }
                 parts[b.id] = base.copy(stats = stats, title = "Metric", dateText = b.time.span.label())
             }
+        }
+        // Before / after cards and the cards inside a container: both sides (BEFORE under the negative id), with a window card's stats as zeros like a card of its own.
+        for ((id, side) in flexHousingParts(eff, base)) {
+            val own = parts[if (id < 0) (-id) % FLEX_POINT_KEY_STEP else id]
+            parts[id] = if (own == null) side else side.copy(stats = own.stats, title = own.title)
         }
         return if (parts.isEmpty()) base else base.copy(parts = parts)
     }

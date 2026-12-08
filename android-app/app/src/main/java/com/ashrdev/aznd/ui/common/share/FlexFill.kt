@@ -54,7 +54,9 @@ internal fun FlexFillDialog(
     onDone: (FlexBinding) -> Unit,
     onCancel: () -> Unit,
     /** The date windows end on (an epoch day): the shared item's, else today. */
-    anchor: Int = flexToday()
+    anchor: Int = flexToday(),
+    /** A Before / after container: the cards inside it (it asks for sessions when one shows a session). */
+    inside: List<FlexBlock> = emptyList()
 ) {
     var choice by remember(block.id) { mutableStateOf(block.startingChoice(library.calendars.isNotEmpty())) }
     Dialog(
@@ -80,7 +82,7 @@ internal fun FlexFillDialog(
                     verticalArrangement = Arrangement.spacedBy(Space.lg)
                 ) {
                     Text(cardName(block), style = MaterialTheme.typography.titleMedium)
-                    FlexDataChoice(block = block, binding = choice, library = library, onChange = { choice = it }, anchor = anchor)
+                    FlexDataChoice(block = block, binding = choice, library = library, onChange = { choice = it }, anchor = anchor, inside = inside)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.sm),
@@ -111,14 +113,68 @@ internal fun FlexDataChoice(
     /** The date windows end on (an epoch day): the shared item's, else today. */
     anchor: Int = flexToday(),
     /** A Then session card: the pair's gap, link and steps changed. Null: the card has no such control here. */
-    onThen: ((FlexCompare) -> Unit)? = null
+    onThen: ((FlexCompare) -> Unit)? = null,
+    /** A Before / after container: the cards inside it. */
+    inside: List<FlexBlock> = emptyList()
 ) {
+    // A Before / after container asks once for its dates, and for its sessions when a card inside shows a session.
+    if (block.type == FlexBlockType.COMPARE) {
+        val time = binding.time ?: block.time
+        val holdsSessions = inside.any { it.enabled && it.showsSession }
+        val pair = (block.pair ?: FlexPair()).withAutoLabels(time, holdsSessions)
+        val linked = time.compare?.linked != false
+        val afterSession = library.sessions.firstOrNull { it.id == binding.sessionId }
+        val beforeSession = if (linked) null else library.sessions.firstOrNull { it.id == binding.beforeSessionId }
+        FlexCompareDates(
+            time = time,
+            anchor = anchor,
+            beforeLabel = pair.beforeLabel,
+            afterLabel = pair.afterLabel,
+            points = pair.points,
+            labels = pair.pointLabels(time, holdsSessions),
+            onChange = { t -> onChange(binding.copy(time = t)) },
+            // The chosen sessions' names and dates sit under each side's dates.
+            beforeNote = if (holdsSessions) (beforeSession?.let { sessionLine(it) } ?: "Nearest session") else null,
+            afterNote = if (holdsSessions) afterSession?.let { sessionLine(it) } else null,
+            // Swap the two sessions (the Before one is then picked, so the sides stop following the gap).
+            onSwap = if (holdsSessions && binding.sessionId != null && binding.beforeSessionId != null) ({
+                onChange(
+                    binding.copy(
+                        sessionId = binding.beforeSessionId,
+                        beforeSessionId = binding.sessionId,
+                        time = time.withLinked(false)
+                    )
+                )
+            }) else null,
+            sessions = if (holdsSessions) ({
+                FlexCompareSessions(
+                    sessions = library.sessions,
+                    afterId = binding.sessionId,
+                    beforeId = binding.beforeSessionId,
+                    linked = linked,
+                    onAfter = { id -> onChange(binding.copy(sessionId = id)) },
+                    // A picked Before session stands on its own; the nearest one is the sides following the gap again.
+                    onBefore = { id ->
+                        onChange(
+                            if (id != null) binding.copy(beforeSessionId = id, time = time.withLinked(false))
+                            else binding.copy(beforeSessionId = null, time = time.withLinked(true))
+                        )
+                    },
+                    beforeLabel = pair.beforeLabel,
+                    afterLabel = pair.afterLabel
+                )
+            }) else null
+        )
+        return
+    }
     val need = block.dataNeed() ?: return
+    // A card inside a container never asks for dates: the container does.
+    val dated = block.parent == 0
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         when (need) {
             FlexDataNeed.TITLE -> FlexTitlePicker(block, binding, onChange)
             FlexDataNeed.TEXT -> FlexTextPicker(block, binding, onChange)
-            FlexDataNeed.SESSION -> {
+            FlexDataNeed.SESSION -> if (dated) {
                 FlexSessionPicker(
                     sessions = library.sessions,
                     selectedId = binding.sessionId,
@@ -127,15 +183,17 @@ internal fun FlexDataChoice(
                 ThenControl(block, binding, onThen)
             }
             FlexDataNeed.SESSION_EXERCISES -> {
-                FlexSessionPicker(
-                    sessions = library.sessions,
-                    selectedId = binding.sessionId,
-                    // Another session has other exercises: back to all of them.
-                    onPick = { id -> onChange(binding.copy(sessionId = id, exerciseNames = null)) }
-                )
-                ThenControl(block, binding, onThen)
+                if (dated) {
+                    FlexSessionPicker(
+                        sessions = library.sessions,
+                        selectedId = binding.sessionId,
+                        // Another session has other exercises: back to all of them.
+                        onPick = { id -> onChange(binding.copy(sessionId = id, exerciseNames = null)) }
+                    )
+                    ThenControl(block, binding, onThen)
+                }
                 // The exercises can be narrowed once there is a session.
-                if (binding.sessionId != null) {
+                if (dated && binding.sessionId != null) {
                     FlexSessionExercisesPicker(
                         session = library.sessions.firstOrNull { it.id == binding.sessionId },
                         names = binding.exerciseNames,
@@ -161,19 +219,31 @@ internal fun FlexDataChoice(
                 autoLimit = block.limit,
                 onChange = { ids -> onChange(binding.copy(streakIds = ids ?: emptyList())) }
             )
-            FlexDataNeed.GRAPH -> FlexGraphPicker(block, binding, library.graphs, anchor, subjectFixed, onChange)
-            FlexDataNeed.PERIOD -> FlexTimeUse(binding.time ?: block.time, anchor) { t -> onChange(binding.copy(time = t)) }
-            FlexDataNeed.PHOTO -> FlexPhotoPicker(
-                photos = library.photos,
-                uri = binding.photoUri,
-                onPick = { uri -> onChange(binding.copy(photoUri = uri)) }
-            )
+            FlexDataNeed.GRAPH -> FlexGraphPicker(block, binding, library.graphs, anchor, subjectFixed, onChange, showTime = dated)
+            FlexDataNeed.PERIOD -> if (dated) FlexTimeUse(binding.time ?: block.time, anchor) { t -> onChange(binding.copy(time = t)) }
+            FlexDataNeed.PHOTO -> if (dated) {
+                FlexPhotoPicker(
+                    photos = library.photos,
+                    uri = binding.photoUri,
+                    onPick = { uri -> onChange(binding.copy(photoUri = uri)) }
+                )
+            } else {
+                FlexPhotoSidesPicker(
+                    photos = library.photos,
+                    afterUri = binding.photoUri,
+                    beforeUri = binding.beforePhotoUri,
+                    onAfter = { uri -> onChange(binding.copy(photoUri = uri)) },
+                    onBefore = { uri -> onChange(binding.copy(beforePhotoUri = uri)) }
+                )
+            }
             FlexDataNeed.CALENDAR -> FlexCalendarPicker(block, binding, library.calendars, onChange)
             FlexDataNeed.DAY_NOTE -> FlexDayNotePicker(
                 streaks = library.streaks,
                 selectedId = binding.noteStreakId,
                 onPick = { id -> onChange(binding.copy(noteStreakId = id)) }
             )
+            // A kind of data added after this was written: nothing to choose here.
+            else -> Unit
         }
     }
 }

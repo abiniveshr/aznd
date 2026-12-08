@@ -121,8 +121,22 @@ object TileTree {
 
     private fun zeros(n: Int): List<Float> = List(n) { 0f }
 
-    fun autoTree(ids: List<Int>, wide: Boolean): TileNode? {
+    /**
+     * The tiling of [ids] before anyone laid it out: a stack, or on a [wide] card a row of up to three or two columns. [columns] (2 or more)
+     * asks for that many columns (a column is a stack; the parts are dealt out in reading order, the first columns the longer); 1 asks for a stack.
+     * 0 keeps the card's own default.
+     */
+    fun autoTree(ids: List<Int>, wide: Boolean, columns: Int = 0, lead: Boolean = false): TileNode? {
         val leaves = ids.map { TileLeaf(it) }
+        if (columns >= 2 && ids.size > columns) {
+            // A [lead] card (a title) runs across the top, over the columns of the rest.
+            val body = if (lead && ids.size > columns + 1) leaves.drop(1) else leaves
+            val per = (body.size + columns - 1) / columns
+            val cols = body.chunked(per).map { column(it) }
+            val row: TileNode = if (cols.size == 1) cols[0] else TileGroup(false, cols, zeros(cols.size))
+            return if (body.size < leaves.size) TileGroup(true, listOf(leaves[0], row), zeros(2)) else row
+        }
+        if (columns == 1 && ids.size > 1) return TileGroup(true, leaves, zeros(leaves.size))
         return when {
             ids.isEmpty() -> null
             ids.size == 1 -> leaves[0]
@@ -137,17 +151,88 @@ object TileTree {
 
     private fun column(l: List<TileNode>): TileNode = if (l.size == 1) l[0] else TileGroup(true, l, zeros(l.size))
 
-    fun effective(layout: TileNode?, shown: List<Int>, wide: Boolean): TileNode? {
+    /**
+     * The tiling of [shown] that [layout] gives: cards it does not have are dropped from it (the others keep their places and sizes), cards it lacks
+     * are added. [kin] says which cards are alike (for a card, its kinds from the most specific to the most general; an empty list for a card
+     * that is alike to none, such as a title): a new card goes under the last card of the same kind the tiling has, the most specific kind
+     * first, so another statistic joins the statistics and another list goes under the list. Without [kin], or with no such card, it goes
+     * after the card that comes before it in [shown].
+     */
+    fun effective(layout: TileNode?, shown: List<Int>, wide: Boolean, kin: ((Int) -> List<Any>)? = null, columns: Int = 0, lead: Boolean = false): TileNode? {
         if (shown.isEmpty()) return null
-        var tree: TileNode = prune(layout, shown.toSet()) ?: return autoTree(shown, wide)
+        var tree: TileNode = prune(layout, shown.toSet()) ?: return autoTree(shown, wide, columns, lead)
         val have = leaves(tree).toMutableSet()
         for ((i, id) in shown.withIndex()) {
             if (id in have) continue
-            val before = shown.subList(0, i).lastOrNull { it in have }
-            tree = insertRow(tree, id, before)
+            val mate = kin?.let { nearestKin(tree, id, it) }
+            if (mate != null) {
+                tree = insertUnder(tree, id, mate)
+            } else {
+                val before = shown.subList(0, i).lastOrNull { it in have }
+                tree = insertRow(tree, id, before)
+            }
             have += id
         }
         return tree
+    }
+
+    /** The last card of [root] that is alike to [id] by [kin]: of the most specific kind that any card shares with it. Null for none. */
+    private fun nearestKin(root: TileNode, id: Int, kin: (Int) -> List<Any>): Int? {
+        val mine = kin(id)
+        val all = leaves(root)
+        for ((level, kind) in mine.withIndex()) {
+            val same = all.lastOrNull { kin(it).getOrNull(level) == kind }
+            if (same != null) return same
+        }
+        return null
+    }
+
+    /** [root] with the card [id] under the card [mate]: after it in the column that holds it, or in a column made of the two where it is alone in its row. */
+    private fun insertUnder(root: TileNode, id: Int, mate: Int): TileNode {
+        val leaf = TileLeaf(id)
+        fun put(node: TileNode): TileNode {
+            if (node is TileLeaf) return if (node.id == mate) TileGroup(true, listOf(node, leaf), zeros(2)) else node
+            val g = node as TileGroup
+            val at = g.children.indexOfFirst { it is TileLeaf && it.id == mate }
+            if (at >= 0 && g.vertical) {
+                val kids = g.children.toMutableList().also { it.add(at + 1, leaf) }
+                val ws = if (g.isAuto) zeros(kids.size) else g.weights.toMutableList().also { it.add(at + 1, g.weights.average().toFloat()) }
+                return TileGroup(true, kids, ws)
+            }
+            return TileGroup(g.vertical, g.children.map { put(it) }, g.weights)
+        }
+        return put(root)
+    }
+
+    /**
+     * How far [other] is from [ref] as an arrangement, from 0 (the same) to 1 (nothing alike): the share of the pairs of cards both
+     * tilings have whose relation differs, a relation being above, below, left of or right of (by the group that holds both). Cards only one of
+     * them has are not counted.
+     */
+    fun distance(ref: TileNode?, other: TileNode?): Double {
+        val inOther = leaves(other).toSet()
+        val common = leaves(ref).filter { it in inOther }
+        if (common.size < 2) return 0.0
+        var bad = 0
+        var all = 0
+        for (i in common.indices) for (j in i + 1 until common.size) {
+            all++
+            if (relation(ref, common[i], common[j]) != relation(other, common[i], common[j])) bad++
+        }
+        return bad.toDouble() / all
+    }
+
+    /** How cards [a] and [b] stand in [root]: 0 [a] above [b], 1 below, 2 left of, 3 right of; -1 when it has no group holding both. */
+    private fun relation(root: TileNode?, a: Int, b: Int): Int {
+        var node = root
+        while (node is TileGroup) {
+            val ia = node.children.indexOfFirst { a in leaves(it) }
+            val ib = node.children.indexOfFirst { b in leaves(it) }
+            if (ia < 0 || ib < 0) return -1
+            if (ia != ib) return if (node.vertical) (if (ia < ib) 0 else 1) else (if (ia < ib) 2 else 3)
+            node = node.children[ia]
+        }
+        return -1
     }
 
     fun append(root: TileNode, id: Int): TileNode = insertRow(root, id, leaves(root).lastOrNull())

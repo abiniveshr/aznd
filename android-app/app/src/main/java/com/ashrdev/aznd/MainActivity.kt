@@ -273,7 +273,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenSettings = openSettings,
                                 onOpenAppearance = { navigateTo(Destination.Appearance.route) },
                                 onOpenDashboard = { navigateTo(Destination.DashboardSettings.route) },
-                                onOpenFlex = { navigateTo(Destination.FlexSettings.route) },
+                                onOpenFlex = { navigateTo(Destination.FlexSettings.createRoute()) },
                                 onOpenPerformance = { navigateTo(Destination.Performance.route) },
                                 workoutSettings = workoutSettings
                             )
@@ -285,8 +285,17 @@ class MainActivity : ComponentActivity() {
                                 onOpenSettings = openSettings
                             )
                         }
-                        composable(Destination.FlexSettings.route) {
+                        composable(
+                            route = Destination.FlexSettings.route,
+                            arguments = listOf(
+                                navArgument("preset") {
+                                    type = NavType.LongType
+                                    defaultValue = -1L
+                                }
+                            )
+                        ) { backStackEntry ->
                             FlexSettingsScreen(
+                                openPresetId = backStackEntry.arguments?.getLong("preset") ?: -1L,
                                 workoutViewModel = workoutViewModel,
                                 streakViewModel = streakViewModel,
                                 onBack = goBack,
@@ -924,7 +933,8 @@ class MainActivity : ComponentActivity() {
                                 onBack = goBack,
                                 onHome = goHome,
                                 onOpenSettings = openSettings,
-                                onEditPresets = { navigateTo(Destination.FlexSettings.route) },
+                                onEditPresets = { navigateTo(Destination.FlexSettings.createRoute()) },
+                                onEditPreset = { navigateTo(Destination.FlexSettings.createRoute(it.id)) },
                                 aspect = FlexAspect.entries.firstOrNull { it.name == args?.getString("aspect") },
                                 card = args?.getString("card") ?: "",
                                 then = args?.getLong("then") ?: -1L

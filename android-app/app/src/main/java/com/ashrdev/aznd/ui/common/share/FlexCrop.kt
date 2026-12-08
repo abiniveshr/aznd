@@ -1,8 +1,10 @@
 package com.ashrdev.aznd.ui.common.share
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * A rectangle: [l], [t], [r], [b] are the left, top, right and bottom sides. In [FlexCrop.normalise], [FlexCrop.drag]
@@ -12,6 +14,19 @@ import kotlin.math.min
 data class FlexCropBox(val l: Float, val t: Float, val r: Float, val b: Float) {
     val width: Float get() = r - l
     val height: Float get() = b - t
+}
+
+/**
+ * How a picture is turned before it is framed: [turns] quarter turns clockwise (0..3), mirrored left to right if [flipH],
+ * then tilted [straighten] degrees clockwise (-45..45) and zoomed just enough that no corner of its frame is empty. The crop, the
+ * zoom and the move of a photo card all work in the picture as turned and mirrored (see [FlexCrop.turnedSize]).
+ */
+data class FlexTurn(val turns: Int = 0, val flipH: Boolean = false, val straighten: Float = 0f) {
+    /** True when the picture is drawn as it is. */
+    val isNone: Boolean get() = Math.floorMod(turns, 4) == 0 && !flipH && abs(straighten) < 0.01f
+
+    /** True when the bitmap itself has to be turned or mirrored (a tilt alone is drawn with a matrix). */
+    val needsBitmap: Boolean get() = Math.floorMod(turns, 4) != 0 || flipH
 }
 
 /** What a finger can grab on the crop frame: a corner, an edge, or the inside (moves the whole frame). */
@@ -56,6 +71,35 @@ object FlexCrop {
         val x = axis(l, r, 0f, 1f)
         val y = axis(t, b, 0f, 1f)
         return FlexCropBox(x[0], y[0], x[1], y[1])
+    }
+
+    /** The size ([w] by [h]) of a picture after [turns] quarter turns: an odd number of them swaps the two. */
+    fun turnedSize(w: Float, h: Float, turns: Int): Pair<Float, Float> =
+        if (Math.floorMod(turns, 4) % 2 == 1) h to w else w to h
+
+    /**
+     * How far a picture [imgW] by [imgH] must be zoomed, about its middle, after it is tilted [degrees] (about its middle too),
+     * for it to cover a window [winW] by [winH] centred on it: the least factor with no empty corner. 1 for no tilt when the
+     * window is the picture itself; a window smaller than the picture can need less than 1. Works for any angle (the sign
+     * does not matter).
+     */
+    fun straightenCover(winW: Float, winH: Float, imgW: Float, imgH: Float, degrees: Float): Float {
+        if (!(imgW > 0f) || !(imgH > 0f)) return 1f
+        val rad = Math.toRadians(degrees.toDouble())
+        val c = abs(cos(rad)).toFloat()
+        val s = abs(sin(rad)).toFloat()
+        // The window's corners, turned back into the picture's own frame, must lie inside it: one condition per axis.
+        return max((winW * c + winH * s) / imgW, (winW * s + winH * c) / imgH)
+    }
+
+    /**
+     * The crop (fractions of a photo) after the photo is turned [quarters] quarter turns clockwise (a negative number turns it
+     * anticlockwise): the same part of the picture, in the turned picture's fractions.
+     */
+    fun turnBox(box: FlexCropBox, quarters: Int): FlexCropBox {
+        var b = box
+        repeat(Math.floorMod(quarters, 4)) { b = FlexCropBox(1f - b.b, b.l, 1f - b.t, b.r) }
+        return b
     }
 
     /**

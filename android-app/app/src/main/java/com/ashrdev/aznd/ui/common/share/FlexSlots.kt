@@ -9,16 +9,20 @@ import com.ashrdev.aznd.ui.common.tiling.TileTree
 
 /** What one card shows at export time; a null field = nothing chosen yet (see [FlexBlock.isUnfilled]). */
 data class FlexBinding(
-    val sessionId: Long? = null,            // EXERCISES, WORKOUT_STATS(SESSION)
+    val sessionId: Long? = null,            // EXERCISES, WORKOUT_STATS(SESSION); of a before / after card, its AFTER session
+    /** A before / after card of a session: its BEFORE session while the comparison is unlinked ([FlexCompare.linked] false); null = the one nearest the gap before the after session (see [housingBeforeSession]). */
+    val beforeSessionId: Long? = null,
     val exerciseNames: List<String>? = null,// WORKOUT_STATS(TOP_SET/ONE_RM): lifts, empty = Auto; EXERCISES: exercises within the session, null = all
     val workoutId: Long? = null,            // WORKOUT (a workout template's id)
     val streakIds: List<Long>? = null,      // STREAKS: empty = Auto
     val noteStreakId: Long? = null,         // DAY_NOTE: latest note of this streak (or the note of [dayKey])
-    val photoUri: String? = null,           // PHOTO
+    val photoUri: String? = null,           // PHOTO; inside a Before / after container: the AFTER side's picture, null = the one nearest the after date
+    /** A PHOTO inside a Before / after container: the BEFORE side's picture, null = the one nearest the before date. */
+    val beforePhotoUri: String? = null,
     val text: String? = null,               // TEXT text, HEADER title
     val dateMs: Long? = null,               // HEADER date, null = today
     val graph: FlexGraphConfig? = null,     // GRAPH, Metric change: the metric lines with their subjects, null = the card's own
-    val time: FlexTime? = null,             // GRAPH, Period totals, Metric change: the windows, null = the card's own
+    val time: FlexTime? = null,             // GRAPH, Period totals, Metric change, and any before / after card: the windows, null = the card's own
     val then: FlexCompare? = null,          // a Then session card: its gap, link and steps, null = the card's own
     val measure: FlexMeasure? = null,       // Metric change of an exercise: 1RM, best set or session, null = the card's own
     val focus: FlexFocus? = null,           // Metric change: which number leads, null = the card's own
@@ -39,6 +43,8 @@ enum class FlexDataNeed { TITLE, TEXT, SESSION, SESSION_EXERCISES, LIFTS, WORKOU
  */
 fun FlexBlock.dataNeed(): FlexDataNeed? {
     if (!enabled) return null
+    // A card inside a Before / after container never asks for dates or a session: the container holds them (see [FlexBlock.parent]).
+    if (parent != 0 && showsSession) return null
     return when (type) {
         FlexBlockType.HEADER -> FlexDataNeed.TITLE
         FlexBlockType.TEXT -> FlexDataNeed.TEXT
@@ -56,6 +62,9 @@ fun FlexBlock.dataNeed(): FlexDataNeed? {
         FlexBlockType.PHOTO -> if (keys != null && text == FLEX_SCREEN_PHOTO) null else FlexDataNeed.PHOTO
         FlexBlockType.CALENDAR -> FlexDataNeed.CALENDAR
         FlexBlockType.MODEL -> null
+        // A Before / after container asks once for its dates (the windows, see [FlexBinding.time]) and, when it holds session cards, its
+        // session (see [FlexSpec.holdsSessions]): the dates have a default, so it is never an empty slot. Its cards ask only for their own subject.
+        FlexBlockType.COMPARE -> FlexDataNeed.PERIOD
     }
 }
 
@@ -178,7 +187,8 @@ fun FlexBlock.isUnfilled(binding: FlexBinding?): Boolean = when (dataNeed()) {
     FlexDataNeed.WORKOUT -> binding?.workoutId == null
     FlexDataNeed.STREAKS -> binding?.streakIds == null
     FlexDataNeed.GRAPH -> !chosenGraph(binding).isFilled
-    FlexDataNeed.PHOTO -> binding?.photoUri.isNullOrBlank()
+    // A photo inside a Before / after container picks the picture nearest each side's date by itself (see [FlexBinding.beforePhotoUri]).
+    FlexDataNeed.PHOTO -> parent == 0 && binding?.photoUri.isNullOrBlank()
     FlexDataNeed.CALENDAR -> binding?.cal == null
     FlexDataNeed.DAY_NOTE -> binding?.noteStreakId == null
 }
@@ -198,13 +208,13 @@ fun FlexBlock.startingChoice(hasCalendars: Boolean): FlexBinding = when (dataNee
 
 /** These choices with what [b] needs taken out, so the card is an empty slot ([isUnfilled]) the person fills in. */
 internal fun FlexBinding.withoutData(b: FlexBlock): FlexBinding = when (b.dataNeed()) {
-    FlexDataNeed.SESSION, FlexDataNeed.SESSION_EXERCISES -> copy(sessionId = null)
+    FlexDataNeed.SESSION, FlexDataNeed.SESSION_EXERCISES -> copy(sessionId = null, beforeSessionId = null)
     FlexDataNeed.LIFTS -> copy(sessionId = null, exerciseNames = null)
     FlexDataNeed.WORKOUT -> copy(workoutId = null)
     FlexDataNeed.STREAKS -> copy(streakIds = null)
     FlexDataNeed.GRAPH -> copy(graph = (graph ?: b.graph).let { g -> g.copy(lines = g.lines.map { it.copy(subject = null) }) })
     FlexDataNeed.DAY_NOTE -> copy(noteStreakId = null)
-    FlexDataNeed.PHOTO -> copy(photoUri = null)
+    FlexDataNeed.PHOTO -> copy(photoUri = null, beforePhotoUri = null)
     else -> this
 }
 
@@ -249,7 +259,7 @@ fun FlexSpec.bound(bindings: FlexBindings): FlexSpec = copy(blocks = blocks.map 
         FlexBlockType.GRAPH -> b.withChoice(v)
         FlexBlockType.CALENDAR -> if (v.cal != null) b.copy(cal = v.cal) else b
         // A binding without a picture leaves the block as it is: an empty photo card (see [FLEX_NO_PHOTO]) stays empty.
-        FlexBlockType.PHOTO -> if (v.photoUri != null) b.copy(keys = listOf(v.photoUri)) else b
+        FlexBlockType.PHOTO -> if (v.photoUri != null && b.parent == 0) b.copy(keys = listOf(v.photoUri)) else b
         FlexBlockType.WORKOUT_STATS -> when (b.stat) {
             FlexWorkoutStat.SESSION -> b
             FlexWorkoutStat.PERIOD, FlexWorkoutStat.METRIC -> b.withChoice(v)
@@ -258,8 +268,8 @@ fun FlexSpec.bound(bindings: FlexBindings): FlexSpec = copy(blocks = blocks.map 
         FlexBlockType.EXERCISES -> b.copy(keys = v.exerciseNames?.takeIf { it.isNotEmpty() })
         FlexBlockType.STREAKS -> b.copy(keys = v.streakIds?.takeIf { it.isNotEmpty() }?.map { "s$it" })
         else -> b
-    }
-}).followingMeasure()
+    }.let { shown -> if (shown.pair != null && v.time != null) shown.copy(time = v.time) else shown }
+}).withInsideRules().followingMeasure()
 
 /** The card with the metric and windows the person chose (see [FlexBinding.graph], [FlexBinding.time]); what they did not choose stays the card's own. */
 private fun FlexBlock.withChoice(v: FlexBinding): FlexBlock {
@@ -317,9 +327,37 @@ internal val FlexBlock.showsSession: Boolean
 fun FlexBindings.choosing(spec: FlexSpec, id: Int, chosen: FlexBinding): FlexBindings {
     val out = this + (id to chosen)
     val card = spec.blocks.firstOrNull { it.id == id } ?: return out
-    if (card.group == 0 || !card.showsSession || chosen.sessionId == this[id]?.sessionId) return out
-    val others = spec.blocks.filter { it.id != id && it.group == card.group && it.showsSession }
-    return out + others.associate { it.id to (out[it.id] ?: FlexBinding()).copy(sessionId = chosen.sessionId, exerciseNames = null) }
+    if (card.group == 0) return out
+    // Before / after cards of a group share their dates: the sessions on each side and the windows (see [sharingGroupDates]).
+    val linked = if (card.isHousing) out.sharingGroupDates(spec, id) else out
+    if (!card.showsSession || chosen.sessionId == this[id]?.sessionId) return linked
+    val others = spec.blocks.filter { it.id != id && it.group == card.group && it.showsSession && !(card.isHousing && it.isHousing) }
+    return linked + others.associate { it.id to (linked[it.id] ?: FlexBinding()).copy(sessionId = chosen.sessionId, exerciseNames = null) }
+}
+
+/**
+ * These choices with the before / after cards ([FlexBlock.isHousing]) of every group made to share the dates of [lead] (the first of
+ * the group when null): the after and before sessions, and the windows' position (how far back, the gap and its link; each card keeps its
+ * own span length). Cards of no group are left alone. The poster's loader applies this too, so a group is never out of step.
+ */
+fun FlexBindings.sharingGroupDates(spec: FlexSpec, lead: Int? = null): FlexBindings {
+    var out = this
+    for (members in spec.blocks.filter { it.isHousing && it.group != 0 }.groupBy { it.group }.values) {
+        if (members.size < 2) continue
+        val from = members.firstOrNull { it.id == lead } ?: members.first()
+        val v = out[from.id] ?: continue
+        val vt = v.time ?: from.time
+        for (m in members) {
+            if (m.id == from.id) continue
+            val mine = out[m.id] ?: FlexBinding()
+            val mt = mine.time ?: m.time
+            val moved = mt.copy(back = vt.back, compare = vt.compare)
+            // A session card follows the session of the lead; a window card never reads a session.
+            val sessions = if (m.showsSession && from.showsSession) mine.copy(sessionId = v.sessionId, beforeSessionId = v.beforeSessionId) else mine
+            out = out + (m.id to sessions.copy(time = moved))
+        }
+    }
+    return out
 }
 
 /**
@@ -330,5 +368,5 @@ fun FlexBindings.adding(spec: FlexSpec, added: FlexBindings): FlexBindings = thi
     val card = spec.blocks.firstOrNull { it.id == id }
     if (card == null || card.group == 0 || !card.showsSession) return@mapValues default
     val mate = spec.blocks.firstOrNull { it.id != id && it.group == card.group && it.showsSession && this[it.id]?.sessionId != null }
-    if (mate == null) default else default.copy(sessionId = this[mate.id]?.sessionId)
+    if (mate == null) default else default.copy(sessionId = this[mate.id]?.sessionId, beforeSessionId = if (card.isHousing && mate.isHousing) this[mate.id]?.beforeSessionId else default.beforeSessionId)
 }

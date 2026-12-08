@@ -2,6 +2,20 @@
 
 package com.ashrdev.aznd.ui.common.share
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,31 +23,51 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.calendar.CalendarZoom
 import com.ashrdev.aznd.ui.calendar.MonthKey
@@ -44,6 +78,7 @@ import com.ashrdev.aznd.ui.common.rememberImagePicker
 import com.ashrdev.aznd.ui.common.tiling.DropZone
 import com.ashrdev.aznd.ui.common.tiling.TileTree
 import com.ashrdev.aznd.ui.components.AlertDialog
+import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.components.OutlinedTextField
 import java.util.Calendar
@@ -54,12 +89,22 @@ import com.ashrdev.aznd.ui.theme.Space
 /*
  * The settings of one card (one FlexBlock) on a poster: the "rules in card edit".
  *
- * Layout, the same for every card, top to bottom, each a fold (see FlexFoldSection; only the first is open):
- *   1. What the card shows and how it looks (per type, titled by it): the stat of a Workout stats card, a Graph's
- *      variables and range, a Calendar's source and period, a Photo's picture; then Style (the type's variants), which
- *      items and how many, the type's detail switch, its text, a photo's crop. A card with none of these has no such fold.
- *   2. Position & size: the 3 × 3 alignment pad (across + down) beside the Size slider.
- *   3. Card (PANEL mode): Duplicate and Delete (Delete asks first).
+ * One tab row, the same for every card; a tab with nothing in it for this card is left out, and a card with only one
+ * tab shows no row:
+ *   Data     (Use screen) which data the card shows, supplied by the caller.
+ *   Inside   (Before / after container) the cards inside it: open, reorder, move out, delete, add.
+ *   Dates    (Before / after container) the two sides: their dates, the gap, how long each covers, whether they move together.
+ *   Content  what the card shows, the main choice first: the stat of a Workout stats card, a Graph's metric, subject and range,
+ *            a Calendar's source and period, a Photo's picture, which items and how many, the type's detail switch, its text;
+ *            (a Before / after container has Inside and Dates tabs instead of Content, and its Layout starts with how its sides sit).
+ *   Style    how it looks: the type's variants; for a photo its frame, "Use as background", turn and crop.
+ *   Adjust   (photo) light, colour and effects: brightness, contrast, saturation, grain, vignette and more.
+ *   Filters  (photo) the picture drawn in each named look, and how strongly the picked one is applied.
+ *   On photo (photo) the cards laid on this photo, and a way to add one there.
+ *   Layout   where it goes: the 3 × 3 alignment pad, Size,
+ *            Spacing (a card on a photo: where on the photo it is pinned).
+ * Move & resize (the nudge pads) is a tool of its own in the editor's strip, and Duplicate and Delete are the pill on the selected
+ * card on the poster; neither is part of these settings.
  * Every change goes through [FlexCardConfig]'s onChange as a transform of the card with this id inside the poster the
  * caller holds (the caller budget-checks it and records undo, and may refuse it), and the panel always draws from the
  * spec it is given, never from what it asked for.
@@ -68,18 +113,62 @@ import com.ashrdev.aznd.ui.theme.Space
 /** Where the card settings are shown: under the poster for a card on it, or in the Add popup for a card on a draft. */
 enum class FlexConfigMode { PANEL, ADD }
 
-/** Sizes a card's content may be drawn at next to the others (its [FlexBlock.size]). */
-private val SIZE_RANGE = 0.5f..2f
+/** The tabs of the card settings, in the order they are shown. */
+internal enum class CardTab(val label: String) {
+    DATA("Data"), INSIDE("Inside"), CONTENT("Content"), DATES("Dates"), STYLE("Style"), ADJUST("Adjust"), FILTERS("Filters"),
+    ON_PHOTO("On photo"), LAYOUT("Layout")
+}
+
+/**
+ * The tabs the settings of [block] have: Data when the caller gives a data choice ([dataTab]), Content when the card has
+ * something to pick or type, Style when it has looks, a photo with a picture Adjust and Filters, a photo of the poster that is not
+ * its backdrop On photo, Layout unless it is the poster's backdrop. The editor reads this to
+ * show them as the card tools of its strip while [FlexCardConfig] draws the open one.
+ */
+internal fun flexCardTabs(block: FlexBlock, dataTab: Boolean, dataBound: Boolean, photoSlot: Boolean): List<CardTab> {
+    val type = block.type
+    // A Before / after container reads as Inside / Dates / Layout; the dates are chosen in Dates (also on the Use screen).
+    if (type == FlexBlockType.COMPARE) return listOf(CardTab.INSIDE, CardTab.DATES, CardTab.LAYOUT)
+    val variants = block.variantLabels
+    val backdrop = type == FlexBlockType.PHOTO && block.variant == FLEX_PHOTO_BACKGROUND_VARIANT
+    val textual = !dataBound && (type == FlexBlockType.HEADER || type == FlexBlockType.TEXT)
+    val hasContent = type == FlexBlockType.WORKOUT_STATS ||
+        (type == FlexBlockType.PHOTO && !photoSlot && !dataBound && block.parent == 0) ||
+        (!dataBound && (type == FlexBlockType.GRAPH || type == FlexBlockType.CALENDAR)) ||
+        textual || block.isListy || block.flagText != null
+    val hasStyle = type == FlexBlockType.PHOTO || variants.size >= 2
+    return buildList {
+        if (dataTab) add(CardTab.DATA)
+        if (hasContent) add(CardTab.CONTENT)
+        if (hasStyle) add(CardTab.STYLE)
+        if (type == FlexBlockType.PHOTO && !block.isEmptyPhoto()) {
+            add(CardTab.ADJUST)
+            add(CardTab.FILTERS)
+        }
+        if (type == FlexBlockType.PHOTO && block.parent == 0 && !backdrop) add(CardTab.ON_PHOTO)
+        if (!backdrop) add(CardTab.LAYOUT)
+    }
+}
+
+/**
+ * True for a kind of card that can sit inside a Before / after container: those whose content depends on a time window, a
+ * session or a day (graphs, every Workout stats stat, exercises, calendars, streaks, photos).
+ */
+internal fun FlexBlockType.fitsInside(): Boolean = when (this) {
+    FlexBlockType.GRAPH, FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.CALENDAR,
+    FlexBlockType.STREAKS, FlexBlockType.PHOTO -> true
+    FlexBlockType.HEADER, FlexBlockType.DAY_NOTE, FlexBlockType.WORKOUT_PLAN, FlexBlockType.TEXT,
+    FlexBlockType.MODEL, FlexBlockType.COMPARE -> false
+}
 
 /** A card this panel put on the poster, to be selected once the poster has it ([before] = the poster when asked). */
 private class PendingSelect(val id: Int, val before: FlexSpec)
 
 /**
- * The settings of the card [blockId] on [spec] (in [FlexConfigMode.ADD] the draft, which already holds the new card).
- * Every group of options is a [FlexFoldSection] (closed but the first, see [firstOpen]): the card's own options, then
- * "Position & size", then "Card" (PANEL mode). Plain content (a Column, no scrolling of its own): the caller puts it in a scrolling bottom half or a popup.
- * [onSelect] moves the caller's focus: to a card this panel added (Duplicate, "Add another"), once that card is on
- * the poster, or to null after Delete.
+ * The settings of the card [blockId] on [spec] (in [FlexConfigMode.ADD] the draft, which already holds the new card),
+ * as tabs (see the note above). Plain content (a Column, no scrolling of its own): the caller puts it in a scrolling
+ * bottom half or a popup. [onSelect] moves the caller's focus: to a card this panel added ("Add another"), once that
+ * card is on the poster.
  */
 @Composable
 internal fun FlexCardConfig(
@@ -92,15 +181,35 @@ internal fun FlexCardConfig(
     onSelect: (Int?) -> Unit,
     modifier: Modifier = Modifier,
     /**
-     * The card's data is chosen by its data choice (the Use screen's [FlexDataChoice] sits above this panel): the options
+     * The card's data is chosen by its data choice (the Use screen's [FlexDataChoice] is the [data] tab): the options
      * that pick data (graph variables and range, calendar source and period, photo, text, which items) are left out
      * here, since the data choice would override them.
      */
     dataBound: Boolean = false,
-    /** Blueprint editor: a Photo card is "the screen's photo #n" (nothing to pick); a hint says so instead of the photo picker. */
+    /** Blueprint editor: a Photo card is "the screen's photo #n" (nothing to pick). */
     photoSlot: Boolean = false,
-    /** Whether the card's first fold starts open: false when a fold above this panel (the Use screen's "Data") is the open one. */
-    firstOpen: Boolean = true
+    /** The Data tab's content (Use screen); null = no such tab. */
+    data: (@Composable () -> Unit)? = null,
+    /**
+     * The Dates tab of a Before / after container when its dates are chosen elsewhere (the Use screen keeps them, and the
+     * sessions, in its data choice); null: the container's own dates are edited here.
+     */
+    pairDates: (@Composable () -> Unit)? = null,
+    /** What Auto chose for a Before / after container on the poster ([FlexPlan.pairLink]); null until the poster has it. */
+    pairLink: FlexPairLink? = null,
+    /**
+     * The open tab when the caller shows the tabs itself (as the tools of its strip; [showTabs] false); [CardTab.name], and the
+     * first tab when it is null or the card has no such tab.
+     */
+    openTab: String? = null,
+    /** False when the caller draws the tabs (see [flexCardTabs]); this then draws only the open one. */
+    showTabs: Boolean = true,
+    /** A Title or Text card's text field takes the focus (and the keyboard) as it appears: the poster's double tap on such a card. */
+    focusText: Boolean = false,
+    /** A photo card's "Add on this photo": opens the list of cards to add, the new one going on the photo with this id; null (the Add popup) = no On photo tab. */
+    onAddOnPhoto: ((photoId: Int) -> Unit)? = null,
+    /** The "Free placement" switch of the Layout tool (Tiles / Flow only; see [FlexBlock.placement]): sets the card floating or back in the layout; null: the switch is not shown. */
+    onFloat: ((floating: Boolean) -> Unit)? = null
 ) {
     val block = spec.blocks.firstOrNull { it.id == blockId }
     // Each card reads its own part of the content (two cards may show different sessions).
@@ -126,6 +235,13 @@ internal fun FlexCardConfig(
         onChange(continuous) { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == blockId) f(it) else it }) }
     }
 
+    /** Puts a new card inside this Before / after container, then selects it once the poster has it. */
+    fun addInside(kind: FlexInsideKind) {
+        val newId = spec.nextBlockId()
+        onChange(false) { sp -> sp.withInside(blockId, flexInsideCard(kind, newId)) }
+        pending = PendingSelect(newId, spec)
+    }
+
     /** Puts a new card made from this one ([make] gets this card and the new id) right after it, then selects it. */
     fun addAfter(make: (FlexBlock, Int) -> FlexBlock) {
         val newId = spec.nextBlockId()
@@ -133,11 +249,9 @@ internal fun FlexCardConfig(
         pending = PendingSelect(newId, spec)
     }
 
-    var confirmDelete by remember(blockId) { mutableStateOf(false) }
-
-    // The folds' open state is kept per card: another card starts with its folds as new.
+    // The open tab is kept per card: another card starts on its first tab.
     key(blockId) {
-        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             if (block == null) {
                 ConfigHint("This card is no longer on the poster.")
             } else {
@@ -151,155 +265,565 @@ internal fun FlexCardConfig(
                 // stat): a Graph has one look (bars or line is each variable's own), so it shows no Style.
                 val variants = block.variantLabels
                 val hero = variants.getOrNull(block.variant) == "Hero"
-                // A card with nothing of its own to set (a hidden-by-data Graph, say) has no first fold: Position & size is it.
-                val hasOwn = type == FlexBlockType.WORKOUT_STATS || type == FlexBlockType.PHOTO ||
-                    (!dataBound && (type == FlexBlockType.GRAPH || type == FlexBlockType.CALENDAR ||
-                        type == FlexBlockType.HEADER || type == FlexBlockType.TEXT)) ||
-                    variants.size >= 2 || block.isListy || block.flagText != null
+                val backdrop = type == FlexBlockType.PHOTO && block.variant == FLEX_PHOTO_BACKGROUND_VARIANT
+                val textual = !dataBound && (type == FlexBlockType.HEADER || type == FlexBlockType.TEXT)
 
-                // 1. What the card shows and how it looks (per type): the stat of a Workout stats card, a Graph's variables
-                // and range, a Calendar's source and period, a Photo's picture, then Style, items, detail switch, text, crop.
-                if (hasOwn) {
-                    val ownTitle = when (type) {
-                        FlexBlockType.WORKOUT_STATS -> "Workout stats"
-                        FlexBlockType.GRAPH -> "Graph"
-                        FlexBlockType.CALENDAR -> "Calendar"
-                        FlexBlockType.PHOTO -> "Photo"
-                        else -> type.label
-                    }
-                    val ownSummary = listOfNotNull(
-                        when (type) {
-                            FlexBlockType.WORKOUT_STATS -> block.stat.label
-                            FlexBlockType.GRAPH -> block.graph.lines.firstOrNull()?.kind?.label
-                            FlexBlockType.CALENDAR ->
-                                zoomName(block.cal.view(flexCalendarAnchor(content.calendarDay, content.calendarToday)).zoom)
-                            FlexBlockType.PHOTO -> if (photoSlot) "Screen's photo" else if (block.keys != null) "Picked photo" else null
-                            else -> null
-                        },
-                        if (variants.size >= 2) variants[block.variant.coerceIn(0, variants.lastIndex)] else null
-                    ).joinToString(" · ")
-                    FlexFoldSection(ownTitle, ownSummary, initiallyOpen = firstOpen) {
-                        when (type) {
-                            FlexBlockType.WORKOUT_STATS -> WorkoutStatsOptions(
-                                block = block,
-                                spec = spec,
-                                content = content,
-                                stats = FlexWorkoutStat.entries.toList(),
-                                dataBound = dataBound,
-                                edit = { c, f -> edit(c, f) },
-                                onAddStat = { stat -> addAfter { from, id -> from.copy(id = id, stat = stat, variant = 0, keys = null) } }
-                            )
-                            FlexBlockType.GRAPH -> if (!dataBound) GraphOptions(block) { f -> edit(false, f) }
-                            FlexBlockType.CALENDAR -> if (!dataBound) CalendarOptions(
-                                block = block,
-                                spec = spec,
-                                content = content,
-                                edit = { f -> edit { it.copy(cal = f(it.cal)) } },
-                                onAdd = { cal -> addAfter { from, id -> from.copy(id = id, cal = cal) } }
-                            )
-                            FlexBlockType.PHOTO ->
-                                if (photoSlot) ConfigHint("Shows the shared item's photos in order.")
-                                else if (!dataBound) PhotoPick(block) { c, f -> edit(c, f) }
-                            else -> Unit
-                        }
-
-                        StyleChoice(variants, block.variant) { v -> edit { it.copy(variant = v) } }
-                        if (block.isListy) {
-                            // A hero look shows one item (the first picked), so it has no count.
-                            ItemOptions(if (dataBound) emptyList() else content.choices(type), block, hideCount = hero) { c, f -> edit(c, f) }
-                        }
-                        block.flagText?.let { label -> SwitchRow(label, block.flag) { on -> edit { it.copy(flag = on) } } }
-                        if (!dataBound && (type == FlexBlockType.HEADER || type == FlexBlockType.TEXT)) {
-                            FlexTextField(
-                                value = block.text,
-                                onCommit = { t -> edit(continuous = true) { it.copy(text = t.take(300)) } },
-                                label = if (type == FlexBlockType.TEXT) "Text" else "Title (empty = default)"
-                            )
-                        }
-                        if (type == FlexBlockType.PHOTO) {
-                            PhotoCrop(block, spec, content, assets) { c, f -> edit(c, f) }
-                        }
-                    }
+                val tabs = flexCardTabs(block, dataTab = data != null, dataBound = dataBound, photoSlot = photoSlot)
+                    .filter { it != CardTab.ON_PHOTO || onAddOnPhoto != null }
+                var savedTab by rememberSaveable(blockId) { mutableStateOf("") }
+                val tab = tabs.firstOrNull { it.name == (openTab ?: savedTab) } ?: tabs.firstOrNull()
+                if (showTabs && tabs.size > 1 && tab != null) {
+                    FlexTabs(tabs, tab, { it.label }) { picked -> savedTab = picked.name }
                 }
 
-                // 2. Universal: the 3 × 3 alignment pad (across + down) beside the Size slider.
-                val where = if (block.hAlign == FlexAlign.CENTER && block.vAlign == FlexVAlign.CENTER) "Centre"
-                else "${block.vAlign.label} ${block.hAlign.label.lowercase()}"
-                FlexFoldSection(
-                    "Position & size",
-                    "$where · ${(block.size * 100).roundToInt()}%",
-                    initiallyOpen = firstOpen && !hasOwn
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.lg), verticalAlignment = Alignment.Top) {
-                        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            ConfigLabel("Align")
-                            FlexAlignPad(block.hAlign, block.vAlign) { h, v -> edit { it.copy(hAlign = h, vAlign = v) } }
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            LabeledSlider(
-                                label = "Size",
-                                valueText = "${(block.size * 100).roundToInt()}%",
-                                value = block.size,
-                                range = SIZE_RANGE
-                            ) { v -> edit(continuous = true) { it.copy(size = v) } }
-                        }
-                    }
-                }
-
-                // 3. On the poster: duplicate / delete (Delete asks first).
-                if (mode == FlexConfigMode.PANEL) {
-                    FlexFoldSection("Card", "Duplicate or delete") {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            TextButton(
-                                onClick = { addAfter(::copyOf) },
-                                contentPadding = PaddingValues(horizontal = Space.sm)
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(Space.sm))
-                                Text("Duplicate")
-                            }
-                            TextButton(
-                                onClick = { confirmDelete = true },
-                                contentPadding = PaddingValues(horizontal = Space.sm)
-                            ) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(20.dp)
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                    when (tab) {
+                        CardTab.DATA -> data?.invoke()
+                        CardTab.INSIDE -> CompareInside(
+                            container = block,
+                            spec = spec,
+                            onOpen = { id -> selectNow(id) },
+                            onAdd = { kind -> addInside(kind) },
+                            change = { f -> onChange(false, f) },
+                            drag = { f -> onChange(true, f) }
+                        )
+                        CardTab.DATES -> {
+                            if (pairDates != null) pairDates() else {
+                                val pair = spec.pairOf(block)
+                                FlexCompareDates(
+                                    block.time, content.anchor(), pair.beforeLabel, pair.afterLabel, { t -> edit { it.copy(time = t) } },
+                                    points = pair.points,
+                                    onPoints = { n -> edit { it.copy(pair = it.compareRules().copy(points = n)) } },
+                                    labels = block.pair?.pointLabels(block.time, spec.holdsSessions(block.id))
                                 )
-                                Spacer(modifier = Modifier.width(Space.sm))
-                                Text("Delete", color = MaterialTheme.colorScheme.error)
                             }
                         }
+                        CardTab.CONTENT -> {
+                            when (type) {
+                                FlexBlockType.WORKOUT_STATS -> WorkoutStatsOptions(
+                                    block = block,
+                                    spec = spec,
+                                    content = content,
+                                    stats = FlexWorkoutStat.entries.toList(),
+                                    dataBound = dataBound,
+                                    edit = { c, f -> edit(c, f) },
+                                    onAddStat = { stat -> addAfter { from, id -> from.copy(id = id, stat = stat, variant = 0, keys = null) } }
+                                )
+                                FlexBlockType.GRAPH -> if (!dataBound) GraphOptions(block, content) { f -> edit(false, f) }
+                                FlexBlockType.CALENDAR -> if (!dataBound) CalendarOptions(
+                                    inside = block.parent != 0,
+                                    block = block,
+                                    spec = spec,
+                                    content = content,
+                                    edit = { f -> edit { it.copy(cal = f(it.cal)) } },
+                                    onAdd = { cal -> addAfter { from, id -> from.copy(id = id, cal = cal) } }
+                                )
+                                FlexBlockType.PHOTO -> if (!photoSlot && !dataBound && block.parent == 0) PhotoPick(block) { c, f -> edit(c, f) }
+                                else -> Unit
+                            }
+                            if (block.isListy) {
+                                // A hero look shows one item (the first picked), so it has no count.
+                                ItemOptions(if (dataBound) emptyList() else content.choices(type), block, hideCount = hero) { c, f -> edit(c, f) }
+                            }
+                            block.flagText?.let { label -> SwitchRow(label, block.flag) { on -> edit { it.copy(flag = on) } } }
+                            if (textual) {
+                                val textFocus = remember { FocusRequester() }
+                                if (focusText) LaunchedEffect(Unit) { runCatching { textFocus.requestFocus() } }
+                                FlexTextField(
+                                    value = block.text,
+                                    onCommit = { t -> edit(continuous = true) { it.copy(text = t.take(300)) } },
+                                    label = if (type == FlexBlockType.TEXT) "Text" else "Title (empty = default)",
+                                    modifier = Modifier.focusRequester(textFocus)
+                                )
+                            }
+                        }
+                        CardTab.STYLE -> {
+                            if (type == FlexBlockType.PHOTO) {
+                                PhotoStyle(block, backdrop, content, assets) { c, f -> edit(c, f) }
+                            } else {
+                                StyleChoice(
+                                    "Style", variants, block.variant,
+                                    // A card inside a container is drawn by its container, so it keeps the plain choice.
+                                    preview = if (block.parent == 0 && type != FlexBlockType.COMPARE) StylePreview(spec.style, block, content) else null
+                                ) { v -> edit { it.copy(variant = v) } }
+                            }
+                        }
+                        CardTab.ADJUST -> FlexPhotoAdjustPanel(block.photoAdjust) { c, f -> edit(c) { it.copy(photoAdjust = f(it.photoAdjust)) } }
+                        CardTab.FILTERS -> FlexPhotoFilters(
+                            block.photoAdjust,
+                            (block.keys?.firstOrNull() ?: content.photoUri)?.let { assets.images[it] }
+                        ) { c, f -> edit(c) { it.copy(photoAdjust = f(it.photoAdjust)) } }
+                        CardTab.ON_PHOTO -> FlexOnPhotoCards(
+                            photo = block,
+                            spec = spec,
+                            onOpen = { id -> selectNow(id) },
+                            onAdd = { onAddOnPhoto?.invoke(block.id) }
+                        )
+                        CardTab.LAYOUT -> {
+                            if (type == FlexBlockType.COMPARE) CompareLayout(block, spec, pairLink) { f -> edit(false, f) }
+                            LayoutOptions(block, onFloat?.takeIf { block.canFloat() }) { c, f -> edit(c, f) }
+                        }
+                        null -> Unit
                     }
                 }
             }
         }
     }
+}
 
-    if (confirmDelete) {
+/**
+ * Set by the preset editor: deletes the card with this id at once (the editor then offers Undo in a bar). Where it is null (the
+ * Add popup) a card's Delete asks first with [FlexDeleteCardDialog].
+ */
+internal val LocalFlexDeleteCard = compositionLocalOf<((Int) -> Unit)?> { null }
+
+/** The question before a card is deleted, where there is no editor to offer Undo (see [LocalFlexDeleteCard]). */
+@Composable
+internal fun FlexDeleteCardDialog(onDelete: () -> Unit, onKeep: () -> Unit, withInside: Boolean = false) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text("Delete this card?") },
+        text = { Text(if (withInside) "It and the cards inside it are taken off the poster. Undo brings them back." else "It is taken off the poster. Undo brings it back.") },
+        confirmButton = { TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } }
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Layout tab
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Where the card goes and how big its content is: the alignment pad beside Size and Spacing. A card on a photo (see [FlexBlock.overlay];
+ * it is put there and taken off by dragging it on the poster) has the pad say where on the photo it sits: its rows pin it to the top,
+ * middle or bottom of the photo, its columns line its content up. Above them, in Tiles / Flow, the "Free placement" row ([FlexFloatRow]). (Where a card sits on the poster's height is set by dragging it, see [FlexBlock.cellY].)
+ */
+@Composable
+private fun LayoutOptions(
+    block: FlexBlock,
+    onFloat: ((floating: Boolean) -> Unit)?,
+    edit: (continuous: Boolean, (FlexBlock) -> FlexBlock) -> Unit
+) {
+    // Free placement: the card is moved anywhere (snapping to lines), and the other cards make room for it.
+    if (onFloat != null) {
+        FlexFloatRow(block.floats, onFloat)
+        Spacer(modifier = Modifier.height(Space.md))
+    }
+    // A card is laid on a photo (and taken off it) by dragging it on the poster, not here; on a photo its pad places it on the photo.
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.lg), verticalAlignment = Alignment.Top) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            FlexFieldLabel(if (block.overlay) "Position on photo" else "Align content")
+            if (block.overlay) {
+                // On a photo the rows are where it is pinned on the photo (the top, the middle or the bottom), the columns how its content lines up.
+                val row = when (block.pin) {
+                    FlexPin.TOP -> FlexVAlign.TOP
+                    FlexPin.MIDDLE -> FlexVAlign.CENTER
+                    else -> FlexVAlign.BOTTOM
+                }
+                FlexAlignPad(block.hAlign, row) { h, v ->
+                    val pin = when (v) {
+                        FlexVAlign.TOP -> FlexPin.TOP
+                        FlexVAlign.CENTER -> FlexPin.MIDDLE
+                        FlexVAlign.BOTTOM -> FlexPin.BOTTOM
+                    }
+                    edit(false) { it.copy(hAlign = h, pin = pin) }
+                }
+            } else {
+                FlexAlignPad(block.hAlign, block.vAlign) { h, v -> edit(false) { it.copy(hAlign = h, vAlign = v) } }
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            if (block.hasSpacing()) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    FlexFieldLabel("Spacing")
+                    FlexSegmented(FlexSpacing.entries.toList(), block.spacing, { it.label }) { picked ->
+                        edit(false) { it.copy(spacing = picked) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Before / after
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * This time as a before / after pair needs it: a window that has an earlier one ([forHousing]). All time has none, so it becomes the
+ * past month.
+ */
+internal fun FlexTime.forPair(): FlexTime =
+    (if (span.isAll) copy(span = FlexSpan(1, FlexTimeUnit.MONTH), back = 0) else this).forHousing()
+
+/** The Before / after container's rules, as the container reads them: its own, else the defaults. */
+private fun FlexBlock.compareRules(): FlexPair = pair ?: FlexPair()
+
+/** The label pairs the Labels control offers (the first is the default). */
+private val LABEL_PAIRS = listOf("Before" to "After", "Then" to "Now", "Last" to "This")
+
+/** The first choice of the Labels control: the labels follow the container's time ([FlexPair.autoLabels]). */
+private const val LABELS_AUTO = "Auto"
+
+/** The words of the Labels choice that stands for [pair]'s labels: one of the pairs, else Custom. */
+private fun labelChoiceOf(pair: FlexPair): String =
+    LABEL_PAIRS.firstOrNull { it.first == pair.beforeLabel && it.second == pair.afterLabel }?.let { "${it.first} / ${it.second}" } ?: "Custom"
+
+/**
+ * The Layout tab of a Before / after container, above the common layout controls: how its two sides sit (Auto lets the layout
+ * pick and says what it chose), their labels, whether the change chips and the graph overlay are on, and, when a card inside
+ * uses them, what each side adds up per and by.
+ */
+@Composable
+private fun CompareLayout(
+    block: FlexBlock,
+    spec: FlexSpec,
+    autoLink: FlexPairLink?,
+    edit: ((FlexBlock) -> FlexBlock) -> Unit
+) {
+    val pair = block.compareRules()
+    fun setPair(f: (FlexPair) -> FlexPair) = edit { it.copy(pair = f(it.compareRules())) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            FlexFieldLabel("Sides")
+            // A timeline with more points than the poster has columns for is never side by side.
+            val columns = flexMaxPointColumns(spec.style.aspect)
+            val sideOk = pair.points <= columns
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
+                FlexPairLink.entries.forEach { link ->
+                    val blocked = link == FlexPairLink.SIDE_BY_SIDE && !sideOk
+                    SidesTile(
+                        link = link,
+                        // Auto says what the layout chose for this poster under its name; Side by side says why it is off.
+                        note = if (blocked) "up to $columns points" else if (link == FlexPairLink.AUTO) autoLink?.label?.lowercase() else null,
+                        selected = pair.link == link,
+                        enabled = !blocked,
+                        modifier = Modifier.weight(1f)
+                    ) { setPair { it.copy(link = link) } }
+                }
+            }
+        }
+        val choices = listOf(LABELS_AUTO) + LABEL_PAIRS.map { "${it.first} / ${it.second}" } + "Custom"
+        val current = labelChoiceOf(pair)
+        // What the sides are called now: with Auto on, the words worked out from the container's time.
+        val shown = spec.pairOf(block)
+        var custom by remember(block.id) { mutableStateOf(!pair.autoLabels && current == "Custom") }
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            FlexFieldLabel("Labels")
+            // Custom labels are for two points; a timeline's earlier points read as auto text.
+            ChipChoice(choices, if (pair.autoLabels) LABELS_AUTO else if (custom) "Custom" else current, { it }, { it != "Custom" || pair.points == FLEX_POINTS_MIN }) { picked ->
+                if (picked == LABELS_AUTO) {
+                    custom = false
+                    setPair { it.copy(autoLabels = true) }
+                } else if (picked == "Custom") {
+                    custom = true
+                    // Custom starts from the words that were showing.
+                    setPair { it.copy(autoLabels = false, beforeLabel = shown.beforeLabel, afterLabel = shown.afterLabel) }
+                } else {
+                    custom = false
+                    LABEL_PAIRS.firstOrNull { "${it.first} / ${it.second}" == picked }?.let { p ->
+                        setPair { it.copy(autoLabels = false, beforeLabel = p.first, afterLabel = p.second) }
+                    }
+                }
+            }
+            if (pair.autoLabels) {
+                Text(
+                    pair.pointLabels(block.time, spec.holdsSessions(block.id)).joinToString(" / "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (custom && !pair.autoLabels && pair.points == FLEX_POINTS_MIN) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                Box(modifier = Modifier.weight(1f)) {
+                    FlexTextField(pair.beforeLabel, { t -> setPair { it.copy(beforeLabel = t.take(FLEX_LABEL_MAX)) } }, "Before side")
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    FlexTextField(pair.afterLabel, { t -> setPair { it.copy(afterLabel = t.take(FLEX_LABEL_MAX)) } }, "After side")
+                }
+            }
+        }
+        SwitchRow("Show change", pair.showChange) { on -> setPair { it.copy(showChange = on) } }
+        if (spec.compareHoldsGraph(block.id)) {
+            SwitchRow("Overlay graphs", pair.overlayGraphs) { on -> setPair { it.copy(overlayGraphs = on) } }
+        }
+        // Only the cards that group their data (totals, graphs, exercises) use these two.
+        if (spec.compareUsesPer(block.id)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                FlexFieldLabel("Shown per")
+                FlexSegmented(FlexPer.entries.toList(), pair.per, { it.label }) { picked -> setPair { it.copy(per = picked) } }
+            }
+        }
+        if (spec.compareUsesItem(block.id)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                FlexFieldLabel("Per item")
+                FlexSegmented(FlexPerItem.entries.toList(), pair.item, { it.label }) { picked -> setPair { it.copy(item = picked) } }
+            }
+        }
+        HorizontalDivider()
+    }
+}
+
+/**
+ * One choice of the Sides control: a tiny diagram of how the two sides sit (two panels side by side, one above the other, or a
+ * panel cut in two for Auto, which lets the layout pick), the name under it and, for Auto, what it chose ([note]).
+ */
+@Composable
+private fun SidesTile(link: FlexPairLink, note: String?, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onPick: () -> Unit) {
+    val ink = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val fill = ink.copy(alpha = 0.22f)
+    val shape = MaterialTheme.shapes.medium
+    Column(
+        modifier = modifier
+            .heightIn(min = 88.dp)
+            .clip(shape)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+            .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onPick)
+            .alpha(if (enabled) 1f else 0.38f)
+            .padding(Space.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.xs)
+    ) {
+        Canvas(modifier = Modifier.size(width = 48.dp, height = 36.dp)) {
+            val gap = 4.dp.toPx()
+            val r = CornerRadius(3.dp.toPx())
+            when (link) {
+                FlexPairLink.SIDE_BY_SIDE -> {
+                    val w = (size.width - gap) / 2f
+                    drawRoundRect(fill, Offset.Zero, Size(w, size.height), r)
+                    drawRoundRect(fill, Offset(w + gap, 0f), Size(w, size.height), r)
+                    drawRoundRect(ink, Offset.Zero, Size(w, size.height), r, style = Stroke(1.5.dp.toPx()))
+                    drawRoundRect(ink, Offset(w + gap, 0f), Size(w, size.height), r, style = Stroke(1.5.dp.toPx()))
+                }
+                FlexPairLink.STACKED -> {
+                    val h = (size.height - gap) / 2f
+                    drawRoundRect(fill, Offset.Zero, Size(size.width, h), r)
+                    drawRoundRect(fill, Offset(0f, h + gap), Size(size.width, h), r)
+                    drawRoundRect(ink, Offset.Zero, Size(size.width, h), r, style = Stroke(1.5.dp.toPx()))
+                    drawRoundRect(ink, Offset(0f, h + gap), Size(size.width, h), r, style = Stroke(1.5.dp.toPx()))
+                }
+                FlexPairLink.AUTO -> {
+                    drawRoundRect(fill, Offset.Zero, size, r)
+                    drawRoundRect(ink, Offset.Zero, size, r, style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
+                    drawLine(ink, Offset(size.width * 0.3f, size.height), Offset(size.width * 0.7f, 0f), strokeWidth = 1.5.dp.toPx())
+                }
+            }
+        }
+        Text(link.label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (note != null) Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/**
+ * The Inside tab of a Before / after container: the cards inside it as rows (tap one to edit it; its menu moves it up or down,
+ * out onto the poster, or deletes it) and "Add inside" for the kinds of card that fit.
+ */
+@Composable
+private fun CompareInside(
+    container: FlexBlock,
+    spec: FlexSpec,
+    onOpen: (Int) -> Unit,
+    onAdd: (FlexInsideKind) -> Unit,
+    change: ((FlexSpec) -> FlexSpec) -> Unit,
+    /** A change made while a row is dragged: the steps of one drag are one undo step. */
+    drag: ((FlexSpec) -> FlexSpec) -> Unit
+) {
+    val inside = spec.insideOf(container.id)
+    var adding by remember { mutableStateOf(false) }
+    var deleteFor by remember { mutableStateOf<Int?>(null) }
+    val deleteNow = LocalFlexDeleteCard.current
+    deleteFor?.let { id ->
         FlexDeleteCardDialog(
             onDelete = {
-                confirmDelete = false
-                onChange(false) { sp -> sp.withoutBlock(blockId) }
-                selectNow(null)
+                deleteFor = null
+                change { sp -> sp.withoutBlock(id) }
             },
-            onKeep = { confirmDelete = false }
+            onKeep = { deleteFor = null }
+        )
+    }
+    val choices = remember(spec.blocks, container.id) { flexInsideChoices(spec, container.id) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        FlexFieldLabel("Inside")
+        if (inside.isEmpty()) {
+            Text("Nothing inside yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // Drag a row by its handle to reorder (what the Cards list does); the menu keeps Move up / down for a tap.
+        FlexDragColumn(
+            items = inside,
+            keyOf = { it.id },
+            onMove = { from, to ->
+                val id = inside.getOrNull(from)?.id
+                if (id != null) drag { sp -> sp.withInsideMoved(id, to - from) }
+            }
+        ) { child, i, handle, held ->
+            FlexInsideRow(
+                block = child,
+                spec = spec,
+                canUp = i > 0,
+                canDown = i < inside.lastIndex,
+                selected = held,
+                onOpen = { onOpen(child.id) },
+                onUp = { change { sp -> sp.withInsideMoved(child.id, -1) } },
+                onDown = { change { sp -> sp.withInsideMoved(child.id, 1) } },
+                onOut = { change { sp -> sp.movedOut(child.id) } },
+                onDelete = { if (deleteNow != null) deleteNow(child.id) else deleteFor = child.id },
+                onEnabled = { on -> change { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == child.id) it.copy(enabled = on) else it }) } },
+                handle = handle
+            )
+        }
+        OutlinedButton(onClick = { adding = true }, enabled = choices.any { it.available }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(Space.sm))
+            Text("Add inside")
+        }
+    }
+    if (adding) {
+        FlexInsideDialog(
+            kinds = choices,
+            onPick = { kind ->
+                adding = false
+                onAdd(kind)
+            },
+            onCancel = { adding = false }
         )
     }
 }
 
-/** The question before a card is deleted: Delete in the card's settings and the Delete button on the poster both ask it. */
+/**
+ * One card inside a container as a row: its icon, name and what it is set to (tap to edit it), an on / off switch and a menu
+ * (move up, move down, move out onto the poster, delete). Used by the Inside tab and by the Cards list, where [selected] marks
+ * the card being edited.
+ */
 @Composable
-internal fun FlexDeleteCardDialog(onDelete: () -> Unit, onKeep: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text("Delete this card?") },
-        text = { Text("It is taken off the poster. Undo brings it back.") },
-        confirmButton = { TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } }
-    )
+internal fun FlexInsideRow(
+    block: FlexBlock,
+    spec: FlexSpec,
+    canUp: Boolean,
+    canDown: Boolean,
+    selected: Boolean,
+    onOpen: () -> Unit,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onOut: () -> Unit,
+    onDelete: () -> Unit,
+    onEnabled: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    /** The modifier of a drag handle ([FlexDragColumn]): the row then starts with the handle; null = no handle (the Cards list reorders its own way). */
+    handle: Modifier? = null
+) {
+    var menu by remember { mutableStateOf(false) }
+    val summary = flexCardSummary(block, block.type, spec)
+    val tint = if (block.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            .clickable(onClick = onOpen)
+            .padding(start = if (handle == null) Space.md else Space.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (handle != null) {
+            Icon(
+                Icons.Default.DragHandle,
+                contentDescription = "Drag to reorder",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = handle.size(48.dp).padding(12.dp)
+            )
+        }
+        Icon(flexTypeIcon(block.type), contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+        Spacer(modifier = Modifier.width(Space.md))
+        Column(modifier = Modifier.weight(1f).padding(vertical = Space.sm)) {
+            Text(block.insideName(), style = MaterialTheme.typography.titleSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (summary.isNotBlank()) {
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Switch(
+            checked = block.enabled,
+            onCheckedChange = onEnabled,
+            modifier = Modifier.semantics { contentDescription = "Show ${block.insideName()} inside" }
+        )
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = "More for ${block.insideName()}")
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Move up") },
+                    leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                    enabled = canUp,
+                    onClick = {
+                        menu = false
+                        onUp()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Move down") },
+                    leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                    enabled = canDown,
+                    onClick = {
+                        menu = false
+                        onDown()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Move out to the poster") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
+                    onClick = {
+                        menu = false
+                        onOut()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        menu = false
+                        onDelete()
+                    }
+                )
+            }
+        }
+    }
+}
+
+/** The name of a card in a list inside a container: a Workout stats card by its stat. */
+internal fun FlexBlock.insideName(): String = if (type == FlexBlockType.WORKOUT_STATS) stat.label else type.label
+
+/**
+ * The subject (the exercise, the streak) of each line of a graph or Metric change card that has one, picked among the series the
+ * content has. "Ask when making" leaves it open, as the preset editor did before: the Use screen then asks.
+ */
+@Composable
+private fun SubjectEdit(block: FlexBlock, content: FlexContent, edit: ((FlexBlock) -> FlexBlock) -> Unit) {
+    block.graph.lines.forEachIndexed { i, line ->
+        val kind = line.kind ?: return@forEachIndexed
+        if (!kind.asksSubject) return@forEachIndexed
+        val options = content.graphs.filter { it.metric == kind.id && it.subject != null }
+        if (options.isEmpty()) return@forEachIndexed
+        val same = block.graph.lines.count { it.kind?.subject == kind.subject }
+        val nth = block.graph.lines.take(i).count { it.kind?.subject == kind.subject } + 1
+        val current = options.firstOrNull { it.subject == line.subject }
+        FlexPickField(
+            label = if (same > 1) "${kind.subject.label} $nth" else kind.subject.label,
+            valueText = current?.subjectName ?: "Ask when making",
+            options = listOf<FlexGraphSeries?>(null) + options,
+            optionLabel = { it?.subjectName ?: "Ask when making" },
+            isSelected = { it?.subject == line.subject },
+            placeholder = current == null
+        ) { picked ->
+            edit { b -> b.copy(graph = b.graph.copy(lines = b.graph.lines.mapIndexed { j, l -> if (j == i) l.copy(subject = picked?.subject) else l })) }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -315,8 +839,80 @@ private fun FlexSpec.withCardAfter(afterId: Int, newId: Int, make: (FlexBlock, I
     return if (from == null || blocks.any { it.id == newId }) this else withBlockAfter(afterId, make(from, newId).unplaced())
 }
 
-/** The poster with a copy of the card [id] (as [newId]) right after it: what Duplicate does, in the card's settings and on the poster. */
-internal fun FlexSpec.withDuplicate(id: Int, newId: Int): FlexSpec = withCardAfter(id, newId, ::copyOf)
+/**
+ * The poster with a copy of the card [id] (as [newId]) right after it: what Duplicate does, in the card's settings and on the poster.
+ * A Before / after container is copied with the cards inside it (they take the ids after [newId]); a card inside one is copied inside it.
+ */
+internal fun FlexSpec.withDuplicate(id: Int, newId: Int): FlexSpec {
+    val from = blocks.firstOrNull { it.id == id } ?: return this
+    val copied = withCardAfter(id, newId, ::copyOf)
+    if (from.type != FlexBlockType.COMPARE || copied === this) return copied
+    val kids = insideOf(id).mapIndexed { i, kid -> kid.copy(id = newId + 1 + i, parent = newId).unplaced() }
+    val at = copied.blocks.indexOfLast { it.id == id || it.parent == id }
+    return copied.copy(blocks = copied.blocks.toMutableList().also { it.addAll(at + 1, kids) })
+}
+
+/** The cards inside the Before / after container [id], in the poster's card order. */
+internal fun FlexSpec.insideOf(id: Int): List<FlexBlock> = blocks.filter { it.parent == id }
+
+/**
+ * The poster with [child] put inside the Before / after container [containerId], after the cards already inside it. A card inside
+ * a container is not a tile, so it is not in the tiling.
+ */
+internal fun FlexSpec.withInside(containerId: Int, child: FlexBlock): FlexSpec {
+    val at = blocks.indexOfLast { it.id == containerId || it.parent == containerId }
+    if (at < 0 || blocks.any { it.id == child.id }) return this
+    return copy(blocks = blocks.toMutableList().also { it.add(at + 1, child.copy(parent = containerId).unplaced()) })
+}
+
+/** The poster with the card inside a container [id] swapped with its neighbour inside the same container ([delta] -1 up, +1 down). */
+internal fun FlexSpec.withInsideMoved(id: Int, delta: Int): FlexSpec {
+    val me = blocks.firstOrNull { it.id == id && it.parent != 0 } ?: return this
+    val mates = blocks.indices.filter { blocks[it].parent == me.parent }
+    val at = mates.indexOfFirst { blocks[it].id == id }
+    val to = at + delta
+    if (at < 0 || to !in mates.indices) return this
+    val list = blocks.toMutableList()
+    val a = mates[at]
+    val b = mates[to]
+    list[a] = blocks[b]
+    list[b] = blocks[a]
+    return copy(blocks = list)
+}
+
+/** The poster with the card inside a container taken out onto the poster, in a row of its own right after the container. */
+internal fun FlexSpec.movedOut(id: Int): FlexSpec {
+    val me = blocks.firstOrNull { it.id == id && it.parent != 0 } ?: return this
+    val rest = copy(blocks = blocks.filter { it.id != id })
+    val placed = rest.withBlockAfter(me.parent, me.copy(parent = 0).unplaced())
+    // The container's cards stay together after it: the card goes after the last of them, not between them.
+    val others = placed.blocks.filter { it.id != id }
+    val at = others.indexOfLast { it.id == me.parent || it.parent == me.parent }
+    val out = placed.blocks.first { it.id == id }
+    return placed.copy(blocks = others.toMutableList().also { it.add(at + 1, out) })
+}
+
+/** The poster with the card [id] of the poster moved inside the Before / after container [containerId] (out of the tiling). */
+internal fun FlexSpec.movedInto(id: Int, containerId: Int): FlexSpec {
+    val me = blocks.firstOrNull { it.id == id && it.parent == 0 } ?: return this
+    if (!me.type.fitsInside() || blocks.none { it.id == containerId && it.type == FlexBlockType.COMPARE }) return this
+    val rest = blocks.filter { it.id != id }
+    val at = rest.indexOfLast { it.id == containerId || it.parent == containerId }
+    val list = rest.toMutableList().also {
+        it.add(at + 1, me.copy(parent = containerId, group = 0, overlay = false, cellY = -1f).unplaced())
+    }
+    val top = list.filter { it.parent == 0 }.map { it.id }.toSet()
+    return copy(blocks = list, layout = layout?.let { TileTree.prune(it, top) })
+}
+
+/** A new, empty Before / after container: one month against three months earlier, labels following the time, every change shown. */
+internal fun flexNewCompare(id: Int): FlexBlock = FlexBlock(
+    id = id,
+    type = FlexBlockType.COMPARE,
+    flag = true,
+    time = FlexTime(FlexSpan(1, FlexTimeUnit.MONTH), 0, FlexCompare(FlexGap(3, FlexTimeUnit.MONTH))),
+    pair = FlexPair()
+)
 
 /** The block with no box of its own in Free mode (so a copy is put below the others instead of on top of its source). */
 private fun FlexBlock.unplaced(): FlexBlock = copy(freeX = 0f, freeY = 0f, freeW = 0f, freeH = 0f)
@@ -343,17 +939,12 @@ internal fun FlexSpec.withBlockAfter(afterId: Int, block: FlexBlock): FlexSpec {
     return copy(blocks = list, layout = placed)
 }
 
-/** The poster without the card [id], taken out of the tiling too. */
-internal fun FlexSpec.withoutBlock(id: Int): FlexSpec = withoutCards(setOf(id))
+/** The poster without the card [id], taken out of the tiling too; a Before / after container takes the cards inside it along. */
+internal fun FlexSpec.withoutBlock(id: Int): FlexSpec = withoutCards(setOf(id) + insideOf(id).map { it.id })
 
 // ---------------------------------------------------------------------------------------------
 // Small pieces
 // ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun ConfigLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
 
 /** One line of help under a control (why something is off or empty); [warn] draws it as a problem to fix. */
 @Composable
@@ -365,18 +956,70 @@ private fun ConfigHint(text: String, warn: Boolean = false) {
     )
 }
 
-/** The card's look variant: a segmented row for up to four, a dropdown for more, nothing for one. */
+/** What [StyleChoice] draws its look previews from: the poster's look, the card, and the content it shows. */
+private class StylePreview(val style: FlexStyle, val block: FlexBlock, val content: FlexContent)
+
+/**
+ * The card's look variant: with a [preview] a row of small pictures of the card in each look (swipe sideways, the chosen one
+ * outlined), otherwise a segmented row for up to four, a dropdown for more. Nothing for one look.
+ */
 @Composable
-private fun StyleChoice(labels: List<String>, variant: Int, onPick: (Int) -> Unit) {
+private fun StyleChoice(label: String, labels: List<String>, variant: Int, preview: StylePreview? = null, onPick: (Int) -> Unit) {
     if (labels.size < 2) return
     val current = variant.coerceIn(0, labels.lastIndex)
-    if (labels.size <= 4) {
+    if (preview != null) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            ConfigLabel("Style")
+            FlexFieldLabel(label)
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = current)
+            LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                itemsIndexed(labels) { i, text ->
+                    StyleThumbItem(
+                        text = text,
+                        selected = i == current,
+                        spec = flexThumbSpec(preview.style, preview.block.copy(variant = i)),
+                        content = preview.content,
+                        onClick = { onPick(i) }
+                    )
+                }
+            }
+        }
+    } else if (labels.size <= 4) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            FlexFieldLabel(label)
             FlexSegmented(labels.indices.toList(), current, { labels[it] }, onSelect = onPick)
         }
     } else {
-        DropdownField("Style", labels.indices.toList(), current, { labels[it] }, onPick)
+        DropdownField(label, labels.indices.toList(), current, { labels[it] }, onSelect = onPick)
+    }
+}
+
+/** One look in [StyleChoice]'s row: the card drawn in it with its name under it, outlined in the primary colour when chosen; a text chip when it cannot be drawn. */
+@Composable
+private fun StyleThumbItem(text: String, selected: Boolean, spec: FlexSpec, content: FlexContent, onClick: () -> Unit) {
+    val thumb = rememberFlexCardThumb(spec, content)
+    if (thumb == FlexThumb.Failed) {
+        FlexChip(selected = selected, onClick = onClick, label = text)
+        return
+    }
+    val outline = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Column(
+        modifier = Modifier.width(96.dp).clip(MaterialTheme.shapes.small).clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        FlexThumbBox(
+            thumb,
+            modifier = Modifier
+                .size(96.dp)
+                .border(if (selected) 2.dp else 1.dp, outline, MaterialTheme.shapes.small)
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -397,7 +1040,8 @@ private fun ItemOptions(
             valueText = block.limit.toString(),
             value = block.limit.toFloat(),
             range = 1f..20f,
-            steps = 18
+            steps = 18,
+            default = 3f
         ) { v -> edit(true) { it.copy(limit = v.roundToInt()) } }
     }
 }
@@ -441,21 +1085,18 @@ private fun WorkoutStatsOptions(
             Text("Add another")
         }
     }
-    if (next == null) ConfigHint("Every stat this card can show is on the poster already.")
     if (stat == FlexWorkoutStat.METRIC) {
         if (!dataBound) {
             val line = block.graph.lines.firstOrNull()
-            FlexMetricField("Metric", line?.kind) { m ->
+            FlexMetricField("Metric", line?.kind, info = line?.kind?.takeIf { it.asksSubject }?.subjectNote()) { m ->
                 // 1RM and Best set are also the Compare choices below: picking one here sets that choice.
                 edit(false) { it.copy(graph = FlexGraphConfig(listOf(FlexGraphLine(m.id))), measure = m.measureOf() ?: it.measure) }
             }
-            val kind = line?.kind
-            if (kind != null && kind.asksSubject) ConfigHint(kind.subjectNote())
-            else if (kind == null) ConfigHint("Choose what this card shows.", warn = true)
+            SubjectEdit(block, content, edit = { f -> edit(false) { b -> f(b) } })
             // With a data fold (the Use screen) these two are chosen there: the same controls are not offered twice.
             if (block.hasMeasure) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    ConfigLabel("Compare")
+                    FlexFieldLabel("Compare")
                     FlexSegmented(FlexMeasure.entries.toList(), block.measure, { m: FlexMeasure -> m.label }) { m: FlexMeasure ->
                         edit(false) { it.withMeasure(m) }
                     }
@@ -463,14 +1104,15 @@ private fun WorkoutStatsOptions(
             }
             if (!(block.hasMeasure && block.measure == FlexMeasure.SESSION)) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    ConfigLabel("Leads with")
+                    FlexFieldLabel("Leads with")
                     FlexSegmented(FlexFocus.entries.toList(), block.focus, { f: FlexFocus -> f.label }) { f: FlexFocus -> edit(false) { it.copy(focus = f) } }
                 }
             }
         }
     }
-    if (!dataBound && (stat == FlexWorkoutStat.METRIC || stat == FlexWorkoutStat.PERIOD)) {
-        FlexTimeEdit(block.time, allowCompare = true) { t -> edit(false) { it.copy(time = t) } }
+    // A card inside a Before / after container takes its windows from the container: no dates here.
+    if (!dataBound && block.parent == 0 && (stat == FlexWorkoutStat.METRIC || stat == FlexWorkoutStat.PERIOD)) {
+        FlexTimeEdit(block.time, allowCompare = block.pair == null) { t -> edit(false) { it.copy(time = t) } }
     }
     val empty = when (stat) {
         FlexWorkoutStat.TOP_SET, FlexWorkoutStat.ONE_RM -> content.lifts.isEmpty()
@@ -489,14 +1131,15 @@ private fun WorkoutStatsOptions(
  * earlier-window comparison. A card compares either another metric or an earlier window of the first, not both.
  */
 @Composable
-private fun GraphOptions(block: FlexBlock, edit: ((FlexBlock) -> FlexBlock) -> Unit) {
+private fun GraphOptions(block: FlexBlock, content: FlexContent, edit: ((FlexBlock) -> FlexBlock) -> Unit) {
     val first = block.graph.lines.getOrNull(0)
     val second = block.graph.lines.getOrNull(1)
-    if (!block.graph.isChosen) ConfigHint("Choose what this graph shows.", warn = true)
-    FlexMetricField("Shows", first?.kind) { m ->
+    val subjectInfo = block.graph.lines.mapNotNull { it.kind }.filter { it.asksSubject }.distinctBy { it.subject }
+        .joinToString("\n\n") { it.subjectNote() }.ifBlank { null }
+    FlexMetricField("Shows", first?.kind, info = subjectInfo) { m ->
         edit { b -> b.copy(graph = FlexGraphConfig(listOf(FlexGraphLine(m.id)) + b.graph.lines.drop(1))) }
     }
-    block.graph.lines.mapNotNull { it.kind }.filter { it.asksSubject }.distinctBy { it.subject }.forEach { ConfigHint(it.subjectNote()) }
+    SubjectEdit(block, content) { f -> edit(f) }
     FlexPickField(
         label = "Compare with another metric",
         valueText = second?.kind?.label ?: "Nothing",
@@ -504,17 +1147,18 @@ private fun GraphOptions(block: FlexBlock, edit: ((FlexBlock) -> FlexBlock) -> U
         optionLabel = { it?.listName ?: "Nothing" },
         isSelected = { it?.id == second?.metric },
         group = { it?.group ?: "" },
-        enabled = first != null && block.time.compare == null
+        enabled = first != null && block.time.compare == null && block.parent == 0
     ) { picked ->
         edit { b ->
             val main = b.graph.lines.firstOrNull() ?: return@edit b
             b.copy(graph = FlexGraphConfig(listOfNotNull(main, picked?.let { m -> FlexGraphLine(m.id) })))
         }
     }
-    FlexTimeEdit(block.time, allowCompare = second == null) { t ->
-        edit { b -> b.copy(time = t, graph = if (t.compare != null) b.graph.copy(lines = b.graph.lines.take(1)) else b.graph) }
+    if (block.parent == 0) {
+        FlexTimeEdit(block.time, allowCompare = second == null && block.pair == null) { t ->
+            edit { b -> b.copy(time = t, graph = if (t.compare != null) b.graph.copy(lines = b.graph.lines.take(1)) else b.graph) }
+        }
     }
-    if (first == null) ConfigHint("Pick a metric first to compare it with another.")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -534,6 +1178,8 @@ private fun zoomName(zoom: CalendarZoom): String = when (zoom) {
  */
 @Composable
 private fun CalendarOptions(
+    /** Inside a Before / after container: the period comes from the container, so there is no stepper. */
+    inside: Boolean,
     block: FlexBlock,
     spec: FlexSpec,
     content: FlexContent,
@@ -559,9 +1205,9 @@ private fun CalendarOptions(
             placeholder = picked == null
         ) { s -> edit { it.copy(source = s.key) } }
     }
-    FlexCalendarStepper(cal, view, first, last) { next -> edit { next } }
+    if (!inside) FlexCalendarStepper(cal, view, first, last) { next -> edit { next } }
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        ConfigLabel("Shows a")
+        FlexFieldLabel("Shows a")
         FlexSegmented(listOf(CalendarZoom.MONTH, CalendarZoom.QUADRANT, CalendarZoom.YEAR), view.zoom, { zoomName(it) }) { zoom ->
             // A card on the screen's own month keeps following it; a picked period moves to the one of the new mode that holds it.
             edit { c ->
@@ -572,24 +1218,26 @@ private fun CalendarOptions(
             }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-        Box(modifier = Modifier.weight(1f)) {
-            DropdownField("Year", flexCalendarYears(first, last, view.year), view.year, { it.toString() }) { y ->
-                edit { it.copy(year = y, index = view.index) }
-            }
-        }
-        when (view.zoom) {
-            CalendarZoom.MONTH -> Box(modifier = Modifier.weight(1f)) {
-                DropdownField("Month", (1..12).toList(), view.index, { MonthKey(view.year, it).name() }) { m ->
-                    edit { it.copy(year = view.year, index = m) }
+    if (!inside) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            Box(modifier = Modifier.weight(1f)) {
+                DropdownField("Year", flexCalendarYears(first, last, view.year), view.year, { it.toString() }) { y ->
+                    edit { it.copy(year = y, index = view.index) }
                 }
             }
-            CalendarZoom.QUADRANT -> Box(modifier = Modifier.weight(1f)) {
-                DropdownField("Quadrant", (0..2).toList(), view.index, { quadrantTitles(view.year)[it] }) { q ->
-                    edit { it.copy(year = view.year, index = q) }
+            when (view.zoom) {
+                CalendarZoom.MONTH -> Box(modifier = Modifier.weight(1f)) {
+                    DropdownField("Month", (1..12).toList(), view.index, { MonthKey(view.year, it).name() }) { m ->
+                        edit { it.copy(year = view.year, index = m) }
+                    }
                 }
+                CalendarZoom.QUADRANT -> Box(modifier = Modifier.weight(1f)) {
+                    DropdownField("Quadrant", (0..2).toList(), view.index, { quadrantTitles(view.year)[it] }) { q ->
+                        edit { it.copy(year = view.year, index = q) }
+                    }
+                }
+                CalendarZoom.YEAR -> Unit
             }
-            CalendarZoom.YEAR -> Unit
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -602,6 +1250,7 @@ private fun CalendarOptions(
         ) { day -> edit { it.copy(weekStart = day) } }
     }
 
+    if (inside) return
     // Periods of this mode that no calendar card of the same days shows yet.
     val taken = spec.blocks
         .filter { it.type == FlexBlockType.CALENDAR && content.calendars.sourceFor(it.cal.source)?.key == source?.key }
@@ -627,7 +1276,6 @@ private fun CalendarOptions(
             }
         }
     }
-    if (choices.isEmpty()) ConfigHint("Every ${zoomName(view.zoom).lowercase()} of these days is on the poster already.")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -654,45 +1302,80 @@ private fun PhotoPick(block: FlexBlock, edit: (continuous: Boolean, (FlexBlock) 
 }
 
 /**
- * A Photo card's crop: its shape (fixed shapes keep to at most half the poster, so only those that suit that half are
- * offered; "Fill its tile" and "Free crop" are always there), then zoom and move for a fixed shape or the frame editor
- * for a free crop.
+ * A Photo card's look: "Use as background" (the photo becomes the poster's backdrop, see [FLEX_PHOTO_BACKGROUND_VARIANT]),
+ * its frame (Rounded / Circle / Full width; not for a backdrop), the crop (every shape is on offer on every card; a backdrop
+ * is either filled or cropped free), the turn / flip / straighten bar, then zoom and move for a fixed shape or the frame
+ * editor for a free crop.
  */
 @Composable
-private fun PhotoCrop(
+private fun PhotoStyle(
     block: FlexBlock,
-    spec: FlexSpec,
+    backdrop: Boolean,
     content: FlexContent,
     assets: FlexAssets,
     edit: (continuous: Boolean, (FlexBlock) -> FlexBlock) -> Unit
 ) {
-    val limit = spec.style.photoLimit()
-    val options = FlexPhotoRatio.entries.filter { it.allowedOn(limit) }
-    val current = options.firstOrNull { abs(it.ratio - block.photoRatio) < 0.01f } ?: FlexPhotoRatio.AUTO
-    val real = options.filter { it.ratio > 0f }
-    val lowest = real.minByOrNull { it.ratio }?.label
-    val highest = real.maxByOrNull { it.ratio }?.label
-    DropdownField(
-        label = "Crop shape" + if (lowest != null && highest != null) " (fixed: $lowest to $highest)" else "",
-        options = options,
-        selected = current,
-        optionLabel = { it.label }
-    ) { r -> edit(false) { it.copy(photoRatio = r.ratio) } }
-    if (current == FlexPhotoRatio.FREE) {
+    SwitchRow("Use as background", backdrop) { on ->
+        edit(false) { it.copy(variant = if (on) FLEX_PHOTO_BACKGROUND_VARIANT else 0) }
+    }
+    if (!backdrop) {
+        StyleChoice("Frame", block.variantLabels.take(FLEX_PHOTO_BACKGROUND_VARIANT), block.variant) { v -> edit(false) { it.copy(variant = v) } }
+    }
+    val free = block.photoRatio == FLEX_PHOTO_FREE
+    if (backdrop) {
+        val modes = listOf(FlexPhotoRatio.AUTO, FlexPhotoRatio.FREE)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            FlexFieldLabel("Crop")
+            FlexSegmented(modes, if (free) FlexPhotoRatio.FREE else FlexPhotoRatio.AUTO, { if (it == FlexPhotoRatio.FREE) "Free crop" else "Fill" }) { r ->
+                edit(false) { it.copy(photoRatio = r.ratio) }
+            }
+        }
+    } else {
+        val options = FlexPhotoRatio.entries.toList()
+        val current = options.firstOrNull { abs(it.ratio - block.photoRatio) < 0.01f } ?: FlexPhotoRatio.AUTO
+        DropdownField(
+            label = "Crop shape",
+            options = options,
+            selected = current,
+            optionLabel = { it.label }
+        ) { r -> edit(false) { it.copy(photoRatio = r.ratio) } }
+    }
+    // Turn, flip and tilt the picture; the crop frame below works in the picture as it is then shown.
+    FlexRotateBar(
+        turns = block.photoTurns,
+        straighten = block.photoStraighten,
+        flipH = block.photoFlipH,
+        onTurns = { d -> edit(false) { it.withPhotoTurn(right = d > 0) } },
+        onStraighten = { v -> edit(true) { it.copy(photoStraighten = v) } },
+        onFlip = { edit(false) { it.withPhotoFlip() } },
+        onReset = { edit(false) { it.withPhotoReset() } }
+    )
+    if (free) {
         // Free crop: the frame is dragged on the photo itself, so zoom and move have no part in it.
         val photo = (block.keys?.firstOrNull() ?: content.photoUri)?.let { assets.images[it] }
         FlexCropEditor(block = block, photo = photo) { crop, continuous ->
             edit(continuous) { it.copy(cropL = crop.l, cropT = crop.t, cropR = crop.r, cropB = crop.b) }
         }
     } else {
-        LabeledSlider("Zoom", "${(block.photoZoom * 10).roundToInt() / 10f}×", block.photoZoom, 1f..3f) { v ->
+        LabeledSlider("Zoom", "${(block.photoZoom * 10).roundToInt() / 10f}×", block.photoZoom, 1f..3f, default = 1f) { v ->
             edit(true) { it.copy(photoZoom = v) }
         }
-        LabeledSlider("Move left / right", "${(block.photoX * 100).roundToInt()}%", block.photoX, 0f..1f) { v ->
+        LabeledSlider("Move left / right", "${(block.photoX * 100).roundToInt()}%", block.photoX, 0f..1f, default = 0.5f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
             edit(true) { it.copy(photoX = v) }
         }
-        LabeledSlider("Move up / down", "${(block.photoY * 100).roundToInt()}%", block.photoY, 0f..1f) { v ->
+        LabeledSlider("Move up / down", "${(block.photoY * 100).roundToInt()}%", block.photoY, 0f..1f, default = 0.5f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
             edit(true) { it.copy(photoY = v) }
         }
     }
+}
+
+/**
+ * True when the card lists entries that can be spread over its tile (see [FlexSpacing]): Exercises and Workout plan in every
+ * look, Streaks in its list looks (not the Hero number), Workout stats in its Rows and Tiles looks.
+ */
+private fun FlexBlock.hasSpacing(): Boolean = when (type) {
+    FlexBlockType.EXERCISES, FlexBlockType.WORKOUT_PLAN -> true
+    FlexBlockType.STREAKS -> type.variants.getOrNull(variant) != "Hero number"
+    FlexBlockType.WORKOUT_STATS -> variantLabels.getOrNull(variant).let { it == "Rows" || it == "Tiles" }
+    else -> false
 }

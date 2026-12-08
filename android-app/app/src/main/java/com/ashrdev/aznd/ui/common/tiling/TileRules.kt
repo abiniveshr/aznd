@@ -59,7 +59,6 @@ interface TileRules {
     val resizeSnap: Float
     val dropGapReach: Float
     val swapShare: Float
-    val snapReach: Float
 
     val splitLow: Float
     val splitHigh: Float
@@ -126,6 +125,72 @@ interface TileRules {
     /** Side by side, a statistic is not squeezed below the width of its narrowest layout at full size while the row has room for it. */
     val statKeepsSize: Boolean get() = false
     val zoom: TileZoom
+
+    /**
+     * Cards sit in slots (see [TileSlots]): a cell is a slot on the column grid, and the card in it has its natural size within its limits
+     * ([TileItem.maxW], the picture's shape range) instead of always taking the whole cell. A card reaches a cell's edge only when the
+     * room left is small ([TileSlots.slack]); the rest stays as space, spread evenly between the cards of a column ([evenGaps]).
+     * Off (the default) keeps every tile as wide as its cell.
+     */
+    val slotted: Boolean get() = false
+
+    /**
+     * Side by side, the split of a two part row moves to the nearest of these shares of the row (the first part's share) when that costs the
+     * row little height, so the edges of columns line up from row to row (see [TileSolver]); three or more equal parts snap to equal shares.
+     * Null keeps the engine's own list of simple shares (1:1, 1:2, 2:1 ...).
+     */
+    val gridShares: FloatArray? get() = null
+
+    /** How far (a share of the row) a split may be from a grid share and still move to it; the default is the engine's own reach. */
+    val gridReach: Float get() = 0.05f
+
+    /**
+     * A stack whose parts leave room nothing can grow into spreads it evenly: the gaps between the parts and the margin below (and above,
+     * unless the stack starts with a title) are all the same size, instead of one hole at the end. Off keeps the room where it is.
+     */
+    val evenGaps: Boolean get() = false
+
+    /**
+     * Cards grow to the edges of their slots and the content area: spare height of a stack goes to its pictures first, then to lists, panels and
+     * statistics (at most [expandMax] times their height), and only what none of them can take is spread as gaps ([evenGaps]).
+     */
+    val expand: Boolean get() = false
+
+    /**
+     * With [expand], the most a stack's most stretchable card (a picture, else a list, panel or statistic, else the last card) is grown to when the cards
+     * could not take the room up to [expandMax], as a multiple of its natural height: columns of a row then end on one line instead of in gaps.
+     */
+    val expandHard: Float get() = 3f
+
+    /**
+     * A title that would wrap in its cell is first drawn one poster step smaller (the largest step in [TileZoom.steps] at which it does not wrap, not
+     * below its least scale) before the wrap is accepted.
+     */
+    val wrapStepDown: Boolean get() = false
+
+    /** The smallest scale a wrap is avoided at by stepping down (see [wrapStepDown]): below it the wrap is accepted rather than make the title jarringly small. */
+    val wrapFloor: Float get() = 0f
+
+    /** Related cards (equal [TileItem.bond]) next to each other in a stack sit at half the gap, rounded to the 4 px grid. */
+    val gapTiers: Boolean get() = false
+
+    /** With [expand], the most a list, panel or statistic is grown to, as a multiple of its natural height. */
+    val expandMax: Float get() = 2f
+
+    /**
+     * With [evenGaps], the most a gap between the cards of a stack is widened, as a multiple of the normal gap (2 = up to three times the gap);
+     * room beyond that is split above and below the stack, 40 % above and 60 % below.
+     */
+    val evenGapMax: Float get() = 2f
+
+    /**
+     * The aligner prices gutters that nearly line up from one row of a stack to the next but not quite (a waterfall): per unit of the
+     * mismatch, a share of [gutterReach] of the row's width. 0 (the default) does not look at them.
+     */
+    val gutterCost: Double get() = 0.0
+
+    /** Gutters of neighbouring rows closer than this share of the width are meant to be one straight line: any gap between them is a mismatch. */
+    val gutterReach: Float get() = 0.08f
 
     /**
      * A statistic whose layout would cover less than this share of its cell, grown as far as [fillMax] lets it, takes

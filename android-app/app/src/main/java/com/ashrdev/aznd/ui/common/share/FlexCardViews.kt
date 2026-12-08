@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,7 +38,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -49,11 +47,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Menu
@@ -81,7 +79,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +95,16 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.ashrdev.aznd.ui.common.AppDialog
+import com.ashrdev.aznd.ui.common.AppDialogSize
+import com.ashrdev.aznd.ui.theme.ThemeDef
+import com.ashrdev.aznd.ui.theme.ThemeStore
 import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.FillCopySource
 import com.ashrdev.aznd.ui.common.FillEditDialog
@@ -115,6 +122,7 @@ import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.components.OutlinedTextField
 import com.ashrdev.aznd.ui.streaks.StreakViewModel
+import com.ashrdev.aznd.ui.theme.ContrastShade
 import com.ashrdev.aznd.ui.theme.FillBase
 import com.ashrdev.aznd.ui.theme.FillStyle
 import com.ashrdev.aznd.ui.theme.GradientKind
@@ -133,9 +141,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import com.ashrdev.aznd.ui.common.ExpandableContent
-import com.ashrdev.aznd.ui.common.rememberChevronRotation
-import androidx.compose.ui.draw.rotate
 
 
 @Composable
@@ -174,73 +179,6 @@ private fun FillEditEntry(
             chooseBase = chooseBase,
             copyFrom = copyFrom
         )
-    }
-}
-
-/** A page with the live card on top and one tab's controls below it. A warning appears under it when the card is too full. */
-@Composable
-internal fun EditorPage(
-    spec: FlexSpec,
-    content: FlexContent,
-    assets: FlexAssets,
-    plan: FlexPlan,
-    veiled: Boolean,
-    bottom: Dp,
-    controls: @Composable () -> Unit
-) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val pageHeight = maxHeight
-        var open by rememberSaveable { mutableStateOf(true) }
-        Column(modifier = Modifier.fillMaxSize()) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.lg, vertical = Space.sm)
-            ) {
-                val cardHeight = maxHeight
-                FlexPinchBox(enabled = !open, oneFinger = true, modifier = Modifier.fillMaxSize()) {
-                    FlexPreview(
-                        spec = spec,
-                        content = content,
-                        assets = assets,
-                        plan = plan,
-                        boxHeight = cardHeight,
-                        modifier = Modifier.fillMaxWidth(),
-                        veiled = veiled
-                    )
-                }
-            }
-            FlexWarning(spec, plan, Modifier.padding(horizontal = Space.lg, vertical = Space.xs))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { open = !open }
-                    .padding(horizontal = Space.lg, vertical = Space.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Look",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    Icons.Default.ExpandMore,
-                    contentDescription = if (open) "Hide look controls" else "Show look controls",
-                    modifier = Modifier.rotate(rememberChevronRotation(!open))
-                )
-            }
-            ExpandableContent(expanded = open) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(pageHeight * 0.58f)
-                ) { controls() }
-            }
-            ExpandableContent(expanded = !open) {
-                Spacer(modifier = Modifier.height(bottom))
-            }
-        }
     }
 }
 
@@ -416,157 +354,181 @@ private const val VEIL_OUT_MS = 110
 private val VEIL_BLUR = 14.dp
 
 // ---------------------------------------------------------------------------------------------
-// Look tab: colours, text, panels, card shape
+// Look tools: starter looks, colours, text, spacing, panels, card shape
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The poster-style row of the Style tool: "Plain" and every poster style as chips (a style with a theme brings its colours too,
+ * and its chip has a wheel for the base colour). The styles are loaded off the main thread when it opens. One change is one undo
+ * step through [style].
+ */
 @Composable
-internal fun LookTab(
-    spec: FlexSpec,
-    hasDefaultPhoto: Boolean,
-    bottom: Dp,
-    style: ((FlexStyle) -> FlexStyle) -> Unit,
-    onMode: (FlexLayoutMode) -> Unit,
-    onPickPhoto: () -> Unit,
-    onReset: () -> Unit
-) {
-    val st = spec.style
-    // The poster styles for the Style row: loaded off the main thread each time the Look page opens (null until then).
-    val lookContext = LocalContext.current
+internal fun LookPosterStyleRow(st: FlexStyle, style: ((FlexStyle) -> FlexStyle) -> Unit) {
+    val context = LocalContext.current
     var posterStyles by remember { mutableStateOf<List<FlexPosterStyle>?>(null) }
     LaunchedEffect(Unit) {
         posterStyles = withContext(Dispatchers.IO) {
             runCatching {
-                val posterStyleStore = FlexPosterStyleStore(lookContext)
+                val posterStyleStore = FlexPosterStyleStore(context)
                 posterStyleStore.ensureShipped()
                 posterStyleStore.all()
             }.getOrNull()
         }
     }
     // The poster style the poster uses; one that was deleted counts as Plain.
-    val loadedPosterStyles = posterStyles
-    val shownPosterStyleId = if (loadedPosterStyles == null) st.posterStyleId else st.posterStyleId?.takeIf { id -> loadedPosterStyles.any { it.id == id } }
-    // The app theme's elements, for the Copy button of the fill dialogs.
-    val themeSources = rememberLookThemeSources()
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
-        verticalArrangement = Arrangement.spacedBy(Space.md)
+    val loaded = posterStyles
+    val shownId = if (loaded == null) st.posterStyleId else st.posterStyleId?.takeIf { id -> loaded.any { it.id == id } }
+    // The style chip whose base colour wheel is open.
+    var styleWheel by remember { mutableStateOf<LookWheelTarget?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Style", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            com.ashrdev.aznd.ui.common.InfoButton(
+                "A style sets text, font and decorations. Styles with a theme (Terminal, HTML) also set the colours; the others keep the " +
+                    "colours from the palette or theme above. Make or edit styles in Settings, under Flex.",
+                title = "Style"
+            )
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            item(key = "plain") {
+                FlexStyleChip("Plain", null, shownId == null, st) { style { it.withPosterStyle(null) } }
+            }
+            items(loaded.orEmpty(), key = { it.id }) { posterStyle ->
+                // A style with a theme brings its colours too, with its base colour on (the wheel on its chip
+                // opens the base colour popup); one without keeps the poster's. One undo step.
+                val styleTheme = posterStyle.theme
+                val target = LookWheelTarget({ it.withPosterStyle(posterStyle) }, styleTheme?.accent ?: st.accent)
+                Box {
+                    FlexStyleChip(posterStyle.name, posterStyle, shownId == posterStyle.id, st) {
+                        style { target.applied(it, styleTheme != null) }
+                    }
+                    if (styleTheme != null) LookWheelBadge(modifier = Modifier.align(Alignment.TopEnd)) { styleWheel = target }
+                }
+            }
+        }
+        styleWheel?.let { target -> LookBasePopup(st, target, onDismiss = { styleWheel = null }, onStyle = style) }
+    }
+}
+
+/**
+ * The layout section of the poster's Layout tool: layout mode, poster size (aspect) and card (module) size with its Reset.
+ * [onStyle] hands over a transform of the style (one undo step); [onMode] switches the layout mode (the caller re-flows the poster).
+ * [initiallyOpen] says whether the fold starts open (it is flat in the editor's panel). In Tiles mode
+ * [onAutoAlign] (when given) puts a Best fit button right under the layout mode ([aligning]: it is working).
+ */
+@Composable
+internal fun LookLayoutSection(
+    st: FlexStyle,
+    onStyle: ((FlexStyle) -> FlexStyle) -> Unit,
+    onMode: (FlexLayoutMode) -> Unit,
+    initiallyOpen: Boolean = false,
+    onAutoAlign: (() -> Unit)? = null,
+    aligning: Boolean = false,
+    /** A smaller poster size that fits the content better (see [FlexPainter.suggestedAspect]): marked by a dot in the size picker. */
+    suggestedAspect: FlexAspect? = null
+) {
+    val base = (st.moduleScale * 100).roundToInt()
+    FlexFoldSection("Layout", "${st.layoutMode.label} · ${st.aspect.label} · modules $base%", initiallyOpen = initiallyOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Layout mode", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            com.ashrdev.aznd.ui.common.InfoButton(
+                FlexLayoutMode.entries.joinToString("\n\n") { "${it.label}: ${it.note}" },
+                title = "Layout mode"
+            )
+        }
+        FlexSegmented(FlexLayoutMode.entries, st.layoutMode, { it.label }) { picked -> onMode(picked) }
+        if (onAutoAlign != null && st.layoutMode == FlexLayoutMode.SPLIT) {
+            OutlinedButton(onClick = onAutoAlign, enabled = !aligning, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(if (aligning) "Fitting…" else "Best fit", modifier = Modifier.padding(start = Space.sm))
+            }
+        }
+        DropdownField("Poster size", FlexAspect.entries, st.aspect, { it.label }, suggested = suggestedAspect) { picked ->
+            onStyle { it.copy(aspect = picked) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.weight(1f)) {
+                LabeledSlider(
+                    "Card size",
+                    "$base%",
+                    st.moduleScale,
+                    FLEX_MODULE_MIN..FLEX_MODULE_MAX,
+                    default = FLEX_MODULE_DEFAULT,
+                    toField = ::flexPercentToField,
+                    fromField = ::flexPercentFromField
+                ) { v -> onStyle { it.copy(moduleScale = (v * 20f).roundToInt() / 20f, moduleScaleSet = true) } }
+            }
+            // Auto puts the slider back to the default size.
+            if (st.moduleScaleSet) {
+                TextButton(onClick = { onStyle { it.copy(moduleScale = FLEX_MODULE_DEFAULT, moduleScaleSet = false) } }) { Text("Reset") }
+            }
+        }
+    }
+}
+
+/**
+ * The text section: the font and the size of one kind of text ([type]; null is "All text", which moves every kind together and keeps their
+ * ratios, its slider showing their mean). A size is a request: the cards give up room for it ([max] is the most the poster can take now,
+ * marked on the track; [onSize] keeps the value at or under it).
+ */
+@Composable
+internal fun LookTextSection(
+    st: FlexStyle,
+    onStyle: ((FlexStyle) -> FlexStyle) -> Unit,
+    type: FlexTextType? = null,
+    onType: (FlexTextType?) -> Unit = {},
+    max: Float? = null,
+    onSize: (FlexTextType?, Float) -> Unit = { _, _ -> }
+) {
+    val value = if (type == null) st.text.mean else st.text.of(type)
+    FlexFoldSection("Text", "${st.font.label} · ${if (st.text.isDefault) "100%" else "sized"}") {
+        FontPicker("Font", st.font, { picked -> if (picked != null) onStyle { it.copy(font = picked) } }, carousel = true)
+        DropdownField("Text type", listOf<FlexTextType?>(null) + FlexTextType.entries, type, { it?.label ?: "All text" }) { picked -> onType(picked) }
+        LabeledSlider(
+            "Size",
+            "${(value * 100).roundToInt()}%",
+            value,
+            FLEX_TEXT_MIN..FLEX_TEXT_MAX,
+            onDoubleTap = { if (type == null) onStyle { it.copy(text = FlexTextScales()) } else onSize(type, 1f) },
+            toField = ::flexPercentToField,
+            fromField = ::flexPercentFromField,
+            mark = max
+        ) { v -> onSize(type, v) }
+    }
+}
+
+/** The spacing section: one padding value, or margins, gap and panel padding set apart. */
+@Composable
+internal fun LookSpacingSection(st: FlexStyle, onStyle: ((FlexStyle) -> FlexStyle) -> Unit) {
+    FlexFoldSection(
+        "Spacing",
+        if (st.marginsLinked) "Padding ${st.padding}"
+        else "Margins ${st.padding} × ${st.paddingV} · gap ${st.spacing} · panels ${st.panelPadding}"
     ) {
-        item {
-            FlexFoldSection("Starter looks", "Palettes, themes and styles") {
-                LookStarterRows(style)
-                Text("Style", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                    item(key = "plain") {
-                        FlexStyleChip("Plain", null, shownPosterStyleId == null, st) { style { it.withPosterStyle(null) } }
-                    }
-                    items(loadedPosterStyles.orEmpty(), key = { it.id }) { posterStyle ->
-                        // A style with a theme brings its colours too; one without keeps the poster's. One undo step.
-                        FlexStyleChip(posterStyle.name, posterStyle, shownPosterStyleId == posterStyle.id, st) {
-                            style { it.withPosterStyle(posterStyle) }
-                        }
-                    }
-                }
-                Text(
-                    "A style sets text, font and decorations. Styles with a theme (Terminal, HTML) also set the colours; the others keep the " +
-                        "colours from the palette or theme above, and their picture shows this poster's colours. Make or edit styles in Settings, under Flex.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        // One value by default: the edge margin, the gap between tiles and the panels' inner padding (the corner radius is not counted).
+        if (st.marginsLinked) {
+            LabeledSlider("Padding", "${st.padding}", st.padding.toFloat(), 8f..160f, 37, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+                onStyle { it.withPadding(grid4(v).roundToInt()) }
             }
-        }
-        item { LookBackgroundSection(st, style, themeSources, hasDefaultPhoto = hasDefaultPhoto, onPickPhoto = onPickPhoto) }
-        item {
-            val base = (st.moduleScale * 100).roundToInt()
-            FlexFoldSection("Layout", "${st.layoutMode.label} · ${st.aspect.label} · modules $base%", initiallyOpen = true) {
-                Text("Layout mode", style = MaterialTheme.typography.labelMedium)
-                ChipChoice(FlexLayoutMode.entries, st.layoutMode, { it.label }) { picked -> onMode(picked) }
-                Text(
-                    st.layoutMode.note,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                DropdownField("Poster size", FlexAspect.entries, st.aspect, { it.label }) { picked ->
-                    style { it.copy(aspect = picked) }
-                }
-                Text(
-                    when {
-                        st.aspect == FlexAspect.FREE -> "Grows or shrinks with the content, so nothing is squeezed."
-                        st.layoutMode == FlexLayoutMode.FREE -> "Cards off the poster's edges are cut off."
-                        else -> "Holds as much as fits without squeezing; the poster tells you when it is full."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        LabeledSlider(
-                            "Card size",
-                            "$base%",
-                            st.moduleScale,
-                            FLEX_MODULE_MIN..FLEX_MODULE_MAX
-                        ) { v -> style { it.copy(moduleScale = (v * 20f).roundToInt() / 20f, moduleScaleSet = true) } }
-                    }
-                    // Auto puts the slider back to the default size.
-                    if (st.moduleScaleSet) {
-                        TextButton(onClick = { style { it.copy(moduleScale = FLEX_MODULE_DEFAULT, moduleScaleSet = false) } }) { Text("Reset") }
-                    }
-                }
-                Text(
-                    if (st.layoutMode == FlexLayoutMode.SPLIT) "Scales titles, statistics and text together. A full poster steps everything down a size so it still fits."
-                    else "How big every card is drawn. Smaller fits more cards.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        } else {
+            LabeledSlider("Side margins", "${st.padding}", st.padding.toFloat(), 8f..160f, 37, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+                onStyle { it.copy(padding = grid4(v).roundToInt()) }
             }
-        }
-        item { LookColoursSection(st, style) }
-        item {
-            FlexFoldSection("Text", "${st.font.label} · ${(st.textScale * 100).roundToInt()}%") {
-                FontPicker("Font", st.font, { picked -> if (picked != null) style { it.copy(font = picked) } })
-                LabeledSlider("Size", "${(st.textScale * 100).roundToInt()}%", st.textScale, 0.7f..1.5f) { v ->
-                    style { it.copy(textScale = v) }
+            LabeledSlider("Top and bottom margins", "${st.paddingV}", st.paddingV.toFloat(), 8f..160f, 37, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+                onStyle { it.copy(paddingV = grid4(v).roundToInt()) }
+            }
+            LabeledSlider("Gap between tiles", "${st.spacing}", st.spacing.toFloat(), 0f..80f, 19, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+                onStyle { it.copy(spacing = grid4(v).roundToInt()) }
+            }
+            if (st.panel != FlexPanel.NONE) {
+                LabeledSlider("Panel padding", "${st.panelPadding}", st.panelPadding.toFloat(), 8f..80f, 17, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+                    onStyle { it.copy(panelPadding = grid4(v).roundToInt()) }
                 }
             }
         }
-        item {
-            FlexFoldSection(
-                "Spacing",
-                if (st.marginsLinked) "Padding ${st.padding}"
-                else "Margins ${st.padding} × ${st.paddingV} · gap ${st.spacing} · panels ${st.panelPadding}"
-            ) {
-                // One value by default: the edge margin, the gap between tiles and the panels' inner padding (the corner radius is not counted).
-                if (st.marginsLinked) {
-                    LabeledSlider("Padding", "${st.padding}", st.padding.toFloat(), 8f..160f, 37) { v ->
-                        style { it.withPadding(grid4(v).roundToInt()) }
-                    }
-                } else {
-                    LabeledSlider("Side margins", "${st.padding}", st.padding.toFloat(), 8f..160f, 37) { v ->
-                        style { it.copy(padding = grid4(v).roundToInt()) }
-                    }
-                    LabeledSlider("Top and bottom margins", "${st.paddingV}", st.paddingV.toFloat(), 8f..160f, 37) { v ->
-                        style { it.copy(paddingV = grid4(v).roundToInt()) }
-                    }
-                    LabeledSlider("Gap between tiles", "${st.spacing}", st.spacing.toFloat(), 0f..80f, 19) { v ->
-                        style { it.copy(spacing = grid4(v).roundToInt()) }
-                    }
-                    if (st.panel != FlexPanel.NONE) {
-                        LabeledSlider("Panel padding", "${st.panelPadding}", st.panelPadding.toFloat(), 8f..80f, 17) { v ->
-                            style { it.copy(panelPadding = grid4(v).roundToInt()) }
-                        }
-                    }
-                }
-                SwitchRow("Set margins separately", !st.marginsLinked) { on ->
-                    // Turning it off puts every spacing back to the one Padding value.
-                    style { if (on) it.copy(marginsLinked = false) else it.withPadding(it.padding) }
-                }
-            }
-        }
-        item { LookPanelsSection(st, style, themeSources) }
-        item { LookPosterSection(st, style) }
-        if (st.usesLineShape()) item { LookLineShapeSection(st, style) }
-        item {
-            OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text("Reset to default") }
+        SwitchRow("Set margins separately", !st.marginsLinked) { on ->
+            // Turning it off puts every spacing back to the one Padding value.
+            onStyle { if (on) it.copy(marginsLinked = false) else it.withPadding(it.padding) }
         }
     }
 }
@@ -584,73 +546,252 @@ internal fun rememberLookThemeSources(): List<FillCopySource> {
 }
 
 /**
- * The starter chips of the Look page: the system theme and the palettes in one row, then "App theme presets" and its row.
- * A tap applies the look through [onStyle] (one transform = one undo step on the Look page). Reused by the style editor's
- * Theme page.
+ * The starter chips of the Style tool: the system theme and the palettes in one row, then "App theme presets" and its row.
+ * A tap on a chip applies the look through [onStyle] (one transform = one undo step). A look that has a
+ * base colour (every palette, a style with a theme, an app theme that follows its base) is applied with it ON, the base
+ * being the look's own accent, and its chip shows a colour wheel like the app's theme tiles: the wheel opens a small popup
+ * to pick the base colour, the shade and whether greys are tinted. Reused by the style editor's Theme page.
+ * [current] is the style being edited (its base, shade and tint start the popup, so a base the person chose follows them).
  */
 @Composable
-internal fun LookStarterRows(onStyle: ((FlexStyle) -> FlexStyle) -> Unit) {
+internal fun LookStarterRows(onStyle: ((FlexStyle) -> FlexStyle) -> Unit, current: FlexStyle) {
     val app = LocalAzndStyle.current
     val themes by ThemeLibrary.themes.collectAsState()
+    val appSettings by ThemeStore.draft.collectAsState()
+    // The look whose wheel is open: how it is applied to a style (without a base colour yet) and its own accent.
+    var wheel by remember { mutableStateOf<LookWheelTarget?>(null) }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
         item {
             // The app's own theme: screen fill, card fill, borders, corners and colours carry over.
-            val bg = app.fill(ThemeColor.BACKGROUND)
-            LookChip("System theme", bg, app.button.toArgb()) { onStyle { it.withAppTheme(app) } }
+            val look = remember(app) { FlexStyle().withAppTheme(app).shown() }
+            val followsBase = themes.firstOrNull { it.id == appSettings.themeId }?.followsBaseColour() == true
+            val target = LookWheelTarget({ it.withAppTheme(app) }, look.accent)
+            LookChip(
+                "System theme", ResolvedFill(Color(look.bgA), look.backgroundFill()), look.accent,
+                onClick = { onStyle { target.applied(it, followsBase) } },
+                onWheel = if (followsBase) ({ wheel = target }) else null
+            )
         }
         items(FlexPalettes.all) { p ->
+            val look = remember(p) { FlexStyle().withPalette(p).shown() }
             val fill = ResolvedFill(
-                Color(p.bgA),
-                FillStyle.ofGradient(GradientSpec.of(GradientKind.LINEAR, 135, p.bgA, p.bgB))
+                Color(look.bgA),
+                FillStyle.ofGradient(GradientSpec.of(GradientKind.LINEAR, 135, look.bgA, look.bgB))
             )
-            LookChip(p.label, fill, p.accent) { onStyle { it.withPalette(p) } }
+            val target = LookWheelTarget({ it.withPalette(p) }, p.accent)
+            LookChip(p.label, fill, look.accent, onClick = { onStyle { target.applied(it, true) } }, onWheel = { wheel = target })
         }
     }
     Text("App theme presets", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.md)) {
         items(themes.filter { it.kind != ThemeKind.WALLPAPER }) { def ->
-            // The app's own rendering of the theme: the user's base colour and shade for it, in the app's light or dark.
-            val presetStyle = remember(def, app) { appStyleOfTheme(def, app) }
-            val look = remember(presetStyle) { FlexStyle().withAppTheme(presetStyle) }
-            LookChip(def.name, ResolvedFill(Color(look.bgA), look.backgroundFill()), look.accent) {
-                onStyle { it.withAppTheme(presetStyle) }
+            // The app's own rendering of the theme: the user's base colour and shade for it (read here so a change re-keys the
+            // remember), in the app's light or dark.
+            val themeBase = ThemeLibrary.baseOf(def.id)
+            val themeShade = ThemeLibrary.shadeOf(def.id)
+            val presetStyle = remember(def, app, themeBase, themeShade) { appStyleOfTheme(def, app) }
+            val look = remember(presetStyle) { FlexStyle().withAppTheme(presetStyle).shown() }
+            val followsBase = def.followsBaseColour()
+            val target = LookWheelTarget({ it.withAppTheme(presetStyle) }, look.accent)
+            LookChip(
+                def.name, ResolvedFill(Color(look.bgA), look.backgroundFill()), look.accent,
+                onClick = { onStyle { target.applied(it, followsBase) } },
+                onWheel = if (followsBase) ({ wheel = target }) else null
+            )
+        }
+    }
+    wheel?.let { target ->
+        LookBasePopup(current, target, onDismiss = { wheel = null }, onStyle = onStyle)
+    }
+}
+
+/** True when the app theme follows a base colour the person picks (mono themes, and templates marked variable). */
+private fun ThemeDef.followsBaseColour(): Boolean = kind == ThemeKind.MONO || (kind == ThemeKind.TEMPLATE && variable)
+
+/**
+ * One starter look as the wheel popup needs it: [apply] puts the look on a style, [accent] is its own accent (the colour
+ * its base starts as). A look with a base is put on with the base ON, equal to the accent, so the wheel works at once.
+ */
+internal class LookWheelTarget(val apply: (FlexStyle) -> FlexStyle, val accent: Int) {
+    /** [style] with the look on, its base colour on ([withBase]) when [hasBase] says the look has one, off otherwise. */
+    fun applied(style: FlexStyle, hasBase: Boolean): FlexStyle {
+        val look = apply(style.copy(baseColor = null))
+        // A look that brings its own base colour (a style's theme) keeps it.
+        return if (hasBase && look.baseColor == null) look.withBase(look.accent) else look
+    }
+
+    /** [style] with the look on and base colour [base] on, shaded the [shade] way, greys tinted or not. */
+    fun appliedWith(style: FlexStyle, base: Int, shade: ContrastShade, tint: Boolean): FlexStyle {
+        val look = applied(style, true)
+        return look.copy(baseColor = base, baseShade = shade, baseTintGreys = tint)
+    }
+}
+
+/**
+ * The base colour popup of a starter chip (an [AppDialog] COMPACT): a colour picker, Shade (Tone / Opacity / Saturation)
+ * and Tint greys. Done applies the look with that base; "No base" applies the look with none. The colour starts as the
+ * base the person already has, else the look's own accent.
+ */
+@Composable
+private fun LookBasePopup(
+    current: FlexStyle,
+    target: LookWheelTarget,
+    onDismiss: () -> Unit,
+    onStyle: ((FlexStyle) -> FlexStyle) -> Unit
+) {
+    val start = current.baseColor ?: target.accent
+    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(start, it) } }
+    var hue by remember { mutableStateOf(hsv[0]) }
+    var sat by remember { mutableStateOf(hsv[1]) }
+    var value by remember { mutableStateOf(hsv[2]) }
+    var shade by remember { mutableStateOf(current.baseShade) }
+    var tint by remember { mutableStateOf(current.baseTintGreys) }
+    val picked = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
+    AppDialog(
+        title = "Base colour",
+        onDismiss = onDismiss,
+        size = AppDialogSize.COMPACT,
+        info = "Turns every colour of the look to one base colour, the way the app's themes follow theirs. " +
+            "Tone keeps each colour's brightness, saturation and hue offset. Opacity uses the base at less opacity. " +
+            "Saturation keeps the base hue and greys the colour out. Tint greys gives greys the base hue.",
+        actions = {
+            TextButton(onClick = {
+                onStyle { target.applied(it, false) }
+                onDismiss()
+            }) { Text("No base") }
+            Button(onClick = {
+                onStyle { target.appliedWith(it, picked, shade, tint) }
+                onDismiss()
+            }) { Text("Done") }
+        }
+    ) {
+        BaseColourSquare(hue, sat, value) { h, s, v ->
+            hue = h
+            sat = s
+            value = v
+        }
+        FlexSegmented(ContrastShade.entries, shade, { it.label }) { shade = it }
+        SwitchRow("Tint greys", tint) { tint = it }
+    }
+}
+
+/** A saturation / brightness square with a hue bar under it, in a popup. [onChange] gets hue, saturation, brightness. */
+@Composable
+private fun BaseColourSquare(hue: Float, sat: Float, value: Float, onChange: (Float, Float, Float) -> Unit) {
+    val hues = remember { List(7) { Color.hsv((it * 60f) % 360f, 1f, 1f) } }
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(144.dp)
+            .clip(shape)
+            .pointerInput(hue) {
+                detectTapGestures { o ->
+                    onChange(hue, (o.x / size.width).coerceIn(0f, 1f), 1f - (o.y / size.height).coerceIn(0f, 1f))
+                }
             }
+            .pointerInput(hue) {
+                detectDragGestures { change, _ ->
+                    change.consume()
+                    val o = change.position
+                    onChange(hue, (o.x / size.width).coerceIn(0f, 1f), 1f - (o.y / size.height).coerceIn(0f, 1f))
+                }
+            }
+            .drawBehind {
+                drawRect(Brush.horizontalGradient(listOf(Color.White, Color.hsv(hue, 1f, 1f))))
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                val c = androidx.compose.ui.geometry.Offset(sat * size.width, (1f - value) * size.height)
+                drawCircle(Color.Black, 11.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                drawCircle(Color.White, 9.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .clip(shape)
+            .pointerInput(sat, value) {
+                detectTapGestures { o -> onChange((o.x / size.width).coerceIn(0f, 1f) * 360f, sat, value) }
+            }
+            .pointerInput(sat, value) {
+                detectDragGestures { change, _ ->
+                    change.consume()
+                    onChange((change.position.x / size.width).coerceIn(0f, 1f) * 360f, sat, value)
+                }
+            }
+            .drawBehind {
+                drawRect(Brush.horizontalGradient(hues))
+                val x = hue / 360f * size.width
+                drawCircle(Color.Black, 13.dp.toPx(), androidx.compose.ui.geometry.Offset(x, size.height / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                drawCircle(Color.White, 11.dp.toPx(), androidx.compose.ui.geometry.Offset(x, size.height / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+    )
+}
+
+/**
+ * The colour wheel badge of a look that has a base colour: the same round hue sweep as the app's theme tiles, in the
+ * corner of a 48 dp touch target.
+ */
+@Composable
+internal fun LookWheelBadge(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val hues = remember { List(7) { Color.hsv((it * 60f) % 360f, 1f, 1f) } }
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Base colour" },
+        contentAlignment = Alignment.TopEnd
+    ) {
+        Canvas(modifier = Modifier.padding(Space.xs).size(20.dp)) {
+            drawCircle(Brush.sweepGradient(hues))
+            drawCircle(
+                color = Color.White.copy(alpha = 0.8f),
+                radius = size.minDimension / 2f - 0.5.dp.toPx(),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+            )
         }
     }
 }
 
-/** One round starter chip: a swatch of the fill with the accent dot on it, and its name. */
+/**
+ * One round starter chip: a swatch of the fill with the accent dot on it, and its name. [onWheel] non-null: the look has
+ * a base colour, and the colour wheel badge sits on the swatch's corner (tapping it calls [onWheel], the rest of the chip [onClick]).
+ */
 @Composable
-internal fun LookChip(label: String, fillOf: ResolvedFill, accent: Int, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
-            .padding(Space.xs),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
+internal fun LookChip(label: String, fillOf: ResolvedFill, accent: Int, onClick: () -> Unit, onWheel: (() -> Unit)? = null) {
+    Box {
+        Column(
             modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .azndFill(fillOf, CircleShape, preview = true)
-                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
-            contentAlignment = Alignment.Center
+                .clip(MaterialTheme.shapes.small)
+                .clickable(onClick = onClick)
+                .padding(Space.xs),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(20.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
-                    .background(Color(accent))
-            )
+                    .azndFill(fillOf, CircleShape, preview = true)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color(accent))
+                )
+            }
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
-        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        // The wheel sits in the chip's upper right corner; its 48 dp target takes the swatch's right half.
+        if (onWheel != null) LookWheelBadge(modifier = Modifier.align(Alignment.TopEnd), onClick = onWheel)
     }
 }
 
 // ---------------------------------------------------------------------------------------------
-// Reusable look sections (the Look tab, and the style editor's Theme page). Each is one fold section card; [onStyle] takes
-// a transform of the style (one call = one undo step on the Look page).
+// Reusable look sections (the editor's poster tool panels, and the style editor's Theme page). Each is one fold section card; [onStyle] takes
+// a transform of the style (one call = one undo step).
 // ---------------------------------------------------------------------------------------------
 
 /**
@@ -667,7 +808,7 @@ internal fun LookBackgroundSection(
     onPickPhoto: () -> Unit = {}
 ) {
     FlexFoldSection("Background", st.bgMode.label) {
-        ChipChoice(if (allowPhoto) FlexBgMode.entries else FlexBgMode.entries.filter { it != FlexBgMode.PHOTO }, st.bgMode, { it.label }) { picked -> onStyle { it.copy(bgMode = picked) } }
+        FlexSegmented(if (allowPhoto) FlexBgMode.entries else FlexBgMode.entries.filter { it != FlexBgMode.PHOTO }, st.bgMode, { it.label }) { picked -> onStyle { it.copy(bgMode = picked) } }
         if (st.bgMode != FlexBgMode.PHOTO || !allowPhoto) {
             // Solid or gradient, with its patterns: edited right here. Solid / Gradient is the chips above.
             FillEditEntry(
@@ -694,12 +835,10 @@ internal fun LookBackgroundSection(
                 copyFrom = themeSources
             )
         } else {
-            val note = when {
-                st.photoUri != null -> "Using the photo you chose."
-                hasDefaultPhoto -> "Using the photo from this share. Choose another to replace it."
-                else -> "No photo yet. Choose one to use as the background."
+            val hasPhoto = st.photoUri != null || hasDefaultPhoto
+            if (!hasPhoto) {
+                Text("No photo yet. Choose one to use as the background.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onPickPhoto) {
                     Icon(Icons.Default.PhotoCamera, contentDescription = null)
@@ -710,10 +849,21 @@ internal fun LookBackgroundSection(
                     TextButton(onClick = { onStyle { it.copy(photoUri = null) } }) { Text("Clear") }
                 }
             }
-            LabeledSlider("Blur", "${(st.photoBlur * 100).roundToInt()}%", st.photoBlur, 0f..1f) { v ->
+            if (hasPhoto) {
+                FlexRotateBar(
+                    turns = st.photoTurns,
+                    straighten = st.photoStraighten,
+                    flipH = st.photoFlipH,
+                    onTurns = { d -> onStyle { it.withPhotoTurn(right = d > 0) } },
+                    onStraighten = { v -> onStyle { it.copy(photoStraighten = v) } },
+                    onFlip = { onStyle { it.copy(photoFlipH = !it.photoFlipH) } },
+                    onReset = { onStyle { it.copy(photoTurns = 0, photoStraighten = 0f, photoFlipH = false) } }
+                )
+            }
+            LabeledSlider("Blur", "${(st.photoBlur * 100).roundToInt()}%", st.photoBlur, 0f..1f, default = FlexStyle().photoBlur, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
                 onStyle { it.copy(photoBlur = v) }
             }
-            LabeledSlider("Darken", "${(st.photoDim * 100).roundToInt()}%", st.photoDim, 0f..0.9f) { v ->
+            LabeledSlider("Darken", "${(st.photoDim * 100).roundToInt()}%", st.photoDim, 0f..0.9f, default = FlexStyle().photoDim, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
                 onStyle { it.copy(photoDim = v) }
             }
         }
@@ -738,10 +888,10 @@ internal fun LookPanelsSection(
     themeSources: List<FillCopySource>
 ) {
     FlexFoldSection("Panels", st.panel.label) {
-        ChipChoice(FlexPanel.entries, st.panel, { it.label }) { picked -> onStyle { it.copy(panel = picked) } }
+        FlexSegmented(FlexPanel.entries, st.panel, { it.label }) { picked -> onStyle { it.copy(panel = picked) } }
         if (st.panel == FlexPanel.FILLED) {
             // The slider stops at 60% for the see-through look; a themed panel can be fully opaque.
-            LabeledSlider("Opacity", "${(st.panelAlpha * 100).roundToInt()}%", st.panelAlpha, 0.04f..1f) { v ->
+            LabeledSlider("Opacity", "${(st.panelAlpha * 100).roundToInt()}%", st.panelAlpha, 0.04f..1f, default = FlexStyle().panelAlpha, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
                 onStyle { it.copy(panelAlpha = v) }
             }
             FillEditEntry(
@@ -753,8 +903,8 @@ internal fun LookPanelsSection(
             )
         }
         if (st.panel != FlexPanel.NONE) {
-            Text("Panel border", style = MaterialTheme.typography.labelMedium)
-            ChipChoice(BorderKind.entries, st.panelBorderKind, { it.label }) { picked -> onStyle { it.copy(panelBorderKind = picked) } }
+            Text("Panel border", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlexSegmented(BorderKind.entries, st.panelBorderKind, { it.label }) { picked -> onStyle { it.copy(panelBorderKind = picked) } }
         } else {
             SwitchRow("Separator lines between tiles", st.panelBorderKind == BorderKind.LINE) { on ->
                 onStyle { it.copy(panelBorderKind = if (on) BorderKind.LINE else BorderKind.OUTLINE) }
@@ -765,21 +915,19 @@ internal fun LookPanelsSection(
             LabeledSlider(
                 if (line) "Line thickness" else "Border",
                 if (st.panelBorderWidth == 0) "default" else "${st.panelBorderWidth}",
-                st.panelBorderWidth.toFloat(), 0f..24f
+                st.panelBorderWidth.toFloat(), 0f..24f,
+                default = 0f
             ) { v -> onStyle { it.copy(panelBorderWidth = v.roundToInt()) } }
             if (st.panelBorderWidth > 0 || line) {
                 ColorRow(if (line) "Line colour" else "Panel border colour", st.panelBorderColor) { c -> onStyle { it.copy(panelBorderColor = c) } }
             }
-            if (line) {
-                Text(
-                    "A line runs along every gap between tiles, shaped by Line shape below.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            // Separator lines and outline strokes can be dashed; a filled panel's edge stays solid.
+            if (line || st.panel == FlexPanel.OUTLINE) {
+                FlexDashControls(st.panelBorderDash) { d -> onStyle { it.copy(panelBorderDash = d) } }
             }
         }
         if (st.panel != FlexPanel.NONE) {
-            LabeledSlider("Corner radius", "${st.panelRadius}", st.panelRadius.toFloat(), 0f..80f) { v ->
+            LabeledSlider("Corner radius", "${st.panelRadius}", st.panelRadius.toFloat(), 0f..80f, default = FlexStyle().panelRadius.toFloat()) { v ->
                 onStyle { it.copy(panelRadius = v.roundToInt()) }
             }
         }
@@ -801,24 +949,17 @@ internal fun LookPosterSection(
         if (withWatermark) "Corners ${st.cardRadius} · watermark ${if (st.watermark) st.watermarkAlign.label.lowercase() else "off"}"
         else "Corners ${st.cardRadius} · border ${if (st.borderWidth == 0) "off" else "${st.borderWidth}"}"
     ) {
-        LabeledSlider("Corner radius", "${st.cardRadius}", st.cardRadius.toFloat(), 0f..160f) { v ->
+        LabeledSlider("Corner radius", "${st.cardRadius}", st.cardRadius.toFloat(), 0f..160f, default = FlexStyle().cardRadius.toFloat()) { v ->
             onStyle { it.copy(cardRadius = v.roundToInt()) }
         }
-        Text("Poster border", style = MaterialTheme.typography.labelMedium)
-        ChipChoice(BorderKind.entries, st.borderKind, { it.label }) { picked -> onStyle { it.copy(borderKind = picked) } }
+        Text("Poster border", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlexSegmented(BorderKind.entries, st.borderKind, { it.label }) { picked -> onStyle { it.copy(borderKind = picked) } }
         val cardLine = st.borderKind == BorderKind.LINE
-        LabeledSlider(if (cardLine) "Line thickness" else "Border", if (st.borderWidth == 0) "off" else "${st.borderWidth}", st.borderWidth.toFloat(), 0f..48f) { v ->
+        LabeledSlider(if (cardLine) "Line thickness" else "Border", if (st.borderWidth == 0) "off" else "${st.borderWidth}", st.borderWidth.toFloat(), 0f..48f, default = 0f) { v ->
             onStyle { it.copy(borderWidth = v.roundToInt()) }
         }
         if (st.borderWidth > 0) {
             ColorRow(if (cardLine) "Line colour" else "Border colour", st.borderColor) { c -> onStyle { it.copy(borderColor = c) } }
-            if (cardLine) {
-                Text(
-                    "A line across the top and the bottom margin, shaped by Line shape below.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
         if (withWatermark) {
             SwitchRow("Watermark", st.watermark) { on -> onStyle { it.copy(watermark = on) } }
@@ -830,11 +971,17 @@ internal fun LookPosterSection(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Watermark position", style = MaterialTheme.typography.labelMedium)
-                ChipChoice(FlexAlign.entries, st.watermarkAlign, { it.label }) { picked -> onStyle { it.copy(watermarkAlign = picked) } }
+                Text("Watermark position", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlexSegmented(FlexAlign.entries, st.watermarkAlign, { it.label }) { picked -> onStyle { it.copy(watermarkAlign = picked) } }
             }
         }
     }
+}
+
+/** The background photo turned a quarter on screen ([right] clockwise); a mirrored photo is stored as turning the other way (mirror comes after the turn). */
+internal fun FlexStyle.withPhotoTurn(right: Boolean): FlexStyle {
+    val stored = if (photoFlipH) !right else right
+    return copy(photoTurns = Math.floorMod(photoTurns + if (stored) 1 else -1, 4))
 }
 
 /** True when a line border is in use (between tiles or across the poster), so [LookLineShapeSection] has something to shape. */

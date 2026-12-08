@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -234,7 +236,9 @@ internal fun FlexSessionPicker(
     sessions: List<FlexSessionInfo>,
     selectedId: Long?,
     onPick: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The caption: "Session", or "After session" / "Before session" in a Before / after container. */
+    label: String = "Session"
 ) {
     var view by remember { mutableStateOf(SessionView.LIST) }
     // Which session to show: every session, the freestyle ones (no workout), or one workout's. Shared by both views.
@@ -242,7 +246,7 @@ internal fun FlexSessionPicker(
     var filter by remember { mutableStateOf<SessionFilter>(SessionFilter.All) }
     val shown = remember(sessions, filter) { sessions.filter { filter.matches(it) } }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        PickerLabel("Session")
+        PickerLabel(label)
         if (sessions.isEmpty()) {
             PickerHint("There are no sessions yet.")
             return@Column
@@ -255,6 +259,91 @@ internal fun FlexSessionPicker(
             SessionView.LIST -> SessionList(shown, selectedId, onPick)
             SessionView.CALENDAR -> SessionCalendar(shown, selectedId, onPick)
         }
+    }
+}
+
+/**
+ * The sessions of a Before / after container that holds session cards: one row for each side with the session's name and date, tap a row to
+ * pick another from the list. While the sides are [linked] the Before session follows the gap (the session of the same workout nearest it,
+ * said on its row); picking one there ([onBefore] with an id) takes it off the gap, and "Use the nearest to the date" puts it back ([onBefore] null).
+ */
+@Composable
+internal fun FlexCompareSessions(
+    sessions: List<FlexSessionInfo>,
+    afterId: Long?,
+    beforeId: Long?,
+    linked: Boolean,
+    onAfter: (Long) -> Unit,
+    onBefore: (Long?) -> Unit,
+    beforeLabel: String = "Before",
+    afterLabel: String = "After"
+) {
+    var picking by remember { mutableStateOf<FlexWindow?>(null) }
+    val after = sessions.firstOrNull { it.id == afterId }
+    val before = if (linked) null else sessions.firstOrNull { it.id == beforeId }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        PickerLabel("Sessions")
+        SessionSideRow("$beforeLabel session", before?.let { sessionLine(it) } ?: "The nearest to the date", before != null) { picking = FlexWindow.EARLIER }
+        SessionSideRow("$afterLabel session", after?.let { sessionLine(it) } ?: "The poster's session", after != null) { picking = FlexWindow.MAIN }
+    }
+    val side = picking
+    if (side != null) {
+        val isBefore = side == FlexWindow.EARLIER
+        com.ashrdev.aznd.ui.common.AppDialog(
+            title = if (isBefore) "$beforeLabel session" else "$afterLabel session",
+            onDismiss = { picking = null },
+            actions = {
+                if (isBefore && !linked && beforeId != null) {
+                    TextButton(onClick = {
+                        onBefore(null)
+                        picking = null
+                    }) { Text("Use the nearest") }
+                }
+                TextButton(onClick = { picking = null }) { Text("Done") }
+            }
+        ) {
+            Column(modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                FlexSessionPicker(
+                    sessions = sessions,
+                    selectedId = if (isBefore) before?.id else afterId,
+                    onPick = { id ->
+                        if (isBefore) onBefore(id) else onAfter(id)
+                        picking = null
+                    },
+                    label = if (isBefore) "$beforeLabel session" else "$afterLabel session"
+                )
+            }
+        }
+    }
+}
+
+/** A session in a line: its name, then its day. */
+internal fun sessionLine(s: FlexSessionInfo): String = s.name + " \u00B7 " + formatDayLong(dayKeyOf(s.startedAt))
+
+/** One side's session as a tappable row: the caption, the session (or what stands in for it), a chevron. */
+@Composable
+private fun SessionSideRow(caption: String, value: String, picked: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = Space.md, vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (picked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Change", tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -486,10 +575,7 @@ internal fun FlexLiftsPicker(
             mode = m
             if (m == AutoOrPick.AUTO) onChange(null)
         }
-        if (mode == AutoOrPick.AUTO) {
-            PickerHint(if (single) "Shows your top lift." else "Shows your top $autoLimit lifts.")
-        } else {
-            if (picked.isEmpty()) PickerHint("Nothing picked yet: the card uses Auto until you add an exercise.")
+        if (mode != AutoOrPick.AUTO) {
             picked.forEach { name ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = Space.md),
@@ -585,11 +671,10 @@ internal fun FlexStreaksPicker(streaks: List<FlexStreakInfo>, ids: List<Long>?, 
             if (m == AutoOrPick.AUTO) onChange(null)
         }
         if (mode == AutoOrPick.AUTO) {
-            PickerHint("Shows the $autoLimit with the longest current run.")
+            // Auto: nothing to pick.
         } else if (streaks.isEmpty()) {
             PickerHint("There are no streaks yet.")
         } else {
-            if (picked.isEmpty()) PickerHint("Nothing picked yet: the card uses Auto until you tick a streak.")
             LazyColumn(modifier = Modifier.fillMaxWidth().height(LIST_HEIGHT)) {
                 items(streaks, key = { it.id }) { s ->
                     val at = picked.indexOf(s.id)
@@ -612,7 +697,7 @@ internal fun FlexStreaksPicker(streaks: List<FlexStreakInfo>, ids: List<Long>?, 
 
 /** Pick one kind of metric (grouped under its heading); [selected] null while none is chosen. */
 @Composable
-internal fun FlexMetricField(label: String, selected: FlexMetric?, enabled: Boolean = true, onPick: (FlexMetric) -> Unit) {
+internal fun FlexMetricField(label: String, selected: FlexMetric?, enabled: Boolean = true, info: String? = null, onPick: (FlexMetric) -> Unit) {
     FlexPickField(
         label = label,
         valueText = selected?.label ?: "Choose what this graph shows",
@@ -622,6 +707,7 @@ internal fun FlexMetricField(label: String, selected: FlexMetric?, enabled: Bool
         placeholder = selected == null,
         group = { it.group },
         enabled = enabled,
+        info = info,
         onSelect = onPick
     )
 }
@@ -657,7 +743,9 @@ internal fun FlexGraphPicker(
     graphs: List<FlexGraphSeries>,
     anchor: Int,
     subjectFixed: Boolean,
-    onChange: (FlexBinding) -> Unit
+    onChange: (FlexBinding) -> Unit,
+    /** False for a card inside a Before / after container: its windows come from the container. */
+    showTime: Boolean = true
 ) {
     val cfg = block.chosenGraph(binding)
     val time = binding.time ?: block.time
@@ -676,7 +764,7 @@ internal fun FlexGraphPicker(
         if (cfg.isChosen && block.type == FlexBlockType.WORKOUT_STATS && block.stat == FlexWorkoutStat.METRIC) {
             MetricCardChoices(block, binding, time, onChange)
         }
-        if (cfg.isChosen) {
+        if (cfg.isChosen && showTime) {
             FlexTimeUse(time, anchor) { t -> onChange(binding.copy(graph = cfg, time = t)) }
             val line = cfg.lines.first()
             val series = graphs.firstOrNull { it.id == line.seriesId() }
@@ -701,7 +789,6 @@ private fun MetricCardChoices(block: FlexBlock, binding: FlexBinding, time: Flex
                 FlexSegmented(FlexMeasure.entries.toList(), measure, { m: FlexMeasure -> m.label }) { m: FlexMeasure ->
                     onChange(binding.copy(measure = m))
                 }
-                if (bySession && time.compare == null) PickerHint("Turn on a comparison below to see the earlier session.")
             }
         }
         if (!bySession) {
@@ -805,6 +892,31 @@ internal fun FlexPhotoPicker(photos: List<FlexPhotoInfo>, uri: String?, onPick: 
                 }
             }
         }
+    }
+}
+
+/**
+ * The pictures of a photo inside a Before / after container: each side picks the picture nearest its date by itself; here the person can
+ * pick one for the After side or the Before side instead (a null pick goes back to the nearest one).
+ */
+@Composable
+internal fun FlexPhotoSidesPicker(
+    photos: List<FlexPhotoInfo>,
+    afterUri: String?,
+    beforeUri: String?,
+    onAfter: (String?) -> Unit,
+    onBefore: (String?) -> Unit
+) {
+    var before by remember { mutableStateOf(false) }
+    val sides = listOf("After", "Before")
+    val current: String? = if (before) beforeUri else afterUri
+    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        FlexSegmented(sides, if (before) "Before" else "After", { it }) { picked -> before = picked == "Before" }
+        FlexPhotoPicker(photos = photos, uri = current) { uri -> if (before) onBefore(uri) else onAfter(uri) }
+        TextButton(
+            enabled = current != null,
+            onClick = { if (before) onBefore(null) else onAfter(null) }
+        ) { Text("Use the nearest to the date") }
     }
 }
 

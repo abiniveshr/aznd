@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -45,13 +50,20 @@ import com.ashrdev.aznd.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * A font picker: a closed box that opens a searchable menu of fonts, each written in its own face. With [carousel] the fonts are
+ * instead a row of chips to swipe through (the editor's panels), each chip's name in its own font, the chosen one marked; the
+ * row then starts with a [systemDefaultLabel] chip (null font) when there is one.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FontPicker(
     label: String,
     selected: FlexFont?,
     onSelect: (FlexFont?) -> Unit,
     modifier: Modifier = Modifier,
-    systemDefaultLabel: String? = null
+    systemDefaultLabel: String? = null,
+    carousel: Boolean = false
 ) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
@@ -59,8 +71,8 @@ fun FontPicker(
     var families by remember { mutableStateOf(emptyMap<FlexFont, FontFamily>()) }
     val focus = remember { FocusRequester() }
 
-    LaunchedEffect(selected, open) {
-        val wanted = if (open) FlexFont.entries else listOfNotNull(selected)
+    LaunchedEffect(selected, open, carousel) {
+        val wanted = if (open || carousel) FlexFont.entries else listOfNotNull(selected)
         val missing = wanted.filter { it !in families }
         if (missing.isNotEmpty()) {
             val built = withContext(Dispatchers.IO) { missing.associateWith { AppFonts.familyOf(it, context) } }
@@ -78,6 +90,31 @@ fun FontPicker(
     fun close() {
         open = false
         query = ""
+    }
+
+    if (carousel) {
+        val start = if (selected == null) 0 else FlexFont.entries.indexOf(selected) + (if (systemDefaultLabel != null) 1 else 0)
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = start.coerceAtLeast(0))
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            if (label.isNotBlank()) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                if (systemDefaultLabel != null) {
+                    item(key = "default") {
+                        FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text(systemDefaultLabel) })
+                    }
+                }
+                items(FlexFont.entries, key = { it.name }) { font ->
+                    FilterChip(
+                        selected = font == selected,
+                        onClick = { onSelect(font) },
+                        label = { Text(font.label, fontFamily = families[font] ?: FontFamily.Default, maxLines = 1) }
+                    )
+                }
+            }
+        }
+        return
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {

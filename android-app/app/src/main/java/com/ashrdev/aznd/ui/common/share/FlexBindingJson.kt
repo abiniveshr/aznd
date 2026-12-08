@@ -61,10 +61,12 @@ internal fun bindingToJson(b: FlexBinding): JSONObject {
     val o = JSONObject()
     b.sessionId?.let { o.put("sessionId", it) }
     b.exerciseNames?.let { o.put("exerciseNames", JSONArray(it)) }
+    b.beforeSessionId?.let { o.put("beforeSessionId", it) }
     b.workoutId?.let { o.put("workoutId", it) }
     b.streakIds?.let { ids -> o.put("streakIds", JSONArray().also { a -> ids.forEach { a.put(it) } }) }
     b.noteStreakId?.let { o.put("noteStreakId", it) }
     b.photoUri?.let { o.put("photoUri", it) }
+    b.beforePhotoUri?.let { o.put("beforePhotoUri", it) }
     b.text?.let { o.put("text", it) }
     b.dateMs?.let { o.put("dateMs", it) }
     b.graph?.let { o.put("graph", graphToJson(it)) }
@@ -102,8 +104,8 @@ internal fun bindingFromJson(o: JSONObject): FlexBinding {
         )
     }
     return FlexBinding(
-        sessionId = o.lng("sessionId"), exerciseNames = names, workoutId = o.lng("workoutId"), streakIds = streakIds,
-        noteStreakId = o.lng("noteStreakId"), photoUri = o.str("photoUri"), text = o.str("text"), dateMs = o.lng("dateMs"),
+        sessionId = o.lng("sessionId"), beforeSessionId = o.lng("beforeSessionId"), exerciseNames = names, workoutId = o.lng("workoutId"), streakIds = streakIds,
+        noteStreakId = o.lng("noteStreakId"), photoUri = o.str("photoUri"), beforePhotoUri = o.str("beforePhotoUri"), text = o.str("text"), dateMs = o.lng("dateMs"),
         graph = graph, time = time, then = o.optJSONObject("then")?.let { compareFromJson(it) },
         measure = FlexMeasure.entries.firstOrNull { it.name == o.str("measure") }, focus = FlexFocus.entries.firstOrNull { it.name == o.str("focus") },
         cal = cal, dayKey = o.str("dayKey")

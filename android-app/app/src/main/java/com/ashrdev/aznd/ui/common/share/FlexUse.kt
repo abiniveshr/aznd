@@ -5,7 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -21,8 +25,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The Use screen: [preset] (for a share from a screen, its spec filled for the item) with the data choices it starts from. */
-private class UseTarget(val preset: FlexCardPreset, val bindings: FlexBindings, val blueprint: FlexSpec?)
+/**
+ * The Use screen: [preset] (for a share from a screen, its spec filled for the item) with the data choices it starts from. [quick]
+ * opens the quick-share screen, [leaves] makes back from it leave Flex (a share that skipped the list) instead of returning to the list.
+ */
+private class UseTarget(
+    val preset: FlexCardPreset,
+    val bindings: FlexBindings,
+    val blueprint: FlexSpec?,
+    val quick: Boolean = true,
+    val leaves: Boolean = false,
+    /** A share's start worked out ahead (see [flexPrepareStart]); the editor opens from it without loading or fitting again. */
+    val prepared: FlexPrepared? = null
+)
+
+/**
+ * Starts the Use screen on the full editor with a given preset and data choices (what a picture on the Saved page was made from);
+ * provided by [FlexUseHost] to its content. Null outside a host.
+ */
+internal val LocalFlexUseFrom = compositionLocalOf<((FlexCardPreset, FlexBindings) -> Unit)?> { null }
 
 /**
  * The Use flow of a card preset, shared by the Flex screen (tap a preset), Settings -> Flex (Use preset in a row's menu) and
@@ -36,6 +57,11 @@ private class UseTarget(val preset: FlexCardPreset, val bindings: FlexBindings, 
  * ([prepareScreenShare]), with the shape [aspect] when the screen asked for one. Without it nothing is supplied: Home and
  * Settings start with every data card empty.
  *
+ * The Use screen opens on the quick-share screen ([FlexPresetEditor] with `quick`; its pencil opens the full editor). With [templates]
+ * (a screen share: the presets assigned to the screen) the quick screen shows them as a carousel to swap between; the swap opens
+ * the other preset, prepared ahead by the quick screen (same share data, same size), without loading or fitting it again. [autoStart] skips the list: that preset opens at once, and back from
+ * it calls [onLeave]; "All presets…" in the carousel returns to [content] (the list).
+ *
  * `startUse` is the one place to change how a poster is started.
  */
 @Composable
@@ -48,65 +74,90 @@ internal fun FlexUseHost(
     onOpenSettings: () -> Unit,
     share: FlexShareContext? = null,
     aspect: FlexAspect? = null,
+    templates: List<FlexCardPreset> = emptyList(),
+    autoStart: FlexCardPreset? = null,
+    onLeave: () -> Unit = {},
     content: @Composable (startUse: (FlexCardPreset) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // The person's data to choose from: loaded once per visit, off the main thread.
+    var libraryFailed by remember { mutableStateOf(false) }
     val library by produceState<FlexLibrary?>(null) {
         value = runCatching {
             withContext(Dispatchers.IO) { FlexLibrary.load(context, workoutViewModel, streakViewModel) }
         }.getOrNull()
+        if (value == null) libraryFailed = true
     }
     var using by remember { mutableStateOf<UseTarget?>(null) }
     /** A screen's data is being put on the preset the person tapped (the spinner shows meanwhile). */
     var preparing by remember { mutableStateOf(false) }
     /** Use preset: opens [chosen] on the Use screen, filled with what the start supplies (a screen's item; Home supplies nothing). */
-    fun startUse(chosen: FlexCardPreset) {
+    fun startUse(chosen: FlexCardPreset, keepAspect: FlexAspect? = null, leaves: Boolean = false) {
         val lib = library
         if (lib == null) {
             Toast.makeText(context, "Still loading your data", Toast.LENGTH_SHORT).show()
             return
         }
         if (share == null) {
-            using = UseTarget(chosen, emptyMap(), null)
+            using = UseTarget(chosen, flexStartBindings(chosen.shippedKey, chosen.spec, flexToday()), null)
             return
         }
         if (preparing) return
         preparing = true
         scope.launch {
-            val shared = runCatching { prepareScreenShare(context, chosen.spec, share, lib, workoutViewModel, streakViewModel) }.getOrNull()
+            val shape = keepAspect ?: aspect
+            // Worked out already when the quick screen prepared it (swiping to a template); else now, the same way.
+            val ready = runCatching {
+                flexPeekPrepared(chosen, share, shape) ?: flexPrepareStart(context, chosen, share, shape, lib, workoutViewModel, streakViewModel)
+            }.getOrNull()
             preparing = false
-            if (shared == null) {
+            if (ready == null) {
                 Toast.makeText(context, "Couldn't open the poster maker", Toast.LENGTH_SHORT).show()
             } else {
-                val spec = if (aspect != null) shared.spec.copy(style = shared.spec.style.copy(aspect = aspect)) else shared.spec
-                using = UseTarget(chosen.copy(spec = spec), shared.bindings, chosen.spec)
+                using = UseTarget(ready.preset, ready.bindings, ready.blueprint, leaves = leaves, prepared = ready)
             }
+        }
+    }
+
+    /** A share that skips the list opens its first preset once the person's data is there. */
+    var autoStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(library, autoStart) {
+        if (!autoStarted && autoStart != null && library != null) {
+            autoStarted = true
+            startUse(autoStart, leaves = true)
         }
     }
 
     val useTarget = using
     if (useTarget != null) {
-        FlexPresetEditor(
-            initial = useTarget.preset,
-            // "Update preset to current" stores the preset and stays on the Use screen.
-            onSaved = { onPresetsChanged() },
-            onClose = { using = null },
-            onHome = onHome,
-            onOpenSettings = onOpenSettings,
-            mode = FlexEditorMode.USE,
-            library = library,
-            initialBindings = useTarget.bindings,
-            workoutViewModel = workoutViewModel,
-            streakViewModel = streakViewModel,
-            onKept = onKept,
-            blueprint = useTarget.blueprint,
-            share = share
-        )
+        // A new target (another template, a picture made again) is a new editor: nothing of the one before is kept.
+        key(useTarget) {
+            FlexPresetEditor(
+                initial = useTarget.preset,
+                // "Update preset to current" stores the preset and stays on the Use screen.
+                onSaved = { onPresetsChanged() },
+                onClose = { if (useTarget.leaves) onLeave() else using = null },
+                onHome = onHome,
+                onOpenSettings = onOpenSettings,
+                mode = FlexEditorMode.USE,
+                library = library,
+                initialBindings = useTarget.bindings,
+                workoutViewModel = workoutViewModel,
+                streakViewModel = streakViewModel,
+                onKept = onKept,
+                blueprint = useTarget.blueprint,
+                share = share,
+                quick = useTarget.quick,
+                templates = if (share != null && useTarget.quick) templates else emptyList(),
+                onSwitchTemplate = { picked, shape -> startUse(picked, keepAspect = shape, leaves = useTarget.leaves) },
+                prepared = useTarget.prepared,
+                onAllPresets = if (share != null && templates.size >= 2) ({ using = null }) else null
+            )
+        }
         return
     }
-    if (preparing) {
+    if (preparing || (autoStart != null && !autoStarted && !libraryFailed)) {
         ScreenScaffold(
             title = "Flex",
             subtitle = "Use preset",
@@ -121,5 +172,15 @@ internal fun FlexUseHost(
         return
     }
 
-    content { chosen -> startUse(chosen) }
+    CompositionLocalProvider(
+        LocalFlexUseFrom provides { preset: FlexCardPreset, bindings: FlexBindings ->
+            if (library == null) {
+                Toast.makeText(context, "Still loading your data", Toast.LENGTH_SHORT).show()
+            } else {
+                using = UseTarget(preset, bindings, null, quick = false)
+            }
+        }
+    ) {
+        content { chosen -> startUse(chosen) }
+    }
 }

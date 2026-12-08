@@ -41,7 +41,8 @@ private class EditTarget(val initial: FlexCardPreset?)
  * menu to open it on the Use screen, see [FlexUseHost]; Assign in the menu picks the screens whose Share lists the preset)
  * and Styles (how the text, font, decorations and, if the style has a theme, the colours of a poster look: Terminal, HTML,
  * your own). The + in the top bar, or Edit on a preset (or a style), replaces the screen with the editor while it is open.
- * Back leaves to Settings (or to the Flex screen, which opens this one from its edit button).
+ * Back leaves to Settings (or to the Flex screen, which opens this one from its edit button). With [openPresetId] (Edit preset on a
+ * Flex row) that preset's editor is open at once, and leaving the editor goes back to the screen it was opened from.
  */
 @Composable
 fun FlexSettingsScreen(
@@ -49,7 +50,8 @@ fun FlexSettingsScreen(
     streakViewModel: StreakViewModel,
     onBack: () -> Unit,
     onHome: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    openPresetId: Long = -1L
 ) {
     val context = LocalContext.current
     val presetStore = remember { FlexPresetStore(context) }
@@ -59,7 +61,11 @@ fun FlexSettingsScreen(
         presetStore.ensureShipped()
         presets = presetStore.all()
     }
-    var editing by remember { mutableStateOf<EditTarget?>(null) }
+    // Opened for one preset (Edit preset on a Flex row): its editor is open at once, and closing it goes back to where we came from.
+    val openedForPreset = openPresetId != -1L
+    var editing by remember {
+        mutableStateOf(if (openedForPreset) presets.firstOrNull { it.id == openPresetId }?.let { EditTarget(it) } else null)
+    }
     /** The style (FlexPosterStyle) open in the style editor (a new one from the + on the Styles page, or one from its list). */
     var editingPosterStyle by remember { mutableStateOf<FlexPosterStyle?>(null) }
     /** Changes when a style was saved, so the Styles page draws its pictures again. */
@@ -95,8 +101,12 @@ fun FlexSettingsScreen(
                 onSaved = {
                     presets = presetStore.all()
                     editing = null
+                    if (openedForPreset) onBack()
                 },
-                onClose = { editing = null },
+                onClose = {
+                    editing = null
+                    if (openedForPreset) onBack()
+                },
                 onHome = onHome,
                 onOpenSettings = onOpenSettings
             )

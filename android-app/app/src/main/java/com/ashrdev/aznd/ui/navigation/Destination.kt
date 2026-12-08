@@ -59,7 +59,10 @@ sealed class Destination(val route: String) {
     object Home : Destination("home")
     object Settings : Destination("settings")
     object Appearance : Destination("appearance")
-    object FlexSettings : Destination("flex_settings")
+    /** Settings -> Flex; with a preset id (Edit preset on a Flex row) it opens that preset's editor at once. */
+    object FlexSettings : Destination("flex_settings?preset={preset}") {
+        fun createRoute(presetId: Long = -1L) = "flex_settings?preset=$presetId"
+    }
     object ManageData : Destination("manage_data?app={app}&page={page}") {
         fun createRoute(app: DataApp?, page: ManagePage = ManagePage.DELETE) =
             "manage_data?app=${app?.id ?: "all"}&page=${page.id}"

@@ -98,6 +98,8 @@ fun ScreenScaffold(
     // Only for pagers without tabs; ignored when [subPages] is given (it carries both).
     pageCount: Int = 0,
     pagePosition: (() -> Float)? = null,
+    // Makes the title tappable (the preset editor renames with it); null leaves it as plain text.
+    onTitleClick: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val tray = rememberTrayState()
@@ -129,6 +131,7 @@ fun ScreenScaffold(
         topBar = {
             TopAppBar(
                 title = {
+                  Box(modifier = if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier) {
                     if (chromePosition != null && pageTitle != null) {
                         SlidingPageTitle(
                             pageCount = chromeCount,
@@ -150,6 +153,7 @@ fun ScreenScaffold(
                             )
                         }
                     }
+                  }
                 },
                 navigationIcon = {
                     IconButton(onClick = backArrow) {

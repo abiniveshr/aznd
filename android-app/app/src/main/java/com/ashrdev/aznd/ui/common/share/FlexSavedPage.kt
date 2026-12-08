@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,10 +67,11 @@ import com.ashrdev.aznd.ui.theme.Space
 
 /**
  * The Saved page: every card that was shared or saved from Flex, newest first, as a grid of small pictures.
- * Tap one to see it large (share, save to the gallery, delete). [refreshKey] changes when a card was added.
+ * Tap one to see it large (share, save to the gallery, delete, and Edit again when the picture has what it was made from beside it,
+ * see [FlexSavedImages.sourceOf]; [onEditAgain] opens it in the editor, null shows no such button). [refreshKey] changes when a card was added.
  */
 @Composable
-internal fun FlexSavedPage(bottom: Dp, refreshKey: Int) {
+internal fun FlexSavedPage(bottom: Dp, refreshKey: Int, onEditAgain: ((FlexSavedSource) -> Unit)? = null) {
     val context = LocalContext.current
     var localKey by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<File?>(null) }
@@ -120,6 +123,7 @@ internal fun FlexSavedPage(bottom: Dp, refreshKey: Int) {
     open?.let { file ->
         SavedViewer(
             file = file,
+            onEditAgain = onEditAgain,
             onDismiss = { open = null },
             onDeleted = {
                 open = null
@@ -159,9 +163,9 @@ private fun SavedThumb(file: File, modifier: Modifier) {
 /** Small pictures already decoded, so scrolling back does not decode them again. */
 private val thumbCache = LruCache<String, Bitmap>(36)
 
-/** One saved card, large, with Share, Save to gallery and Delete. */
+/** One saved card, large, with Share, Save to gallery, Delete and (when it can be made again) Edit again. */
 @Composable
-private fun SavedViewer(file: File, onDismiss: () -> Unit, onDeleted: () -> Unit) {
+private fun SavedViewer(file: File, onEditAgain: ((FlexSavedSource) -> Unit)?, onDismiss: () -> Unit, onDeleted: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var askDelete by remember { mutableStateOf(false) }
@@ -169,6 +173,10 @@ private fun SavedViewer(file: File, onDismiss: () -> Unit, onDeleted: () -> Unit
     val bitmap by produceState<Bitmap?>(null, file) {
         value = withContext(Dispatchers.IO) { decodeScaled(file, 1600) }
         loaded = true
+    }
+    // What the picture was made from, when it was kept with that (a missing or damaged file means no Edit again).
+    val source by produceState<FlexSavedSource?>(null, file) {
+        value = withContext(Dispatchers.IO) { FlexSavedImages.sourceOf(file) }
     }
     Dialog(
         onDismissRequest = onDismiss,
@@ -212,8 +220,17 @@ private fun SavedViewer(file: File, onDismiss: () -> Unit, onDeleted: () -> Unit
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(Space.lg),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                val again = source
+                if (again != null && onEditAgain != null) {
+                    TextButton(onClick = { onEditAgain(again) }) {
+                        Icon(Icons.Default.Edit, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(Space.sm))
+                        Text("Edit again", color = Color.White)
+                    }
+                }
                 IconButton(onClick = { FlexExport.share(context, FlexSavedImages.uriOf(context, file)) }) {
                     Icon(Icons.Default.Share, contentDescription = "Share", tint = Color.White)
                 }

@@ -26,7 +26,8 @@ import kotlin.math.roundToInt
  *  - Full width: every text-like tile spans the whole width of its cell, and an area is stacked, one module under
  *    the other and edge to edge, unless splitting pays for itself ([TileRules.groupCost]).
  *  - Priorities: drawables win spare room by their [TileRules.appetite] and are the last to shrink by their
- *    [TileRules.priority]; titles like the top edge.
+ *    [TileRules.priority]. A title has no place of its own: it goes where the card's order puts it, and keeps its air
+ *    above it only where it is at the top edge.
  *
  * Nothing in here knows about Android: the caller measures the blocks and passes the numbers in, which is also
  * what lets the search be tested on its own.
@@ -55,13 +56,24 @@ class AlignItem(
     private val exactW: Float = -1f,
     private val exactH: Float = 0f,
     /**
+     * Titles and text: how bad a runt (a few words alone on the last line) its wrapped text is at the widths
+     * [sampleWidths] lists, 0 for none up to 1 for a single word, and at [exactW].
+     */
+    private val runts: FloatArray = FloatArray(0),
+    private val exactRunt: Float = 0f,
+    /**
      * Neighbours (in reading order) with the same lock, other than 0, are one locked group ([TileLock]): they end up
      * as neighbouring tiles of one row or one column. The caller keeps them next to each other in the items' order.
      */
-    val lock: Int = 0
+    val lock: Int = 0,
+    /** Titles, text and statistics: the widest it is comfortable at, at scale 1 (see [TileItem.maxW]): a slot wider than this costs (see FlexTileRules.SLOT_EMPTY). */
+    val maxW: Float = Float.MAX_VALUE,
+    /** A drawable: the least share of the content area it should cover to be read (0: the ruleset's own; see FlexTileRules.PHOTO_SHARE). */
+    val minShare: Float = 0f
 ) {
-    /** Its height at the width [w], between the sampled widths (a statistic's comes from its layouts). */
-    fun height(w: Float): Float {
+    /** Its height at the width [w0], between the sampled widths (a statistic's comes from its layouts). */
+    fun height(w0: Float): Float {
+        val w = w0
         stat?.let { return it.smoothHeight(w) }
         if (heights.isEmpty()) return 0f
         if (abs(w - exactW) < 0.5f) return exactH
@@ -71,6 +83,15 @@ class AlignItem(
         if (pos >= last) return heights[last]
         val k = pos.toInt()
         return heights[k] + (heights[k + 1] - heights[k]) * (pos - k)
+    }
+
+    /** The runt price of its text at the width [w] (the nearest sampled width): 0 when its last line is not a few words alone. */
+    fun runt(w0: Float): Float {
+        val w = w0
+        if (runts.isEmpty()) return 0f
+        if (abs(w - exactW) < 0.5f) return exactRunt
+        val k = ((w - SAMPLE_FROM) / SAMPLE_STEP + 0.5f).toInt().coerceIn(0, runts.size - 1)
+        return runts[k]
     }
 
     companion object {
@@ -155,6 +176,9 @@ class TileAligner(
     private val drawableMin = max(rules.minTile * rules.drawableLeastTiles, rules.drawableLeastShare * min(space.width, space.height))
 
     /** What each run of blocks asks for (see [part]): shared with other aligners over the same blocks when [shared] is given. */
+    /** The shares of the first of two parts the search tries besides what the parts ask for: the column grid's when the rules have one. */
+    private val splits: FloatArray = rules.gridShares?.let { g -> (g.toList() + g.map { 1f - it }).distinct().sorted().toFloatArray() } ?: SPLITS
+
     private val parts = shared?.partsFor(items, space.width, gap, rules, drawableMin) ?: TileLongMap<FloatArray>()
 
     private fun minScale(item: AlignItem): Float = rules.minScale(item.kind)
@@ -373,7 +397,14 @@ class TileAligner(
             subs[k] = sub
             used[k] = sub.used
         }
-        return cost + rules.groupCost(stacked, sizes, used)
+        var total = cost + rules.groupCost(stacked, sizes, used)
+        if (stacked && rules.gutterCost > 0.0 && m > 1) {
+            // Gutters that nearly line up from one row to the next are a waterfall: priced by how far they miss.
+            val rows = ArrayList<List<Float>>()
+            for (k in 0 until m) (subs[k]?.node as? TileGroup)?.takeIf { !it.vertical }?.let { rows += TileSlots.cuts(it.weights, gap) }
+            if (rows.size > 1) total += rules.gutterCost * TileSlots.waterfall(rows, rules.gutterReach)
+        }
+        return total
     }
 
     /** The tiling of a candidate that [evaluate] priced at [cost]. */
@@ -395,10 +426,13 @@ class TileAligner(
 
     private fun leafWantsHeight(item: AlignItem, w: Float): Float = when (item.kind) {
         TileKind.DRAWABLE -> fit.drawableAsk(item.drawable!!, w, BIG).h
-        // A title at the top keeps its air above it (it is read first, so in a search it is always at the top).
-        TileKind.TITLE -> textAsk(item, w) + item.inset
+        // A title keeps its air above it only where it opens the card; anywhere else (a photo may come first) it has none.
+        TileKind.TITLE -> textAsk(item, w) + airOf(item)
         TileKind.STATISTIC, TileKind.TEXT -> textAsk(item, w)
     }
+
+    /** The air a title asks above it: its inset when it is the block the card opens with, nothing otherwise. */
+    private fun airOf(item: AlignItem): Float = if (items.firstOrNull() === item) item.inset else 0f
 
     /** How tall text-like content is at the width [w] with height to spare: scaled down only to keep its words whole (a statistic: its reflowed height). */
     private fun textAsk(item: AlignItem, w: Float): Float =
@@ -411,7 +445,7 @@ class TileAligner(
     /** The narrowest width at which the content is no taller than [h]; the width it wants when it cannot be that short. */
     fun leafWantsWidth(item: AlignItem, h: Float, maxW: Float): Float {
         if (item.kind == TileKind.DRAWABLE) return fit.drawableAsk(item.drawable!!, BIG, h).w
-        val room = if (item.kind == TileKind.TITLE) (h - item.inset).coerceAtLeast(1f) else h
+        val room = if (item.kind == TileKind.TITLE) (h - airOf(item)).coerceAtLeast(1f) else h
         val top = min(item.hug, maxW).coerceAtLeast(1f)
         val low = min(item.need, top)
         if (item.height(top) > room) {
@@ -583,7 +617,7 @@ class TileAligner(
         add(fill(axis, want, floors, caps, want, want))
         if (m == 2) {
             val ones = FloatArray(2) { 1f }
-            for (q in SPLITS) add(fill(axis, floatArrayOf(q * axis, (1f - q) * axis), floors, caps, ones, ones))
+            for (q in splits) add(fill(axis, floatArrayOf(q * axis, (1f - q) * axis), floors, caps, ones, ones))
             // Side by side: the split that makes the two parts equally tall, so the modules of a row shrink together.
             if (!stacked) evenHeights(from, to, axis, floors, caps)?.let { x -> add(fill(axis, floatArrayOf(x, axis - x), floors, caps, ones, ones)) }
         }

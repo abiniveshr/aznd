@@ -146,29 +146,32 @@ internal fun FlexPresetsPage(
                 }
             }
         }
-        items(shown, key = { "p${it.id}" }) { preset ->
-            PresetRow(
-                preset = preset,
-                onOpen = { onEdit(preset) },
-                onUse = { onUse(preset) },
-                onEdit = { onEdit(preset) },
-                onAssign = { assigning = preset },
-                onDuplicate = {
-                    val copy = presetStore.duplicate(preset.id)
-                    onChanged()
-                    if (copy != null) Toast.makeText(context, "Copied as ${copy.name}", Toast.LENGTH_SHORT).show()
-                },
-                onDelete = { deleting = preset },
-                onReset = {
-                    if (preset.isShipped) {
-                        resetting = preset
-                    } else {
-                        presetStore.undo(preset.id)
+        shown.inGroups().forEach { (group, list) ->
+            item(key = "g:${group.name}") { FlexPresetGroupHeader(group) }
+            items(list, key = { "p${it.id}" }) { preset ->
+                PresetRow(
+                    preset = preset,
+                    onOpen = { onEdit(preset) },
+                    onUse = { onUse(preset) },
+                    onEdit = { onEdit(preset) },
+                    onAssign = { assigning = preset },
+                    onDuplicate = {
+                        val copy = presetStore.duplicate(preset.id)
                         onChanged()
-                        Toast.makeText(context, "Went back to before the last update", Toast.LENGTH_SHORT).show()
+                        if (copy != null) Toast.makeText(context, "Copied as ${copy.name}", Toast.LENGTH_SHORT).show()
+                    },
+                    onDelete = { deleting = preset },
+                    onReset = {
+                        if (preset.isShipped) {
+                            resetting = preset
+                        } else {
+                            presetStore.undo(preset.id)
+                            onChanged()
+                            Toast.makeText(context, "Went back to before the last update", Toast.LENGTH_SHORT).show()
+                        }
                     }
-                }
-            )
+                )
+            }
         }
         if (shown.isEmpty()) {
             item(key = "hint") {
@@ -269,17 +272,17 @@ private fun AssignDialog(
     onDone: (screens: Set<FlexPreset>) -> Unit
 ) {
     var ticked by remember { mutableStateOf(preset.menus) }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("Assign") },
-        text = {
+    com.ashrdev.aznd.ui.common.AppDialog(
+        title = "Assign",
+        onDismiss = onCancel,
+        info = "Sharing from a screen lists the presets assigned to it.",
+        actions = {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+            com.ashrdev.aznd.ui.components.Button(onClick = { onDone(ticked) }) { Text("Done") }
+        }
+    ) {
+        com.ashrdev.aznd.ui.common.DialogSection(title = "Screens") {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "Sharing from a screen lists the presets assigned to it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(Space.sm))
                 FLEX_MENU_SCREENS.forEach { screen ->
                     val on = screen in ticked
                     val blocker = preset.spec.assignBlocker(screen)
@@ -309,10 +312,8 @@ private fun AssignDialog(
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { onDone(ticked) }) { Text("Done") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
-    )
+        }
+    }
 }
 
 /** The "Assigned · Workout session, Workout" pill of a preset assigned to screens. */

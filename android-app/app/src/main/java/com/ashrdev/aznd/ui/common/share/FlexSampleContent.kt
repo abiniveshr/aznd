@@ -71,6 +71,15 @@ object FlexSampleContent {
     }
 
     /**
+     * [content] with both sides of every Before / after container of [spec] and of the cards inside it (see [flexHousingParts]), and of any card
+     * of the poster that still carries its own [FlexBlock.pair], so they preview their two sides on sample data. Sample data is never the person's own: the earlier side is a made-up, slightly lower copy.
+     */
+    fun housed(content: FlexContent, spec: FlexSpec): FlexContent {
+        val sides = flexHousingParts(spec, content)
+        return if (sides.isEmpty()) content else content.copy(parts = content.parts + sides)
+    }
+
+    /**
      * The card a new preset starts with: a title, a photo, the top lift as a hero number and a 1RM graph, on the
      * Midnight look. A block of a type the [content] has nothing for is left off.
      */

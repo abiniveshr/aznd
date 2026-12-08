@@ -163,6 +163,60 @@ data class FlexTime(val span: FlexSpan = FlexSpan(), val back: Int = 0, val comp
 }
 
 // ---------------------------------------------------------------------------------------------
+// Before / after housing: the two windows of a card with [FlexBlock.pair]
+// ---------------------------------------------------------------------------------------------
+
+/** The gap a before / after card uses until the person sets one (its time has no comparison yet): one month. */
+val FLEX_HOUSING_GAP = FlexCompare(FlexGap(1, FlexTimeUnit.MONTH))
+
+/** This time with a comparison, so a before / after card always has both windows ([FLEX_HOUSING_GAP] when it had none). */
+fun FlexTime.forHousing(): FlexTime = if (compare != null) this else copy(compare = FLEX_HOUSING_GAP)
+
+/** What one side of a before / after card is drawn with: the span alone, no comparison; the side's own date is the content's anchor. */
+fun FlexTime.sideTime(): FlexTime = FlexTime(span)
+
+/** The last day of the AFTER window for [anchor]: the main window's end (all time ends on the anchor). */
+fun FlexTime.afterEnd(anchor: Int): Int = if (span.isAll) anchor else flexShift(anchor, back, span.unit)
+
+/**
+ * The last day of the BEFORE window for [anchor]: the anchor moved back by the gap, then by [FlexCompare.back] spans. Unlike [earlier]
+ * it also exists for all time (everything up to that day), and for a time with no comparison it uses [FLEX_HOUSING_GAP].
+ */
+fun FlexTime.beforeEnd(anchor: Int): Int {
+    val c = compare ?: FLEX_HOUSING_GAP
+    return flexShift(c.gap.from(anchor), c.back, span.unit)
+}
+
+/**
+ * The last day of point [k] of a timeline ([FlexPair.points]) for [anchor]: 0 is the AFTER window ([afterEnd]), 1 the BEFORE window ([beforeEnd]),
+ * and point k the anchor moved back by k gaps (in one step, so month ends do not drift) and then by [FlexCompare.back] spans like the BEFORE window.
+ * The points are evenly spaced by the gap.
+ */
+fun FlexTime.pointEnd(k: Int, anchor: Int): Int {
+    if (k <= 0) return afterEnd(anchor)
+    val c = compare ?: FLEX_HOUSING_GAP
+    return flexShift(flexShift(anchor, k * c.gap.length, c.gap.unit), c.back, span.unit)
+}
+
+/** The side of a before / after card that ends on [end] as the window [sideTime] describes it. */
+fun FlexTime.sideDays(end: Int): FlexDays = span.endingAt(end)
+
+/**
+ * A side's window as plain dates for its date line: "8 Oct - 7 Nov", "Oct 2026" for a whole month, "2025" for a whole year, "All time". The year is
+ * said where it differs from [yearOf]'s (or from the other end's).
+ */
+fun FlexTime.sideText(end: Int, yearOf: Int): String {
+    val start = span.startFor(end) ?: return span.label()
+    val a = flexCivil(start)
+    val b = flexCivil(end)
+    val dash = " \u2013 "
+    if (a.year == b.year && a.month == 1 && a.day == 1 && b.month == 12 && b.day == 31) return "${a.year}"
+    if (a.year == b.year && a.month == b.month && a.day == 1 && end == flexShift(epochDayOf(b.year, b.month + 1, 1), 1, FlexTimeUnit.DAY)) return "${MONTH_NAMES[b.month - 1]} ${b.year}"
+    val startText = if (a.year != b.year) "${a.day} ${MONTH_NAMES[a.month - 1]} ${a.year}" else flexDayText(start, yearOf)
+    return startText + dash + flexDayText(end, yearOf)
+}
+
+// ---------------------------------------------------------------------------------------------
 // The windows the pickers offer (any length can be stored; these are what the controls list)
 // ---------------------------------------------------------------------------------------------
 

@@ -43,12 +43,13 @@ private const val PAGE_PRESETS = 0
  * preset, drawn with generic placeholders; tap one to open it on the Use screen, see [FlexUseHost]) and Saved (posters made
  * before). Nothing is edited here: presets and styles (how the text, font, decorations and colours of a poster look: Terminal,
  * HTML, your own) are made and changed in Settings -> Flex ([FlexSettingsScreen]); the edit button in the top bar of the
- * Presets page opens it ([onEditPresets]).
+ * Presets page opens it ([onEditPresets]); a preset row's menu has Edit preset, which opens it straight in that preset's
+ * editor ([onEditPreset]), and back from there returns to this screen.
  *
  * [preset] is the screen Flex was opened from. With [a], [b] and [s] it tells which session, exercise,
  * workout or streak day the share started at (see [FlexShareContext]); opened from Home there is no such context.
- * Opened from any other screen than Home, Flex skips the pages: it lists the presets assigned to that screen and opening one
- * fills it with that screen's data ([FlexScreenShareFlow]); back leaves Flex.
+ * Opened from any other screen than Home, Flex skips the pages: it opens the screen's default preset on the quick-share screen
+ * filled with that screen's data ([FlexScreenShareFlow]), with the other assigned presets as templates to swap to; back leaves Flex.
  * With [card] (the shipped key of a card preset, e.g. "then_vs_now"), [then] and [a] (history session ids) Flex skips the pages and
  * the list too: it opens that preset on the Use screen with the "then" cards (2 and 3) on session [then] and the "now" cards (4 and 5)
  * on session [a] ([FlexCardShareFlow]).
@@ -65,6 +66,7 @@ fun FlexScreen(
     onHome: () -> Unit,
     onOpenSettings: () -> Unit,
     onEditPresets: () -> Unit,
+    onEditPreset: (FlexCardPreset) -> Unit,
     aspect: FlexAspect? = null,
     card: String = "",
     then: Long = -1L
@@ -95,7 +97,8 @@ fun FlexScreen(
             onBack = onBack,
             onHome = onHome,
             onOpenSettings = onOpenSettings,
-            onEditPresets = onEditPresets
+            onEditPresets = onEditPresets,
+            onEditPreset = onEditPreset
         )
         return
     }
@@ -139,8 +142,27 @@ fun FlexScreen(
             val bottom = padding.calculateBottomPadding()
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                 when (page) {
-                    PAGE_PRESETS -> FlexUsePage(bottom = bottom, presets = presets, onUse = startUse)
-                    else -> FlexSavedPage(bottom = bottom, refreshKey = savedKey)
+                    PAGE_PRESETS -> FlexUsePage(
+                        bottom = bottom,
+                        presets = presets,
+                        onUse = startUse,
+                        onEditPreset = onEditPreset,
+                        onEditPresets = onEditPresets,
+                        grouped = true
+                    )
+                    else -> {
+                        // "Edit again" on a saved picture opens its poster on the full Use editor with what it was made from.
+                        val useAgain = LocalFlexUseFrom.current
+                        FlexSavedPage(
+                            bottom = bottom,
+                            refreshKey = savedKey,
+                            onEditAgain = useAgain?.let { again ->
+                                { source: FlexSavedSource ->
+                                    again(FlexCardPreset(id = source.presetId, name = source.name, spec = source.spec, updatedAt = 0L), source.bindings)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -171,9 +193,28 @@ private fun FlexCardShareFlow(
                 val library = FlexLibrary.load(context, workoutViewModel, streakViewModel)
                 val base = defaultBindings(chosen.spec, library, FlexBindingStore.load(context, chosen.id), null)
                 val bound = base.mapValues { (id, binding) ->
-                    when (chosen.spec.blocks.firstOrNull { it.id == id }?.group) {
-                        FLEX_GROUP_THEN -> binding.copy(sessionId = then)
-                        FLEX_GROUP_NOW -> binding.copy(sessionId = now)
+                    val block = chosen.spec.blocks.firstOrNull { it.id == id }
+                    when {
+                        // A Before / after container holds both sessions: now on its after side, then (unlinked from the gap) on its before side.
+                        block != null && block.type == FlexBlockType.COMPARE -> {
+                            val t = binding.time ?: block.time
+                            binding.copy(
+                                sessionId = now,
+                                beforeSessionId = then,
+                                time = t.copy(compare = (t.compare ?: FLEX_HOUSING_GAP).copy(linked = false))
+                            )
+                        }
+                        // A before / after card shows both sessions itself: now on its after side, then (unlinked from the gap) on its before side.
+                        block != null && block.isHousing -> {
+                            val t = binding.time ?: block.time
+                            binding.copy(
+                                sessionId = now,
+                                beforeSessionId = then,
+                                time = t.copy(compare = (t.compare ?: FLEX_HOUSING_GAP).copy(linked = false))
+                            )
+                        }
+                        block?.group == FLEX_GROUP_THEN -> binding.copy(sessionId = then)
+                        block?.group == FLEX_GROUP_NOW -> binding.copy(sessionId = now)
                         else -> binding
                     }
                 }
@@ -213,17 +254,20 @@ private fun FlexCardShareFlow(
         library = ready.library,
         initialBindings = ready.bindings,
         workoutViewModel = workoutViewModel,
-        streakViewModel = streakViewModel
+        streakViewModel = streakViewModel,
+        quick = true
     )
 }
 
 /**
- * A share started on a screen ([source] is not Home; [a], [b], [s] identify the item, see [FlexShareContext]): no pages, just the
- * list of the presets assigned to the screen ([FlexUsePage], the same rows as the Flex screen). Tapping one opens the very same
- * Use screen as a preset ([FlexPresetEditor] in [FlexEditorMode.USE]) with the item's data filled in ([FlexUseHost] does it with
- * [prepareScreenShare]); the cards the screen has no data for are empty slots. With no preset assigned the list says how to assign
- * one in Settings -> Flex ([FlexNoneAssigned]; [onEditPresets] opens it). Nothing is remembered between such shares (no
- * [FlexBindingStore]); back from the Use screen returns to the list, back from the list leaves Flex ([onBack]).
+ * A share started on a screen ([source] is not Home; [a], [b], [s] identify the item, see [FlexShareContext]): no pages. With one or
+ * more presets assigned to the screen the share opens at once on the quick-share screen ([FlexPresetEditor] in [FlexEditorMode.USE]
+ * with `quick`) on the screen's default preset (else the first assigned), with the item's data filled in ([FlexUseHost] does it with
+ * [prepareScreenShare]); the cards the screen has no data for are empty slots. Two or more assigned presets are templates in the
+ * quick screen's carousel, whose last tile "All presets…" opens the list of them ([FlexUsePage], the same rows as the Flex screen;
+ * tapping one opens it the same way). With no preset assigned the list says how to assign one in Settings -> Flex ([FlexNoneAssigned];
+ * [onEditPresets] opens it; the top bar pencil and a row's Edit preset ([onEditPreset]) do too). Nothing is remembered between such
+ * shares (no [FlexBindingStore]); back from the quick screen leaves Flex ([onBack]), back from the list too.
  */
 @Composable
 private fun FlexScreenShareFlow(
@@ -237,7 +281,8 @@ private fun FlexScreenShareFlow(
     onBack: () -> Unit,
     onHome: () -> Unit,
     onOpenSettings: () -> Unit,
-    onEditPresets: () -> Unit
+    onEditPresets: () -> Unit,
+    onEditPreset: (FlexCardPreset) -> Unit
 ) {
     val context = LocalContext.current
     val share = remember(source, a, b, s) { FlexShareContext(source, a, b, s) }
@@ -251,6 +296,8 @@ private fun FlexScreenShareFlow(
         loaded = true
     }
     val assigned = remember(presets) { presets.filter { source in it.menus } }
+    // The screen's default preset (else the first assigned) opens at once on the quick-share screen; the list is behind "All presets…".
+    val firstPreset = if (loaded) assigned.firstOrNull { source in it.defaultFor } ?: assigned.firstOrNull() else null
 
     FlexUseHost(
         workoutViewModel = workoutViewModel,
@@ -260,14 +307,22 @@ private fun FlexScreenShareFlow(
         onHome = onHome,
         onOpenSettings = onOpenSettings,
         share = share,
-        aspect = aspect
+        aspect = aspect,
+        templates = assigned,
+        autoStart = firstPreset,
+        onLeave = onBack
     ) { startUse ->
         ScreenScaffold(
             title = "Flex",
             subtitle = source.label,
             onBack = onBack,
             onHome = onHome,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            topBarActions = {
+                IconButton(onClick = onEditPresets) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit presets")
+                }
+            }
         ) { padding ->
             val bottom = padding.calculateBottomPadding()
             when {
@@ -275,7 +330,13 @@ private fun FlexScreenShareFlow(
                     CircularProgressIndicator()
                 }
                 assigned.isEmpty() -> FlexNoneAssigned(screen = source, bottom = bottom, onOpenFlexSettings = onEditPresets)
-                else -> FlexUsePage(bottom = bottom, presets = assigned, onUse = startUse)
+                else -> FlexUsePage(
+                    bottom = bottom,
+                    presets = assigned,
+                    onUse = startUse,
+                    onEditPreset = onEditPreset,
+                    onEditPresets = onEditPresets
+                )
             }
         }
     }

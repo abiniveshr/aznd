@@ -66,7 +66,18 @@ class TileItem(
     val stretchy: Boolean = false,
     val picArea: Float = 0f,
     val hug: Float = 0f,
-    val leastScale: Float = 1f
+    val leastScale: Float = 1f,
+    /** Card pixels the tile keeps clear of content (a poster style's reserved bands): added to its height as they are, never scaled. */
+    val extra: Float = 0f,
+    /** The least step the item is drawn at while the poster steps down above the content budget (0: it follows the poster fully). */
+    val keep: Float = 0f,
+    /**
+     * The widest its content is laid out at scale 1 (a text or statistic card is no wider than this, whatever its cell): at scale s it is
+     * [maxW] x s. Unlimited by default.
+     */
+    val maxW: Float = Float.MAX_VALUE,
+    /** Cards of one bond (not 0) next to each other in a stack are related, and sit at half the gap (see [TileRules.gapTiers]). */
+    val bond: Int = 0
 )
 
 class TileSolver(
@@ -79,6 +90,12 @@ class TileSolver(
     /** Raised by [solve] when the card is sparse (see [TileRules.sparseBoost]); the solver then answers [leaf] with the raised caps too. */
     private var boost = 1f
     private val zoomScale: TileZoom get() = if (boost <= 1f) rules.zoom else TileZoom(rules.zoom.min, rules.zoom.limit, rules.zoom.max * boost)
+
+    /**
+     * The poster's step for [it] at level [q]: the level's own, but an item with a [TileItem.keep] (a title) is not drawn below that once the
+     * level is above the content budget's (the budget itself is asked at the least sizes).
+     */
+    private fun stepOf(it: TileItem, q: Float): Float = zoomScale.zOf(q).let { z -> if (q > TileZoom.Q_BUDGET) max(z, it.keep) else z }
 
     /**
      * The most scale a tile may take at width [w]: its own cap, times the boost on a sparse card. A boosted title or
@@ -115,13 +132,19 @@ class TileSolver(
 
     fun leaf(id: Int, w: Float, q: Float): TileAt {
         val it = items[id] ?: return TileAt(1f, 0f)
+        val at = contentAt(it, w, q)
+        return if (it.extra > 0f && at.height > 0f) TileAt(at.scale, at.height + it.extra, at.columns, at.narrow) else at
+    }
+
+    private fun contentAt(it: TileItem, w: Float, q: Float): TileAt {
         return when (it.kind) {
             TileKind.DRAWABLE -> picAt(it, w, zoomScale.pOf(q))
             TileKind.STATISTIC -> {
                 val shape = it.stat ?: return TileAt(1f, 0f)
-                fit.statAt(shape, w, BIG, zoomScale.zOf(q).coerceIn(it.floor, capOf(it, w)), it.floor)
+                val z = zoomScale.zOf(q).coerceIn(it.floor, capOf(it, w))
+                fit.statAt(shape, if (rules.expand) w else min(w, it.maxW * z), BIG, z, it.floor)
             }
-            TileKind.TITLE, TileKind.TEXT -> textAt(it, w, zoomScale.zOf(q))
+            TileKind.TITLE, TileKind.TEXT -> textAt(it, w, stepOf(it, q))
         }
     }
 
@@ -131,7 +154,7 @@ class TileSolver(
         if (it.need > 0f && it.need * s > w) s = max(it.floor, w / it.need)
         val narrow = it.need * s > w + 0.5f
         val air = if (it.air > 0f) it.air * min(1f, z) else 0f
-        val h = it.text?.invoke(w, s) ?: 0f
+        val h = it.text?.invoke(if (rules.expand) w else min(w, it.maxW * s), s) ?: 0f
         return TileAt(s, h + air, 0, narrow)
     }
 
@@ -160,7 +183,7 @@ class TileSolver(
     fun height(n: TileNode, w: Float, q: Float): Float = when (n) {
         is TileLeaf -> leafHeight(n.id, w, q)
         is TileGroup -> {
-            val gaps = gap * (n.children.size - 1)
+            val gaps = if (n.vertical) stackGaps(n) else gap * (n.children.size - 1)
             if (n.vertical) {
                 if (n.isAuto || byContent || rules.weightsExact) {
                     var sum = gaps
@@ -181,6 +204,26 @@ class TileSolver(
         }
     }
 
+    /** The bond of a card, or of a stack whose cards all share one (0: none). */
+    private fun bondOf(n: TileNode): Int = when (n) {
+        is TileLeaf -> items[n.id]?.bond ?: 0
+        is TileGroup -> n.children.map { bondOf(it) }.distinct().singleOrNull() ?: 0
+    }
+
+    /** The gap between two neighbours of a stack: half of it (on the 4 px grid) for related cards when the rules have gap tiers, else the gap. */
+    private fun gapBetween(a: TileNode, b: TileNode): Float {
+        if (!rules.gapTiers) return gap
+        val bond = bondOf(a)
+        return if (bond != 0 && bond == bondOf(b)) Math.round(gap / 8f) * 4f else gap
+    }
+
+    private fun stackGaps(g: TileGroup): Float {
+        if (!rules.gapTiers) return gap * (g.children.size - 1)
+        var sum = 0f
+        for (i in 0 until g.children.size - 1) sum += gapBetween(g.children[i], g.children[i + 1])
+        return sum
+    }
+
     private fun pictured(n: TileNode): Boolean = hasPictures.getOrPut(n) {
         TileTree.leaves(n).any { items[it]?.kind == TileKind.DRAWABLE }
     }
@@ -196,8 +239,8 @@ class TileSolver(
                     val sh = it.pic
                     if (sh == null || !sh.hasContent) 0f else max(sh.minW, sqrt(it.picArea * sh.ratioMin))
                 }
-                it.kind == TileKind.STATISTIC -> (it.stat?.hug ?: 0f) * zoomScale.zOf(q).coerceIn(it.floor, capOf(it, BIG))
-                else -> it.need * zoomScale.zOf(q).coerceIn(it.floor, capOf(it, BIG))
+                it.kind == TileKind.STATISTIC -> (it.stat?.hug ?: 0f) * stepOf(it, q).coerceIn(it.floor, capOf(it, BIG))
+                else -> it.need * stepOf(it, q).coerceIn(it.floor, capOf(it, BIG))
             }
         }
         is TileGroup -> if (n.vertical) n.children.maxOf { needWidth(it, q) }
@@ -247,7 +290,7 @@ class TileSolver(
         }
         val needs = List(n) { needWidth(g.children[it], q).coerceAtLeast(1f) }
         val base = distribute(room, needs.map { it / needs.sum() * room }, List(n) { BIG }, floors).toFloatArray()
-        if (n != 2) return base
+        if (n != 2) return if (rules.gridShares != null && n >= 3) evened(g, base, room, floors, q) else base
         val a = g.children[0]
         val b = g.children[1]
         var lo = max(room * rules.splitLow, floors[0])
@@ -282,8 +325,28 @@ class TileSolver(
                 }
             }
         }
-        if (start - bestGap < 4f) return floatArrayOf(base[0].coerceIn(lo, hi), room - base[0].coerceIn(lo, hi))
-        return floatArrayOf(best, room - best)
+        if (start - bestGap < 4f) { val x = snapped(base[0].coerceIn(lo, hi), room, lo, hi) { v -> uneven(v) }; return floatArrayOf(x, room - x) }
+        val x = snapped(best, room, lo, hi) { v -> uneven(v) }
+        return floatArrayOf(x, room - x)
+    }
+
+    /**
+     * Three or more parts of an automatic row (with a column grid, see [TileRules.gridShares]) that are nearly equal become exactly equal when
+     * that makes the row no taller by more than [SNAP_COST] (or 4 px): the columns of one row then line up with those of the rows around it.
+     */
+    private fun evened(g: TileGroup, base: FloatArray, room: Float, floors: List<Float>, q: Float): FloatArray {
+        val n = base.size
+        val each = (room / n / 4f).let { Math.floor(it.toDouble()).toFloat() * 4f }
+        if (each <= 0f || (0 until n).any { abs(base[it] - room / n) > rules.gridReach * room || each < floors[it] }) return base
+        val equal = FloatArray(n) { each }
+        equal[n - 1] = room - each * (n - 1)
+        fun tall(ws: FloatArray): Float {
+            var most = 0f
+            for (i in 0 until n) most = max(most, height(g.children[i], ws[i], q))
+            return most
+        }
+        val now = tall(base)
+        return if (tall(equal) <= now + max(4f, now * SNAP_COST)) equal else base
     }
 
     /**
@@ -293,6 +356,23 @@ class TileSolver(
      */
     private fun tallestSplit(a: TileNode, b: TileNode, room: Float, asked: Float, lo: Float, hi: Float, q: Float): FloatArray {
         fun tall(x: Float): Float = max(height(a, x, q), height(b, room - x, q))
+        rules.gridShares?.let { grid ->
+            // A column grid: the split is one of its shares (either way round), the one that needs the least height, and among those within a
+            // few per cent of it the one nearest to what the parts ask for.
+            val xs = ArrayList<Float>()
+            for (r in grid) for (share in floatArrayOf(r, 1f - r)) {
+                val x = Math.round(share * room / 4f) * 4f
+                if (x >= lo && x <= hi && x !in xs) xs += x
+            }
+            if (xs.isNotEmpty()) {
+                val ts = xs.map { tall(it) }
+                val least = ts.min()
+                val tol = max(4f, least * GRID_TOL)
+                var pick = -1
+                for (i in xs.indices) if (ts[i] <= least + tol && (pick < 0 || abs(xs[i] - asked) < abs(xs[pick] - asked))) pick = i
+                return floatArrayOf(xs[pick], room - xs[pick])
+            }
+        }
         var best = asked
         var bestTall = tall(asked)
         val start = bestTall
@@ -305,7 +385,26 @@ class TileSolver(
             }
         }
         if (start - bestTall < max(4f, start * 0.02f)) best = asked
+        best = snapped(best, room, lo, hi) { x -> tall(x) }
         return floatArrayOf(best, room - best)
+    }
+
+    /**
+     * The split [x] of a two part row moved to the nearest simple share (1:1, 1:2, 2:1, 2:3, 3:2, 1:3, 3:1) when it is within [SNAP_REACH] of the row
+     * and the row gets no taller by more than [SNAP_COST] of its height (or 4 px): near-miss splits like 47 / 53 become 50 / 50, so columns read as uniform.
+     * The width is kept on the 4 px grid.
+     */
+    private fun snapped(x: Float, room: Float, lo: Float, hi: Float, cost: (Float) -> Float): Float {
+        val now = cost(x)
+        var best = x
+        var bestOff = if (rules.gridShares != null) rules.gridReach else SNAP_REACH
+        for (r in rules.gridShares ?: SIMPLE_SHARES) {
+            val off = abs(x / room - r)
+            if (off >= bestOff) continue
+            val at = (r * room / 4f).let { Math.round(it) * 4f }.coerceIn(lo, hi)
+            if (cost(at) <= now + max(4f, now * SNAP_COST)) { best = at; bestOff = off }
+        }
+        return best
     }
 
     fun zoom(n: TileNode, w: Float, h: Float): Float {
@@ -338,7 +437,7 @@ class TileSolver(
     private fun keepWidth(n: TileNode, q: Float): Float = when (n) {
         is TileLeaf -> {
             val it = items[n.id]
-            if (it != null && it.kind == TileKind.TITLE) max(needWidth(n, q), it.hug * zoomScale.zOf(q).coerceIn(it.floor, capOf(it, BIG)))
+            if (it != null && it.kind == TileKind.TITLE) max(needWidth(n, q), it.hug * stepOf(it, q).coerceIn(it.floor, capOf(it, BIG)))
             else needWidth(n, q)
         }
         is TileGroup -> if (n.vertical) n.children.maxOf { keepWidth(it, q) }
@@ -466,7 +565,8 @@ class TileSolver(
                 val item = items[n.id]
                 // Content that is shorter than the room it was given sits in the middle of it, the rest an even margin
                 // above and below (a picture fills its cell, and a panel stretches to it, so they keep it whole).
-                if (spreading && item != null && item.kind != TileKind.DRAWABLE && !item.stretchy) {
+                // A title keeps the top of its cell: beside taller tiles it still starts where they do.
+                if (spreading && item != null && item.kind != TileKind.DRAWABLE && item.kind != TileKind.TITLE && !item.stretchy) {
                     val own = leaf(n.id, pw, level).height + SPREAD_SLACK + item.air
                     if (own < ph - 1f) {
                         rh = own
@@ -497,10 +597,12 @@ class TileSolver(
             }
             val g = n as TileGroup
             val count = g.children.size
-            val gaps = gap * (count - 1)
+            val gaps = if (g.vertical) stackGaps(g) else gap * (count - 1)
             var sizes: FloatArray
             var startOff = 0f
             var gapExtra = 0f
+            var leadExtra = 0f
+            var lead0 = false
             val qs = FloatArray(count) { level }
             if (g.vertical) {
                 val axis = (ph - gaps).coerceAtLeast(0f)
@@ -518,7 +620,44 @@ class TileSolver(
                         sizes = distribute(axis, sizes.toList(), sizes.toList(), floors).toFloatArray()
                     } else if (left > 0.5f) {
                         var total = 0f
-                        if (nested) {
+                        if (rules.expand) {
+                            // Spare height goes to the cards that can use it: pictures first (as tall as their shape range lets them be), then lists,
+                            // panels and statistics (up to [TileRules.expandMax] times their height). A stack offers what its own cards could take.
+                            val pic = FloatArray(count) { i ->
+                                val c = g.children[i]
+                                if (c is TileLeaf) {
+                                    val shape = items[c.id]?.pic?.takeIf { s -> s.hasContent }
+                                    if (shape == null) 0f else max(0f, fit.drawable(shape, pw, BIG).h - sizes[i])
+                                } else if (pictured(c)) sizes[i] else 0f
+                            }
+                            val soft = FloatArray(count) { i -> if (pic[i] <= 0f && stretchy(g.children[i])) sizes[i] * (rules.expandMax - 1f) else 0f }
+                            // Room the cards could not take (a stack that is mostly text): its most stretchable card, then, takes it up to [TileRules.expandHard].
+                            val hard = FloatArray(count)
+                            val most = (0 until count).lastOrNull { soft[it] > 0f } ?: -1
+                            if (most >= 0 && nested) hard[most] = sizes[most] * (rules.expandHard - 1f) - soft[most]
+                            for (i in 0 until count) if (hard[i] < 0f) hard[i] = 0f
+                            var left1 = left
+                            for (room in listOf(pic, soft, hard)) {
+                                val usable = room.sum()
+                                if (usable <= 0f || left1 <= 0.5f) continue
+                                val give = min(left1, usable)
+                                for (i in 0 until count) sizes[i] += give * room[i] / usable
+                                left1 -= give
+                                total += give
+                            }
+                        } else if (nested && rules.slotted) {
+                            // Cards keep their natural height: only a picture takes room, as much as its shape range lets it use.
+                            val room = FloatArray(count) { i ->
+                                val c = g.children[i]
+                                val shape = if (c is TileLeaf) items[c.id]?.pic?.takeIf { s -> s.hasContent } else null
+                                if (shape == null) 0f else max(0f, fit.drawable(shape, pw, BIG).h - sizes[i])
+                            }
+                            val usable = room.sum()
+                            if (usable > 0f) {
+                                total = min(left, usable)
+                                for (i in 0 until count) sizes[i] += total * room[i] / usable
+                            }
+                        } else if (nested) {
                             val pull = FloatArray(count) { if (stretchy(g.children[it])) sizes[it] else 0f }
                             if (pull.sum() <= 0f) for (i in 0 until count) if (pictured(g.children[i])) pull[i] = sizes[i]
                             total = pull.sum()
@@ -534,6 +673,18 @@ class TileSolver(
                             startOff = above
                             if (above > 0f) spread.add(floatArrayOf(px, py, pw, above))
                             spread.add(floatArrayOf(px, py + ph - (rest - above), pw, rest - above))
+                        } else if (rules.evenGaps && !byContent && g.isAuto && axis - sizes.sum() > 0.5f) {
+                            // Room nothing can grow into is spread between the cards (each gap widened by at most [TileRules.evenGapMax] gaps); what is left
+                            // is split 40 % above and 60 % below the stack (below the title, when the stack opens with one).
+                            val rest = axis - sizes.sum()
+                            val lead = g.children.first().let { c -> c is TileLeaf && items[c.id]?.kind == TileKind.TITLE }
+                            val between = count - 1 - (if (lead) 1 else 0)
+                            // A column of a row keeps the normal gap and its top (the row's columns start on one line); a stack of rows spreads.
+                            gapExtra = if (between > 0 && !nested) min(rest / between, rules.evenGapMax * gap) else 0f
+                            val remaining = rest - gapExtra * between
+                            val above = if (nested) 0f else remaining * TOP_BIAS
+                            lead0 = lead
+                            if (lead) leadExtra = above else startOff = above
                         }
                     }
                 }
@@ -543,7 +694,7 @@ class TileSolver(
                     g.children.any { !pictured(it) }
                 ) {
                     val natural = g.children.indices.maxOf { height(g.children[it], sizes[it], level) }
-                    if (natural < ph - 0.5f) withSplitsAt(level) { fillWidths(g, pw, ph, level) }?.let { sizes = it }
+                    if (natural < ph - 0.5f && !rules.slotted) withSplitsAt(level) { fillWidths(g, pw, ph, level) }?.let { sizes = it }
                 }
                 val cap = if (rules.rowKeepsLevel) zoomScale.zOf(level) else max(zoomScale.zOf(level) * rules.rowGrow, zoomScale.max)
                 for (i in 0 until count) {
@@ -565,8 +716,9 @@ class TileSolver(
                         else TileDivider(path, i, false, px + mid, py + ph / 2f, sizes.toList(), adjacent, ph)
                     )
                 }
-                if (i < count - 1 && gapExtra > 0f) spread.add(floatArrayOf(px, py + off + gap / 2f, pw, gapExtra))
-                off += gap + gapExtra
+                val extra = if (i == 0 && g.vertical && lead0) leadExtra else gapExtra
+                if (i < count - 1 && extra > 0f) spread.add(floatArrayOf(px, py + off + gap / 2f, pw, extra))
+                off += (if (g.vertical && i < count - 1) gapBetween(child, g.children[i + 1]) else gap) + extra
             }
         }
 
@@ -581,5 +733,12 @@ class TileSolver(
         private const val ZOOM_STEPS = 16
         private const val ZOOM_ROUNDS = 3
         private const val TALLEST_STEPS = 64
+        private val SIMPLE_SHARES = floatArrayOf(1f / 2f, 1f / 3f, 2f / 3f, 2f / 5f, 3f / 5f, 1f / 4f, 3f / 4f)
+        private const val SNAP_REACH = 0.05f
+        private const val SNAP_COST = 0.02f
+        private const val GRID_TOL = 0.03f
+
+        /** The share of the room left over a stack that goes above the content (the rest goes below): content sits a little above the middle. */
+        private const val TOP_BIAS = 0.4f
     }
 }

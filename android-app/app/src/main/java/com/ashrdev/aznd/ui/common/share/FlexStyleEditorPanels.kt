@@ -132,17 +132,11 @@ internal fun StyleEdDecorationsPage(c: StyleEdCtx) {
                 FlexFoldSection("Selected decoration", styleEdTitle(el), initiallyOpen = true) { ElementProps(c, el) }
             }
         }
+        // The first fold is the open one: the selected decoration's when there is one, else the list.
         key(el != null) {
-            FlexFoldSection("Decorations", "${c.draft.elements.size} of $FLEX_POSTER_STYLE_MAX_ELEMENTS", initiallyOpen = true) {
+            FlexFoldSection("Decorations", "${c.draft.elements.size} of $FLEX_POSTER_STYLE_MAX_ELEMENTS", initiallyOpen = el == null) {
                 ElementsSection(c)
             }
-        }
-        if (el == null) {
-            Text(
-                "Tap a decoration on the poster to move, scale or turn it. Everything you can drag also has sliders here.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -167,28 +161,19 @@ private fun NameFontSection(c: StyleEdCtx) {
         label = "Font",
         selected = c.draft.font,
         onSelect = { f -> c.edit(c.latest().copy(font = f), false, false) },
-        systemDefaultLabel = "Poster's font"
-    )
-    Text(
-        "The font replaces the poster's font for all text, unless a text style picks its own.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        systemDefaultLabel = "Poster's font",
+        carousel = true
     )
 }
 
 @Composable
 private fun SpaceSection(c: StyleEdCtx) {
-    LabeledSlider("Reserve top", "${c.draft.insetTop} px", c.draft.insetTop.toFloat(), 0f..FLEX_POSTER_STYLE_MAX_INSET.toFloat()) { v ->
+    LabeledSlider("Reserve top", "${c.draft.insetTop} px", c.draft.insetTop.toFloat(), 0f..FLEX_POSTER_STYLE_MAX_INSET.toFloat(), default = 0f) { v ->
         c.edit(c.latest().copy(insetTop = v.roundToInt()), true, false)
     }
-    LabeledSlider("Reserve bottom", "${c.draft.insetBottom} px", c.draft.insetBottom.toFloat(), 0f..FLEX_POSTER_STYLE_MAX_INSET.toFloat()) { v ->
+    LabeledSlider("Reserve bottom", "${c.draft.insetBottom} px", c.draft.insetBottom.toFloat(), 0f..FLEX_POSTER_STYLE_MAX_INSET.toFloat(), default = 0f) { v ->
         c.edit(c.latest().copy(insetBottom = v.roundToInt()), true, false)
     }
-    Text(
-        "Room for decorations such as a window bar. Tiles don't move otherwise.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -241,11 +226,9 @@ private fun TextStylesSection(c: StyleEdCtx) {
         options = roles,
         selected = role,
         optionLabel = { if (it.label.contains(it.example, ignoreCase = true)) it.label else "${it.label} · ${it.example}" },
+        info = roleNote(role),
         onSelect = { picked = it }
     )
-    roleNote(role)?.let {
-        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 
     val base = c.draft
     val overriding = tile != null && base.tileRoles[tile]?.containsKey(role) == true
@@ -261,7 +244,12 @@ private fun TextStylesSection(c: StyleEdCtx) {
     }
 
     if (tile != null) {
-        SwitchRow("Only for ${tile.label} tiles", overriding) { on ->
+        SwitchRow(
+            "Only for ${tile.label} tiles",
+            overriding,
+            info = "On: this text style belongs to ${tile.label} tiles and the style's own text style is left alone. " +
+                "Off: changes here apply to every tile that draws ${role.label.lowercase()}."
+        ) { on ->
             val b = c.latest()
             if (on) {
                 val now = b.roleStyle(role, tile) ?: FlexRoleStyle()
@@ -270,12 +258,6 @@ private fun TextStylesSection(c: StyleEdCtx) {
                 c.edit(styleEdWithRole(b, tile, role, null), false, false)
             }
         }
-        Text(
-            if (overriding) "This style belongs to ${tile.label} tiles; the style's own text style is left alone."
-            else "Off: changes here apply to every tile that draws ${role.label.lowercase()}.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 
     var field by remember(role, tile, overriding) { mutableStateOf(TextFieldValue(style.template)) }
@@ -302,12 +284,11 @@ private fun TextStylesSection(c: StyleEdCtx) {
             },
             label = { Text(FLEX_TEXT_TOKEN) }
         )
+        com.ashrdev.aznd.ui.common.InfoButton(
+            "$FLEX_TEXT_TOKEN is the original text. Everything else is drawn in the tag colour.",
+            title = "Template"
+        )
     }
-    Text(
-        "$FLEX_TEXT_TOKEN is the original text. Everything else is drawn in the tag colour.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
     if (!style.template.contains(FLEX_TEXT_TOKEN)) {
         Text(
             "Template has no $FLEX_TEXT_TOKEN; the real text won't show.",
@@ -317,7 +298,7 @@ private fun TextStylesSection(c: StyleEdCtx) {
     }
 
     Text("Case", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ChipChoice(FlexCase.entries, style.case, { it.label }) { picked2 -> write(false, false) { it.copy(case = picked2) } }
+    FlexSegmented(FlexCase.entries, style.case, { it.label }) { picked2 -> write(false, false) { it.copy(case = picked2) } }
 
     DropdownField(
         label = "Font",
@@ -332,19 +313,20 @@ private fun TextStylesSection(c: StyleEdCtx) {
     StyleEdColorRuleField("Tag colour", style.tagColor, c.preview, noneLabel = "The text colour, dimmed") { r ->
         write(true, false) { it.copy(tagColor = r) }
     }
-    Text("Tag placement", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ChipChoice(FlexTagPlacement.entries, style.tagPlacement, { it.label }) { placed ->
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Tag placement", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        com.ashrdev.aznd.ui.common.InfoButton(
+            "Corners puts the part before $FLEX_TEXT_TOKEN above the text (left) and the part after it below (right); it suits text that wraps, such as titles and notes.",
+            title = "Tag placement"
+        )
+    }
+    FlexSegmented(FlexTagPlacement.entries, style.tagPlacement, { it.label }) { placed ->
         // Corners with tags as big as the text would be pointless, so the first time they get a small size.
         write(false, false) { it.copy(tagPlacement = placed, tagSize = if (placed == FlexTagPlacement.CORNERS && it.tagSize >= 1f) 0.35f else it.tagSize) }
     }
-    Text(
-        "Corners puts the part before $FLEX_TEXT_TOKEN above the text (left) and the part after it below (right); it suits text that wraps, such as titles and notes.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
     val sizes = listOf(1f, 0.7f, 0.35f)
     Text("Tag size", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ChipChoice(sizes, sizes.minByOrNull { kotlin.math.abs(it - style.tagSize) } ?: 1f, { "${(it * 100).toInt()}%" }) { size ->
+    FlexSegmented(sizes, sizes.minByOrNull { kotlin.math.abs(it - style.tagSize) } ?: 1f, { "${(it * 100).toInt()}%" }) { size ->
         write(false, false) { it.copy(tagSize = size) }
     }
     TextButton(
@@ -444,11 +426,7 @@ private fun ElementsSection(c: StyleEdCtx) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     } else {
-        Text(
-            "Listed in drawing order: the first is drawn first, the last on top of its layer.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        // The list is in drawing order: the first is drawn first, the last on top of its layer.
     }
     elements.forEachIndexed { i, e ->
         key(e.id) {
@@ -505,13 +483,13 @@ private fun ElementsSection(c: StyleEdCtx) {
             }
         }
     }
-    Text(
-        if (full) "Up to $FLEX_POSTER_STYLE_MAX_ELEMENTS decorations per style."
-        else if (c.selTile != null) "New decorations are attached to ${c.selTile.label} tiles. Change it under Place on."
-        else "PNGs keep their transparency.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    if (full) {
+        Text(
+            "Up to $FLEX_POSTER_STYLE_MAX_ELEMENTS decorations per style.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 
     val pending = askDelete
     if (pending != null) {
@@ -644,6 +622,22 @@ private fun ElementThumb(posterStyleId: String, e: FlexElement) {
 // The selected decoration
 // ---------------------------------------------------------------------------------------------
 
+/** The whole quarter turns of an angle (its nearest multiple of 90°, a tie going toward 0), so the dial holds -45° to 45°. */
+private fun quarterOf(rotation: Float): Int {
+    val x = kotlin.math.abs(rotation) / 90f
+    var n = kotlin.math.floor(x).toInt()
+    if (x - n > 0.5f) n++
+    return if (rotation < 0f) -n else n
+}
+
+/** An angle brought into -180°..180°. */
+private fun wrapDegrees(deg: Float): Float {
+    var r = deg % 360f
+    if (r > 180f) r -= 360f
+    if (r < -180f) r += 360f
+    return r
+}
+
 private fun amount(v: Float, fraction: Boolean): String = if (fraction) "${(v * 100f).roundToInt()}%" else "${v.roundToInt()} px"
 
 @Composable
@@ -669,48 +663,67 @@ private fun ElementProps(c: StyleEdCtx, e: FlexElement) {
 
     val fx = e.xUnit == FlexUnit.FRACTION
     val fy = e.yUnit == FlexUnit.FRACTION
-    LabeledSlider("X", amount(e.x, fx), e.x, if (fx) -0.5f..1.5f else -300f..2200f) { v -> change { it.withBase(x = v) } }
+    // A position or size in % of the box is typed as whole percent; in card pixels as a plain number.
+    LabeledSlider("X", amount(e.x, fx), e.x, if (fx) -0.5f..1.5f else -300f..2200f, toField = if (fx) ::flexPercentToField else ::flexPlainField, fromField = if (fx) ::flexPercentFromField else ::flexPlainFromField) { v -> change { it.withBase(x = v) } }
     LabeledSlider(
-        if (e.pinBottom) "Y (up from the bottom)" else "Y", amount(e.y, fy), e.y, if (fy) -0.5f..1.5f else -300f..2200f
+        if (e.pinBottom) "Y (up from the bottom)" else "Y", amount(e.y, fy), e.y, if (fy) -0.5f..1.5f else -300f..2200f,
+        toField = if (fy) ::flexPercentToField else ::flexPlainField, fromField = if (fy) ::flexPercentFromField else ::flexPlainFromField
     ) { v -> change { it.withBase(y = v) } }
-    LabeledSlider("Width", amount(e.w, fx), e.w, if (fx) 0.02f..1.5f else 4f..2200f) { v -> change { it.withBase(w = v) } }
-    LabeledSlider("Height", amount(e.h, fy), e.h, if (fy) 0.01f..1.5f else 4f..2200f) { v -> change { it.withBase(h = v) } }
-    if (!fx || !fy || e.pinBottom) {
-        TextButton(onClick = {
-            val f = c.frame ?: return@TextButton
-            val b = c.latest().elements.firstOrNull { it.id == id } ?: return@TextButton
-            val anc = RectF()
-            if (!styleEdAnchorRect(b, f.plan, f.spec.blocks, c.selBlockId, anc)) return@TextButton
-            val box = RectF()
-            flexElementRect(b, anc.left, anc.top, anc.width(), anc.height(), box)
-            val aw = anc.width()
-            val ah = anc.height()
-            if (aw <= 0f || ah <= 0f) return@TextButton
-            change(false) {
+    LabeledSlider("Width", amount(e.w, fx), e.w, if (fx) 0.02f..1.5f else 4f..2200f, toField = if (fx) ::flexPercentToField else ::flexPlainField, fromField = if (fx) ::flexPercentFromField else ::flexPlainFromField) { v -> change { it.withBase(w = v) } }
+    LabeledSlider("Height", amount(e.h, fy), e.h, if (fy) 0.01f..1.5f else 4f..2200f, toField = if (fy) ::flexPercentToField else ::flexPlainField, fromField = if (fy) ::flexPercentFromField else ::flexPlainFromField) { v -> change { it.withBase(h = v) } }
+    // Position in % of the box or in card pixels: switching converts the box as it is drawn now, so nothing moves.
+    Text("Position in", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val inFractions = fx && fy && !e.pinBottom
+    FlexSegmented(listOf(FlexUnit.FRACTION, FlexUnit.PIXELS), if (inFractions) FlexUnit.FRACTION else FlexUnit.PIXELS, { it.label }) { unit ->
+        if ((unit == FlexUnit.FRACTION) == inFractions) return@FlexSegmented
+        val f = c.frame ?: return@FlexSegmented
+        val b = c.latest().elements.firstOrNull { it.id == id } ?: return@FlexSegmented
+        val anc = RectF()
+        if (!styleEdAnchorRect(b, f.plan, f.spec.blocks, c.selBlockId, anc)) return@FlexSegmented
+        val box = RectF()
+        flexElementRect(b, anc.left, anc.top, anc.width(), anc.height(), box)
+        val aw = anc.width()
+        val ah = anc.height()
+        if (aw <= 0f || ah <= 0f) return@FlexSegmented
+        change(false) {
+            if (unit == FlexUnit.FRACTION) {
                 it.withBase(
                     x = (box.left - anc.left) / aw, y = (box.top - anc.top) / ah,
                     w = box.width() / aw, h = box.height() / ah,
-                    xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.FRACTION, pinBottom = false
+                    xUnit = FlexUnit.FRACTION, yUnit = FlexUnit.FRACTION, pinBottom = false, reserve = false
+                )
+            } else {
+                it.withBase(
+                    x = box.left - anc.left, y = box.top - anc.top,
+                    w = box.width(), h = box.height(),
+                    xUnit = FlexUnit.PIXELS, yUnit = FlexUnit.PIXELS, pinBottom = false
                 )
             }
-        }) { Text("Use percent of the box") }
-        Text(
-            "This decoration is placed in pixels (or from the bottom), so it keeps its size on every poster.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        }
     }
-    LabeledSlider("Rotation", "${e.rotation.roundToInt()}°", e.rotation, -180f..180f) { v -> change { it.withBase(rotation = v) } }
-    AssistChip(onClick = { change(false) { it.withBase(rotation = 0f) } }, label = { Text("Reset rotation to 0°") })
-    LabeledSlider("Opacity", "${(e.opacity * 100f).roundToInt()}%", e.opacity, 0f..1f) { v -> change { it.withBase(opacity = v) } }
-    SwitchRow("Flip horizontally", e.flipH) { on -> change(false) { it.withBase(flipH = on) } }
+    // Tiles make room for a decoration only when its vertical position is in pixels (a % of the box moves with the box).
+    SwitchRow(
+        "Keep tiles clear",
+        e.reserve && e.yUnit == FlexUnit.PIXELS,
+        enabled = e.yUnit == FlexUnit.PIXELS,
+        info = "Tiles make room for this decoration instead of being drawn under it: it takes its space at the top of its box, " +
+            "or at the bottom when it is pinned there. It needs its position in pixels, so set Position in to Pixels first."
+    ) { on -> change(false) { it.withBase(reserve = on) } }
+    // Turn in quarters with the buttons; the dial sets what is left of the angle.
+    val quarter = quarterOf(e.rotation)
+    FlexRotateBar(
+        turns = quarter,
+        straighten = e.rotation - quarter * 90f,
+        flipH = e.flipH,
+        onTurns = { d -> change(false) { it.withBase(rotation = wrapDegrees(it.rotation + 90f * d)) } },
+        onStraighten = { v -> change { it.withBase(rotation = wrapDegrees(quarterOf(it.rotation) * 90f + v)) } },
+        onFlip = { change(false) { it.withBase(flipH = !it.flipH) } },
+        onReset = { change(false) { it.withBase(rotation = 0f, flipH = false) } }
+    )
+    LabeledSlider("Opacity", "${(e.opacity * 100f).roundToInt()}%", e.opacity, 0f..1f, default = 1f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v -> change { it.withBase(opacity = v) } }
 
     when (e) {
-        is FlexElement.Image -> Text(
-            "File: ${e.path}. A PNG is drawn whole, centred and fitted inside its box.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        is FlexElement.Image -> Unit
         is FlexElement.Text -> TextProps(c, e) { cont, slow, f -> change(cont, slow, f) }
         is FlexElement.Shape -> ShapeProps(c, e) { cont, slow, f -> change(cont, slow, f) }
     }
@@ -729,17 +742,16 @@ private fun TextProps(c: StyleEdCtx, e: FlexElement.Text, change: (Boolean, Bool
         listOf("{title}", "{date}", "{watermark}").forEach { token ->
             AssistChip(onClick = { change(false, false, text { it.copy(text = it.text + token) }) }, label = { Text(token) })
         }
+        com.ashrdev.aznd.ui.common.InfoButton(
+            "Tokens are replaced by the tile's own title and date, or the poster's watermark.",
+            title = "Tokens"
+        )
     }
-    Text(
-        "Tokens are replaced by the tile's own title and date, or the poster's watermark.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
     LabeledSlider("Size", "${e.sizePx.roundToInt()} px", e.sizePx, 8f..240f) { v -> change(true, false, text { it.copy(sizePx = v) }) }
     SwitchRow("Bold", e.bold) { on -> change(false, false, text { it.copy(bold = on) }) }
     Text("Align", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ChipChoice(FlexAlign.entries, e.align, { it.label }) { a -> change(false, false, text { it.copy(align = a) }) }
-    LabeledSlider("Letter spacing", "${"%.2f".format(e.letterSpacing)} em", e.letterSpacing, -0.1f..0.6f) { v ->
+    FlexSegmented(FlexAlign.entries, e.align, { it.label }) { a -> change(false, false, text { it.copy(align = a) }) }
+    LabeledSlider("Letter spacing", "${"%.2f".format(e.letterSpacing)} em", e.letterSpacing, -0.1f..0.6f, default = 0f) { v ->
         change(true, false, text { it.copy(letterSpacing = v) })
     }
     DropdownField(
@@ -758,20 +770,13 @@ private fun TextProps(c: StyleEdCtx, e: FlexElement.Text, change: (Boolean, Bool
 private fun ShapeProps(c: StyleEdCtx, e: FlexElement.Shape, change: (Boolean, Boolean, (FlexElement) -> FlexElement) -> Unit) {
     fun shape(f: (FlexElement.Shape) -> FlexElement.Shape): (FlexElement) -> FlexElement = { cur -> if (cur is FlexElement.Shape) f(cur) else cur }
     Text("Shape", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    ChipChoice(FlexShapeKind.entries, e.kind, { it.label }) { k -> change(false, false, shape { it.copy(kind = k) }) }
+    FlexSegmented(FlexShapeKind.entries, e.kind, { it.label }) { k -> change(false, false, shape { it.copy(kind = k) }) }
     StyleEdColorRuleField("Fill", e.fill, c.preview, noneLabel = "No fill") { r -> change(true, false, shape { it.copy(fill = r) }) }
     StyleEdColorRuleField("Outline", e.stroke, c.preview, noneLabel = "No outline") { r -> change(true, false, shape { it.copy(stroke = r) }) }
-    LabeledSlider("Outline width", "${e.strokeWidth.roundToInt()} px", e.strokeWidth, 0f..40f) { v ->
+    LabeledSlider("Outline width", "${e.strokeWidth.roundToInt()} px", e.strokeWidth, 0f..40f, default = 0f) { v ->
         change(true, false, shape { it.copy(strokeWidth = v) })
     }
     if (e.kind == FlexShapeKind.ROUND_RECT) {
         LabeledSlider("Corner", "${e.corner.roundToInt()} px", e.corner, 0f..200f) { v -> change(true, false, shape { it.copy(corner = v) }) }
-    }
-    if (e.kind == FlexShapeKind.LINE) {
-        Text(
-            "A line runs through the middle of its box, as wide as the box.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

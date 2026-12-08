@@ -106,7 +106,7 @@ internal fun flexTitleSampleContent(base: FlexContent): FlexContent = base.copy(
 /**
  * The pictures of a style: a sample poster (a title, stats, list items and a note with the watermark, all in the title-only sample of
  * [flexTitleSampleContent], on the Midnight look, or on the look given) drawn in the style, or without one ([posterStyleId] null = Plain).
- * Shared by the Styles page and the Style row of the Look page.
+ * Shared by the Styles page and the Style row of the Style tool.
  * Drawn one at a time on Dispatchers.Default; a small cache by (poster style, when it was saved, what the poster style's runtime says, size)
  * keeps the last few, so a screenful scrolls without drawing again.
  */
@@ -216,7 +216,7 @@ internal fun FlexStyleThumb(posterStyle: FlexPosterStyle?, short: Int, modifier:
     }
 }
 
-/** One choice of the Look page's Style row: the style's picture with its name, ringed when [selected]. [posterStyle] null = Plain. */
+/** One choice of the Style tool's row: the style's picture with its name, ringed when [selected]. [posterStyle] null = Plain. */
 @Composable
 internal fun FlexStyleChip(label: String, posterStyle: FlexPosterStyle?, selected: Boolean, look: FlexStyle?, onClick: () -> Unit) {
     val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
@@ -250,8 +250,7 @@ internal fun FlexStyleChip(label: String, posterStyle: FlexPosterStyle?, selecte
 /**
  * The Styles page (poster styles, FlexPosterStyle): the built-in styles and the person's own, each with a picture of a sample poster in it, its name, a
  * "Built in" tag and a one-line summary. Plain (no style) is not listed. Tapping a row opens the editor ([onEdit]); the row's
- * menu has Edit, Duplicate, Rename, Reset (built-in only) and Delete (own only). A note at the top says styles are for
- * advanced users; it can be dismissed for good. [refreshKey] changes when a style was saved, [onChanged] says the stored
+ * menu has Edit, Duplicate, Rename, Reset (built-in only) and Delete (own only). [refreshKey] changes when a style was saved, [onChanged] says the stored
  * styles changed here (duplicate, rename, reset, delete).
  */
 @Composable

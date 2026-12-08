@@ -23,6 +23,59 @@ private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
 private fun JSONObject.stringOrNull(name: String): String? =
     if (has(name) && !isNull(name)) getString(name) else null
 
+/** A photo's adjustments as JSON: only the numbers that are not at their neutral value (the shape numbers of an effect only while it is on). */
+private fun textScalesToJson(t: FlexTextScales): JSONObject = JSONObject().also { o ->
+    FlexTextType.entries.forEach { if (t.of(it) != 1f) o.put(it.name, t.of(it).toDouble()) }
+}
+
+/** The stored text sizes; a kind that is missing (or the whole object) is 1, one out of range is brought into it. */
+private fun textScalesFromJson(o: JSONObject?): FlexTextScales {
+    var t = FlexTextScales()
+    if (o == null) return t
+    FlexTextType.entries.forEach { k ->
+        val v = o.optDouble(k.name, 1.0).toFloat()
+        if (!v.isNaN()) t = t.sized(k, v.coerceIn(FLEX_TEXT_MIN, FLEX_TEXT_MAX))
+    }
+    return t
+}
+
+private fun adjustToJson(a: FlexPhotoAdjust): JSONObject {
+    val d = FlexPhotoAdjust()
+    val o = JSONObject()
+    fun put(name: String, v: Float, neutral: Float) { if (v != neutral) o.put(name, v.toDouble()) }
+    put("brightness", a.brightness, d.brightness); put("contrast", a.contrast, d.contrast); put("saturation", a.saturation, d.saturation)
+    put("warmth", a.warmth, d.warmth); put("tint", a.tint, d.tint); put("fade", a.fade, d.fade)
+    put("highlights", a.highlights, d.highlights); put("shadows", a.shadows, d.shadows)
+    put("grain", a.grain, d.grain)
+    if (a.hasGrain) { put("grainSize", a.grainSize, d.grainSize); put("grainRough", a.grainRough, d.grainRough) }
+    put("vignette", a.vignette, d.vignette)
+    if (a.hasVignette) {
+        put("vignetteSize", a.vignetteSize, d.vignetteSize); put("vignetteRound", a.vignetteRound, d.vignetteRound)
+        put("vignetteFeather", a.vignetteFeather, d.vignetteFeather); put("vignetteProtect", a.vignetteProtect, d.vignetteProtect)
+    }
+    if (a.filter.isNotEmpty()) { o.put("filter", a.filter); put("filterAmount", a.filterAmount, d.filterAmount) }
+    return o
+}
+
+/** The adjustments saved by [adjustToJson]; missing = neutral (a poster saved before photo adjustments has none). */
+private fun adjustFromJson(o: JSONObject?): FlexPhotoAdjust {
+    if (o == null) return FlexPhotoAdjust()
+    val d = FlexPhotoAdjust()
+    fun num(name: String, default: Float, lo: Float, hi: Float): Float =
+        o.optDouble(name, default.toDouble()).toFloat().let { if (it.isNaN()) default else it.coerceIn(lo, hi) }
+    return FlexPhotoAdjust(
+        brightness = num("brightness", d.brightness, -1f, 1f), contrast = num("contrast", d.contrast, -1f, 1f),
+        saturation = num("saturation", d.saturation, -1f, 1f), warmth = num("warmth", d.warmth, -1f, 1f),
+        tint = num("tint", d.tint, -1f, 1f), fade = num("fade", d.fade, 0f, 1f),
+        highlights = num("highlights", d.highlights, -1f, 1f), shadows = num("shadows", d.shadows, -1f, 1f),
+        grain = num("grain", d.grain, 0f, 1f), grainSize = num("grainSize", d.grainSize, 0f, 1f), grainRough = num("grainRough", d.grainRough, 0f, 1f),
+        vignette = num("vignette", d.vignette, -1f, 1f), vignetteSize = num("vignetteSize", d.vignetteSize, 0f, 1f),
+        vignetteRound = num("vignetteRound", d.vignetteRound, -1f, 1f), vignetteFeather = num("vignetteFeather", d.vignetteFeather, 0f, 1f),
+        vignetteProtect = num("vignetteProtect", d.vignetteProtect, 0f, 1f),
+        filter = o.optString("filter", ""), filterAmount = num("filterAmount", d.filterAmount, 0f, 1f)
+    )
+}
+
 /** A style as JSON (the style part of a spec; also a poster style's own theme). A draft poster style id ("~...") is never written. */
 internal fun styleToJson(s: FlexStyle): JSONObject =
     JSONObject()
@@ -36,10 +89,14 @@ internal fun styleToJson(s: FlexStyle): JSONObject =
         .put("photoUri", s.photoUri ?: JSONObject.NULL)
         .put("photoBlur", s.photoBlur.toDouble())
         .put("photoDim", s.photoDim.toDouble())
+        .put("photoTurns", s.photoTurns)
+        .put("photoStraighten", s.photoStraighten.toDouble())
+        .put("photoFlipH", s.photoFlipH)
+        .also { if (!s.backgroundAdjust.isNeutral || s.backgroundAdjust.filter.isNotEmpty()) it.put("backgroundAdjust", adjustToJson(s.backgroundAdjust)) }
         .put("textColor", s.textColor)
         .put("accent", s.accent)
         .put("font", s.font.name)
-        .put("textScale", s.textScale.toDouble())
+        .also { if (!s.text.isDefault) it.put("text", textScalesToJson(s.text)) }
         .put("padding", s.padding)
         .put("paddingV", s.paddingV)
         .put("spacing", s.spacing)
@@ -53,6 +110,7 @@ internal fun styleToJson(s: FlexStyle): JSONObject =
         .put("panelBorderWidth", s.panelBorderWidth)
         .put("panelBorderColor", s.panelBorderColor)
         .put("panelBorderKind", s.panelBorderKind.name)
+        .put("panelBorderDash", s.panelBorderDash)
         .put("cardRadius", s.cardRadius)
         .put("borderWidth", s.borderWidth)
         .put("borderColor", s.borderColor)
@@ -65,6 +123,11 @@ internal fun styleToJson(s: FlexStyle): JSONObject =
         .put("moduleScaleSet", s.moduleScaleSet)
         .put("layoutMode", s.layoutMode.name)
         .put("posterStyleId", s.posterStyleId?.takeUnless { it.startsWith("~") } ?: JSONObject.NULL)
+        .put("baseColor", s.baseColor ?: JSONObject.NULL)
+        .put("baseRef", s.baseRef)
+        .put("baseShade", s.baseShade.name)
+        .put("baseTintGreys", s.baseTintGreys)
+        .put("scrim", s.scrim.toDouble())
 
 internal fun specToJson(spec: FlexSpec): JSONObject {
     val style = styleToJson(spec.style)
@@ -80,7 +143,6 @@ internal fun specToJson(spec: FlexSpec): JSONObject {
                 .put("limit", b.limit)
                 .put("text", b.text)
                 .put("flag", b.flag)
-                .put("size", b.size.toDouble())
                 .put("hAlign", b.hAlign.name)
                 .put("vAlign", b.vAlign.name)
                 .put("photoRatio", b.photoRatio.toDouble())
@@ -91,6 +153,9 @@ internal fun specToJson(spec: FlexSpec): JSONObject {
                 .put("cropT", b.cropT.toDouble())
                 .put("cropR", b.cropR.toDouble())
                 .put("cropB", b.cropB.toDouble())
+                .put("photoTurns", b.photoTurns)
+                .put("photoStraighten", b.photoStraighten.toDouble())
+                .put("photoFlipH", b.photoFlipH)
                 .put("freeX", b.freeX.toDouble())
                 .put("freeY", b.freeY.toDouble())
                 .put("freeW", b.freeW.toDouble())
@@ -109,6 +174,17 @@ internal fun specToJson(spec: FlexSpec): JSONObject {
                 .also { o -> b.then?.let { o.put("then", compareToJson(it)) } }
                 // Written only when set, so a card without a group is stored as it always was.
                 .also { if (b.group != 0) it.put("group", b.group) }
+                .also { if (b.spacing != FlexSpacing.PACKED) it.put("spacing", b.spacing.name) }
+                .also { if (b.pin != FlexPin.AUTO) it.put("pin", b.pin.name) }
+                .also { if (b.overlay) it.put("overlay", true) }
+                .also { if (b.placement != FlexPlacement.RULED) it.put("placement", b.placement.name) }
+                .also { if (!b.photoAdjust.isNeutral || b.photoAdjust.filter.isNotEmpty()) it.put("photoAdjust", adjustToJson(b.photoAdjust)) }
+                .also { b.pair?.let { p -> it.put("pair", JSONObject().put("link", p.link.name).put("per", p.per.name).put("item", p.item.name)
+                    .put("beforeLabel", p.beforeLabel).put("afterLabel", p.afterLabel).put("autoLabels", p.autoLabels).put("showChange", p.showChange).put("overlayGraphs", p.overlayGraphs)
+                    // Written only when it is a timeline, so a Before / after container is stored as it always was.
+                    .also { o -> if (p.points != FLEX_POINTS_MIN) o.put("points", p.points) }) } }
+                .also { if (b.parent != 0) it.put("parent", b.parent) }
+                .also { if (b.cellY >= 0f) it.put("cellY", b.cellY.toDouble()) }
         )
     }
     val out = JSONObject().put("v", STORE_VERSION).put("style", style).put("blocks", blocks)
@@ -185,10 +261,14 @@ internal fun styleFromJson(s: JSONObject): FlexStyle {
         photoUri = s.stringOrNull("photoUri"),
         photoBlur = s.optDouble("photoBlur", d.photoBlur.toDouble()).toFloat(),
         photoDim = s.optDouble("photoDim", d.photoDim.toDouble()).toFloat(),
+        photoTurns = Math.floorMod(s.optInt("photoTurns", 0), 4),
+        photoStraighten = s.optDouble("photoStraighten", 0.0).toFloat().let { if (it.isNaN()) 0f else it.coerceIn(-45f, 45f) },
+        photoFlipH = s.optBoolean("photoFlipH", false),
+        backgroundAdjust = adjustFromJson(s.optJSONObject("backgroundAdjust")),
         textColor = s.optInt("textColor", d.textColor),
         accent = s.optInt("accent", d.accent),
         font = enumOr(s.optString("font"), d.font),
-        textScale = s.optDouble("textScale", d.textScale.toDouble()).toFloat(),
+        text = textScalesFromJson(s.optJSONObject("text")),
         padding = padding,
         paddingV = if (linked) padding else s.optInt("paddingV", s.optInt("padding", d.paddingV)),
         spacing = if (linked) padding else s.optInt("spacing", d.spacing),
@@ -202,6 +282,7 @@ internal fun styleFromJson(s: JSONObject): FlexStyle {
         panelBorderWidth = s.optInt("panelBorderWidth", d.panelBorderWidth),
         panelBorderColor = s.optInt("panelBorderColor", d.panelBorderColor),
         panelBorderKind = borderKindOf(s.optString("panelBorderKind"), d.panelBorderKind),
+        panelBorderDash = s.optInt("panelBorderDash", 0).coerceIn(0, 64),
         cardRadius = s.optInt("cardRadius", d.cardRadius),
         borderWidth = s.optInt("borderWidth", d.borderWidth),
         borderColor = s.optInt("borderColor", d.borderColor),
@@ -213,7 +294,12 @@ internal fun styleFromJson(s: JSONObject): FlexStyle {
         moduleScale = s.optDouble("moduleScale", d.moduleScale.toDouble()).toFloat().coerceIn(FLEX_MODULE_MIN, FLEX_MODULE_MAX),
         moduleScaleSet = s.optBoolean("moduleScaleSet", d.moduleScaleSet),
         layoutMode = enumOr(s.optString("layoutMode"), d.layoutMode),
-        posterStyleId = s.stringOrNull("posterStyleId")?.takeIf { it.isNotBlank() }
+        posterStyleId = s.stringOrNull("posterStyleId")?.takeIf { it.isNotBlank() },
+        baseColor = if (s.has("baseColor") && !s.isNull("baseColor")) s.optInt("baseColor") else null,
+        baseRef = s.optInt("baseRef", d.baseRef),
+        baseShade = enumOr(s.optString("baseShade"), d.baseShade),
+        baseTintGreys = s.optBoolean("baseTintGreys", d.baseTintGreys),
+        scrim = s.optDouble("scrim", d.scrim.toDouble()).toFloat().let { if (it.isNaN()) d.scrim else it.coerceIn(0f, 1f) }
     )
 }
 
@@ -248,7 +334,6 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
             limit = b.optInt("limit", 3),
             text = b.optString("text", ""),
             flag = b.optBoolean("flag", true),
-            size = b.optDouble("size", 1.0).toFloat().coerceIn(0.5f, 2f),
             hAlign = enumOr(b.optString("hAlign"), oldAlign),
             vAlign = enumOr(b.optString("vAlign"), oldVAlign),
             photoRatio = if (legacy) 0f else b.optDouble("photoRatio", 0.0).toFloat().let { if (it.isNaN()) 0f else if (it == FLEX_PHOTO_FREE) FLEX_PHOTO_FREE else if (it < 0f) -1f else it.coerceAtMost(4f) },
@@ -259,6 +344,9 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
             cropT = crop.t,
             cropR = crop.r,
             cropB = crop.b,
+            photoTurns = Math.floorMod(b.optInt("photoTurns", 0), 4),
+            photoStraighten = b.optDouble("photoStraighten", 0.0).toFloat().let { if (it.isNaN()) 0f else it.coerceIn(-45f, 45f) },
+            photoFlipH = b.optBoolean("photoFlipH", false),
             freeX = b.optDouble("freeX", 0.0).toFloat(),
             freeY = b.optDouble("freeY", 0.0).toFloat(),
             freeW = b.optDouble("freeW", 0.0).toFloat().coerceAtLeast(0f),
@@ -283,9 +371,30 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
             measure = FlexMeasure.entries.firstOrNull { it.name == b.optString("measure") }
                 ?: graph.lines.firstOrNull()?.kind?.measureOf() ?: FlexMeasure.ONE_RM,
             then = b.optJSONObject("then")?.let { compareFromJson(it) },
-            group = b.optInt("group", 0).coerceAtLeast(0)
+            group = b.optInt("group", 0).coerceAtLeast(0),
+            spacing = enumOr(b.optString("spacing"), FlexSpacing.PACKED),
+            pin = enumOr(b.optString("pin"), FlexPin.AUTO),
+            overlay = b.optBoolean("overlay", false),
+            placement = enumOr(b.optString("placement"), FlexPlacement.RULED),
+            photoAdjust = adjustFromJson(b.optJSONObject("photoAdjust")),
+            pair = b.optJSONObject("pair")?.let { p ->
+                FlexPair(
+                    link = enumOr(p.optString("link"), FlexPairLink.AUTO),
+                    per = enumOr(p.optString("per"), FlexPer.SESSION),
+                    item = enumOr(p.optString("item"), FlexPerItem.TOTAL),
+                    beforeLabel = p.optString("beforeLabel", "Before"),
+                    afterLabel = p.optString("afterLabel", "After"),
+                    autoLabels = p.optBoolean("autoLabels", true),
+                    showChange = p.optBoolean("showChange", true),
+                    overlayGraphs = p.optBoolean("overlayGraphs", true),
+                    points = p.optInt("points", FLEX_POINTS_MIN).coerceIn(FLEX_POINTS_MIN, FLEX_POINTS_MAX)
+                )
+            },
+            parent = b.optInt("parent", 0).coerceAtLeast(0),
+            cellY = b.optDouble("cellY", -1.0).toFloat().let { if (it.isNaN() || it < 0f) -1f else it.coerceAtMost(1f) }
         )
     }
     val layout = distinctLeaves(o.optJSONObject("layout")?.let { nodeFromJson(it) } ?: legacyLayout(arr, blocks))
-    return FlexSpec(style, blocks, if (legacy) TileTree.relaxed(layout) else layout)
+    // Cards saved with their own before / after rules (before the Before / after card existed) move into a container.
+    return FlexSpec(style, blocks, if (legacy) TileTree.relaxed(layout) else layout).withCompareContainers()
 }

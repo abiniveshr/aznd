@@ -7,8 +7,17 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.ashrdev.aznd.ui.common.MediaFiles
 import com.ashrdev.aznd.ui.common.PhotoStore
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+
+/**
+ * What a kept picture was made from, stored beside it (see [FlexSavedImages.keepFile]) so the Saved page can open the poster in the
+ * editor again: the preset's [presetId] and [name], its own [spec] (layout and look, no data) and the person's data choices
+ * ([bindings]).
+ */
+class FlexSavedSource(val presetId: Long, val name: String, val spec: FlexSpec, val bindings: FlexBindings)
 
 /**
  * The cards the person exported (shared or saved to the gallery), kept as PNGs so the Saved page can show them again.
@@ -39,15 +48,47 @@ object FlexSavedImages {
         file
     }.getOrNull()
 
-    /** Keeps a copy of [source] (a PNG, JPG or MP4 file) under its own extension; null when it could not be copied. Call off the main thread. */
-    fun keepFile(context: Context, source: File): File? = runCatching {
+    /**
+     * Keeps a copy of [source] (a PNG, JPG or MP4 file) under its own extension; null when it could not be copied. With [from] a small
+     * JSON file is written beside the copy ([sourceOf] reads it back); failing to write it does not fail the copy. Call off the main thread.
+     */
+    fun keepFile(context: Context, source: File, from: FlexSavedSource? = null): File? = runCatching {
         val folder = dir(context)
         val ext = source.extension.ifEmpty { "png" }
         var file = File(folder, "$PREFIX${System.currentTimeMillis()}.$ext")
         var n = 1
         while (file.exists()) file = File(folder, "$PREFIX${System.currentTimeMillis()}_${n++}.$ext")
         source.copyTo(file)
+        if (from != null) runCatching { writeSource(file, from) }
         file
+    }.getOrNull()
+
+    /** The file beside the kept picture [file] that holds what it was made from. */
+    private fun sidecarOf(file: File): File = File(file.parentFile, file.nameWithoutExtension + ".flex.json")
+
+    private fun writeSource(file: File, from: FlexSavedSource) {
+        val cards = JSONArray()
+        from.bindings.forEach { (id, b) -> cards.put(bindingToJson(b).put("id", id)) }
+        val json = JSONObject()
+            .put("presetId", from.presetId)
+            .put("name", from.name)
+            .put("spec", specToJson(from.spec))
+            .put("cards", cards)
+        sidecarOf(file).writeText(json.toString())
+    }
+
+    /** What the kept picture [file] was made from; null when it has no such file or it cannot be read. Call off the main thread. */
+    fun sourceOf(file: File): FlexSavedSource? = runCatching {
+        val side = sidecarOf(file)
+        if (!side.isFile) return@runCatching null
+        val json = JSONObject(side.readText())
+        val cards = json.getJSONArray("cards")
+        val bindings = LinkedHashMap<Int, FlexBinding>()
+        for (i in 0 until cards.length()) {
+            val o = cards.getJSONObject(i)
+            bindings[o.getInt("id")] = bindingFromJson(o)
+        }
+        FlexSavedSource(json.getLong("presetId"), json.optString("name"), specFromJson(json.getJSONObject("spec")), bindings)
     }.getOrNull()
 
     /** The kept cards, newest first. */
@@ -56,8 +97,10 @@ object FlexSavedImages {
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
 
+    /** Deletes the kept picture and the file beside it that says what it was made from. */
     fun delete(file: File) {
         runCatching { file.delete() }
+        runCatching { sidecarOf(file).delete() }
     }
 
     /** A FileProvider uri for [file], for the share sheet or saving to the gallery. */

@@ -10,6 +10,7 @@ import com.ashrdev.aznd.ui.theme.GradientKind
 import com.ashrdev.aznd.ui.theme.GradientSpec
 import com.ashrdev.aznd.ui.theme.PatternSpec
 import com.ashrdev.aznd.ui.theme.BorderKind
+import com.ashrdev.aznd.ui.theme.ContrastShade
 import com.ashrdev.aznd.ui.theme.TaperLine
 import com.ashrdev.aznd.ui.common.tiling.TileKind
 import com.ashrdev.aznd.ui.common.tiling.TileNode
@@ -185,6 +186,63 @@ enum class FlexFont(
 }
 
 /** Loads and caches the bundled fonts. [attach] is called once with any context before a card is drawn. */
+/** The least and the most a kind of text may be drawn at, as a share of its design size. */
+const val FLEX_TEXT_MIN = 0.6f
+const val FLEX_TEXT_MAX = 1.5f
+
+/**
+ * The kinds of text the person sizes (Look > Text), each one or more of the poster's text roles ([FlexTextRole]): [Title] the poster's
+ * heading and subtitle, [Numbers] the big figures, [Body] running text and list entries, [Labels] the small captions that name things
+ * (kickers, stat and chart labels), [Captions] the finest print (dates and list details).
+ */
+enum class FlexTextType(val label: String, val roles: List<FlexTextRole>) {
+    TITLE("Title", listOf(FlexTextRole.TITLE, FlexTextRole.SUBTITLE)),
+    NUMBERS("Numbers", listOf(FlexTextRole.STAT_VALUE)),
+    BODY("Body", listOf(FlexTextRole.BODY, FlexTextRole.LIST_TITLE)),
+    LABELS("Labels", listOf(FlexTextRole.KICKER, FlexTextRole.STAT_LABEL, FlexTextRole.CHART_LABEL, FlexTextRole.CALENDAR_LABEL)),
+    CAPTIONS("Captions", listOf(FlexTextRole.DATE, FlexTextRole.LIST_DETAIL));
+
+    companion object {
+        /** The kind a text role belongs to; text without a role is body text. */
+        fun of(role: FlexTextRole?): FlexTextType = entries.firstOrNull { role in it.roles } ?: BODY
+    }
+}
+
+/** How big each kind of text is drawn, as a share of its design size (1 = the design, a missing value in a stored poster). */
+data class FlexTextScales(
+    val title: Float = 1f,
+    val numbers: Float = 1f,
+    val body: Float = 1f,
+    val labels: Float = 1f,
+    val captions: Float = 1f
+) {
+    val isDefault: Boolean get() = this == FlexTextScales()
+
+    fun of(type: FlexTextType): Float = when (type) {
+        FlexTextType.TITLE -> title
+        FlexTextType.NUMBERS -> numbers
+        FlexTextType.BODY -> body
+        FlexTextType.LABELS -> labels
+        FlexTextType.CAPTIONS -> captions
+    }
+
+    fun of(role: FlexTextRole?): Float = of(FlexTextType.of(role))
+
+    fun sized(type: FlexTextType, v: Float): FlexTextScales = when (type) {
+        FlexTextType.TITLE -> copy(title = v)
+        FlexTextType.NUMBERS -> copy(numbers = v)
+        FlexTextType.BODY -> copy(body = v)
+        FlexTextType.LABELS -> copy(labels = v)
+        FlexTextType.CAPTIONS -> copy(captions = v)
+    }
+
+    /** Every kind times [f] (each kept within its range): "All text" moves the kinds together and keeps their ratios. */
+    fun times(f: Float): FlexTextScales = FlexTextType.entries.fold(this) { t, k -> t.sized(k, (t.of(k) * f).coerceIn(FLEX_TEXT_MIN, FLEX_TEXT_MAX)) }
+
+    /** The mean of the five: what the "All text" slider shows. */
+    val mean: Float get() = FlexTextType.entries.sumOf { of(it).toDouble() }.toFloat() / FlexTextType.entries.size
+}
+
 object FlexFonts {
     @Volatile
     private var assets: AssetManager? = null
@@ -229,6 +287,62 @@ object FlexFonts {
 enum class FlexBgMode(val label: String) { SOLID("Solid"), GRADIENT("Gradient"), PHOTO("Photo") }
 enum class FlexAlign(val label: String) { START("Left"), CENTER("Centre"), END("Right") }
 enum class FlexVAlign(val label: String) { TOP("Top"), CENTER("Middle"), BOTTOM("Bottom") }
+/**
+ * How a card's entries (exercises, sets, plan rows, stat rows, streaks) share its tile. PACKED: one after another at the
+ * natural gap. EVEN: the same gap between all entries, spread over the tile's height; columns inside an entry (set number,
+ * load × reps, RPE) line up across entries at equal gaps.
+ */
+/**
+ * Where a card sits on the poster's height when it is not stretched to fill: AUTO follows the layout (today's behaviour);
+ * TOP / MIDDLE / BOTTOM keep the card at its natural height and stick it (with the cards next to it that share the anchor)
+ * to the top edge, the middle or the bottom edge of the content area, leaving the room between groups empty.
+ */
+enum class FlexPin(val label: String) { AUTO("Auto"), TOP("Top"), MIDDLE("Middle"), BOTTOM("Bottom") }
+
+/** The PHOTO variant that makes the photo the poster's backdrop (full bleed, under every other card). */
+const val FLEX_PHOTO_BACKGROUND_VARIANT = 3
+
+/** How the two sides of a before / after card sit: AUTO lets the layout engine pick per poster. */
+enum class FlexPairLink(val label: String) { AUTO("Auto"), SIDE_BY_SIDE("Side by side"), STACKED("Stacked") }
+
+/** The time grouping each side of a before / after card shows its data in. */
+enum class FlexPer(val label: String) { SESSION("Session"), WEEK("Week"), MONTH("Month") }
+
+/** What each side of a before / after card is broken down by. */
+enum class FlexPerItem(val label: String) { TOTAL("Total"), EXERCISE("Exercise"), MUSCLE("Muscle group") }
+
+/**
+ * A before / after housing: the card shows its own content twice inside one tile, the "before" side for the earlier window
+ * and the "after" side for the main window of the card's [FlexBlock.time] (its `compare` gives the gap between them and
+ * whether they move together), with the change between them. [link] says how the sides sit; [per] and [item] how each side
+ * groups its data. Data: [FlexContent.forBlock] (after) and [FlexContent.beforeFor] (before).
+ */
+data class FlexPair(
+    val link: FlexPairLink = FlexPairLink.AUTO,
+    val per: FlexPer = FlexPer.SESSION,
+    val item: FlexPerItem = FlexPerItem.TOTAL,
+    /** The two sides' labels ("Before" / "After", "Then" / "Now", "2025" / "2026" …). With [autoLabels] on they are worked out from the container's time instead (see [flexAutoLabels]); these then hold the last custom ones. */
+    val beforeLabel: String = "Before",
+    val afterLabel: String = "After",
+    /** The labels follow the container's time ("Last month" / "This month", "Then" / "Now", "1 year ago" / "Now"). Picking a pair of labels or typing your own turns it off. */
+    val autoLabels: Boolean = true,
+    /** Show the change chip under each inside card that has a number to compare. The one switch for it: the container's own `flag` is not read. */
+    val showChange: Boolean = true,
+    /** Graphs inside draw all the windows on one chart across the full width instead of one chart per side. */
+    val overlayGraphs: Boolean = true,
+    /**
+     * How many points in time the container shows, [FLEX_POINTS_MIN]..[FLEX_POINTS_MAX]: 2 is Before / after, more is a timeline. The points are evenly spaced
+     * by the container's gap: point 0 is the main window (AFTER, now), point k the window k gaps earlier. They are drawn oldest first.
+     */
+    val points: Int = FLEX_POINTS_MIN
+)
+
+/** The fewest and most points in time a Before / after container shows (see [FlexPair.points]). */
+const val FLEX_POINTS_MIN = 2
+const val FLEX_POINTS_MAX = 4
+
+enum class FlexSpacing(val label: String) { PACKED("Packed"), EVEN("Even") }
+
 enum class FlexPanel(val label: String) { NONE("None"), FILLED("Filled"), OUTLINE("Outline"), GLASS("Glass") }
 
 enum class FlexLayoutMode(val label: String, val note: String) {
@@ -248,19 +362,21 @@ data class FlexPalette(
 )
 
 /**
- * The colour sets. Every gradient end keeps the text and the accent at 4.5 : 1 or more (the WCAG limit for small text), so a small
- * label stays readable on either end of the background: the bright ends of Ocean and Sunset were darkened to meet it.
+ * The colour sets. The dark ones are near-solid, low-chroma backgrounds (the two gradient ends only a few percent apart) with
+ * one calm accent; Paper and Mono light are the light pair. Every gradient end keeps the text and the accent at 4.5 : 1 or more
+ * (the WCAG limit for small text), and so does the panel a preset lays over it (the text colour at 5 %), so a small label stays
+ * readable on either end of the background and on a panel.
  */
 object FlexPalettes {
-    val Midnight = FlexPalette("midnight", "Midnight", 0xFF0F1220.toInt(), 0xFF1B2140.toInt(), 0xFFF4F6FF.toInt(), 0xFF7C9CFF.toInt(), 0xFFFFFFFF.toInt())
-    val Ember = FlexPalette("ember", "Ember", 0xFF1A0B08.toInt(), 0xFF5A1E0F.toInt(), 0xFFFFF3EA.toInt(), 0xFFFF8A4C.toInt(), 0xFFFFFFFF.toInt())
-    val Forest = FlexPalette("forest", "Forest", 0xFF07140E.toInt(), 0xFF14442C.toInt(), 0xFFEFFAF3.toInt(), 0xFF5CE0A0.toInt(), 0xFFFFFFFF.toInt())
-    val Violet = FlexPalette("violet", "Violet", 0xFF140A24.toInt(), 0xFF4A1F7A.toInt(), 0xFFF6EEFF.toInt(), 0xFFC58CFF.toInt(), 0xFFFFFFFF.toInt())
-    val Ocean = FlexPalette("ocean", "Ocean", 0xFF031B34.toInt(), 0xFF074D63.toInt(), 0xFFEAF9FF.toInt(), 0xFF3DD6D0.toInt(), 0xFFFFFFFF.toInt())
-    val Sunset = FlexPalette("sunset", "Sunset", 0xFF2B0F3A.toInt(), 0xFF97321E.toInt(), 0xFFFFF7EE.toInt(), 0xFFFFD166.toInt(), 0xFFFFFFFF.toInt())
-    val Paper = FlexPalette("paper", "Paper", 0xFFFAF7F0.toInt(), 0xFFEDE6D6.toInt(), 0xFF1F1B16.toInt(), 0xFFC2410C.toInt(), 0xFF000000.toInt())
-    val MonoDark = FlexPalette("mono_dark", "Mono dark", 0xFF000000.toInt(), 0xFF1A1A1A.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt())
-    val MonoLight = FlexPalette("mono_light", "Mono light", 0xFFFFFFFF.toInt(), 0xFFE9E9E9.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt())
+    val Midnight = FlexPalette("midnight", "Midnight", 0xFF12151C.toInt(), 0xFF171B24.toInt(), 0xFFF2F4F8.toInt(), 0xFF8FA8D8.toInt(), 0xFFFFFFFF.toInt())
+    val Ember = FlexPalette("ember", "Ember", 0xFF1A1311.toInt(), 0xFF201614.toInt(), 0xFFF6EDE8.toInt(), 0xFFD98E6A.toInt(), 0xFFFFFFFF.toInt())
+    val Forest = FlexPalette("forest", "Forest", 0xFF101712.toInt(), 0xFF151E18.toInt(), 0xFFEDF3EE.toInt(), 0xFF8DBF9B.toInt(), 0xFFFFFFFF.toInt())
+    val Violet = FlexPalette("violet", "Violet", 0xFF16131C.toInt(), 0xFF1C1823.toInt(), 0xFFF1EDF6.toInt(), 0xFFB9A0D6.toInt(), 0xFFFFFFFF.toInt())
+    val Ocean = FlexPalette("ocean", "Ocean", 0xFF0F171C.toInt(), 0xFF141E25.toInt(), 0xFFEAF2F5.toInt(), 0xFF7FB3C4.toInt(), 0xFFFFFFFF.toInt())
+    val Sunset = FlexPalette("sunset", "Sunset", 0xFF1D1514.toInt(), 0xFF241918.toInt(), 0xFFF7EEE6.toInt(), 0xFFE0A458.toInt(), 0xFFFFFFFF.toInt())
+    val Paper = FlexPalette("paper", "Paper", 0xFFF7F3EA.toInt(), 0xFFEFE9DB.toInt(), 0xFF1F1B16.toInt(), 0xFFA53808.toInt(), 0xFF000000.toInt())
+    val MonoDark = FlexPalette("mono_dark", "Mono dark", 0xFF0A0A0A.toInt(), 0xFF141414.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt())
+    val MonoLight = FlexPalette("mono_light", "Mono light", 0xFFFFFFFF.toInt(), 0xFFF2F2F2.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt())
 
     val all = listOf(Midnight, Ember, Forest, Violet, Ocean, Sunset, Paper, MonoDark, MonoLight)
 }
@@ -280,17 +396,26 @@ data class FlexStyle(
     val photoUri: String? = null,
     val photoBlur: Float = 0.5f,
     val photoDim: Float = 0.5f,
+    /** The background photo turned this many quarter turns clockwise (0..3), before [photoStraighten]. */
+    val photoTurns: Int = 0,
+    /** The background photo tilted this many degrees clockwise (-45..45) and zoomed just enough that no corner shows. */
+    val photoStraighten: Float = 0f,
+    /** The background photo mirrored left to right. */
+    val photoFlipH: Boolean = false,
+    /** The background photo's light, colour and effects (see [FlexPhotoAdjust]); neutral = as it is. */
+    val backgroundAdjust: FlexPhotoAdjust = FlexPhotoAdjust(),
     val textColor: Int = FlexPalettes.Midnight.text,
     val accent: Int = FlexPalettes.Midnight.accent,
     val font: FlexFont = FlexFont.SANS,
-    val textScale: Float = 1f,
+    /** How big each kind of text is drawn, the person's (see [FlexTextScales]); every kind at 1 is the design. */
+    val text: FlexTextScales = FlexTextScales(),
     /** The master spacing: the side margins, and (while [marginsLinked]) the top and bottom margins, the gap between tiles and [panelPadding] too. */
     val padding: Int = FLEX_PADDING_DEFAULT,
     val paddingV: Int = FLEX_PADDING_DEFAULT,
     val spacing: Int = FLEX_PADDING_DEFAULT,
     /** The padding inside every panel (0 is drawn when there are no panels). */
     val panelPadding: Int = FLEX_PADDING_DEFAULT,
-    /** True: [paddingV], [spacing] and [panelPadding] follow [padding] (the Look page shows one Padding slider); false: each is set on its own. */
+    /** True: [paddingV], [spacing] and [panelPadding] follow [padding] (the Spacing tool shows one Padding slider); false: each is set on its own. */
     val marginsLinked: Boolean = true,
     val panel: FlexPanel = FlexPanel.FILLED,
     val panelColor: Int = FlexPalettes.Midnight.panel,
@@ -302,6 +427,8 @@ data class FlexStyle(
     val panelBorderWidth: Int = 0,
     val panelBorderColor: Int = FlexPalettes.Midnight.accent,
     val panelBorderKind: BorderKind = BorderKind.OUTLINE,
+    /** Panel outlines and separator lines drawn dashed with dashes (and gaps) this long in card pixels; 0 is a solid line. */
+    val panelBorderDash: Int = 0,
     val cardRadius: Int = 0,
     val borderWidth: Int = 0,
     val borderColor: Int = FlexPalettes.Midnight.accent,
@@ -320,7 +447,20 @@ data class FlexStyle(
     val moduleScaleSet: Boolean = false,
     val layoutMode: FlexLayoutMode = FlexLayoutMode.SPLIT,
     /** The poster style (see FlexPosterStyle.kt) that styles the text and adds decorations; null is Plain (none). An id nobody knows is Plain too. */
-    val posterStyleId: String? = null
+    val posterStyleId: String? = null,
+    /**
+     * The look's base colour, as the app's themes have one: null shows the colours as they are (the design). Set, every
+     * colour of the look (background, gradients and pattern tints, text, accent, panels, borders) is shown recoloured
+     * from [baseRef] to this base in the [baseShade] way (ColorEngine.recolor / shadeOf), greys tinted when [baseTintGreys].
+     * The stored colours stay the design; see [shown].
+     */
+    val baseColor: Int? = null,
+    /** The colour of the design the base replaces (set when a base is first picked: the accent at that moment). */
+    val baseRef: Int = FlexPalettes.Midnight.accent,
+    val baseShade: ContrastShade = ContrastShade.TONE,
+    val baseTintGreys: Boolean = true,
+    /** How strong the scrim under text laid on a photo is (0..1; the darkest part of the gradient, ~0.45 by default). */
+    val scrim: Float = 0.45f
 ) {
     /**
      * The air a title keeps above it when it is the first tile at the top edge: about half the card padding,
@@ -344,7 +484,7 @@ data class FlexStyle(
             bgGradient = null, bgPatterns = emptyList(),
             textColor = p.text, accent = p.accent,
             panel = plain.panel, panelColor = p.panel, panelAlpha = plain.panelAlpha, panelFill = FillStyle.Plain,
-            panelBorderWidth = 0, panelBorderColor = p.accent, panelBorderKind = plain.panelBorderKind,
+            panelBorderWidth = 0, panelBorderColor = p.accent, panelBorderKind = plain.panelBorderKind, panelBorderDash = 0, baseColor = null,
             borderWidth = 0, borderColor = p.accent, borderKind = plain.borderKind
         )
     }
@@ -382,11 +522,16 @@ fun FlexStyle.withThemeOf(theme: FlexStyle): FlexStyle = copy(
     panelBorderWidth = theme.panelBorderWidth,
     panelBorderColor = theme.panelBorderColor,
     panelBorderKind = theme.panelBorderKind,
+    panelBorderDash = theme.panelBorderDash,
     cardRadius = theme.cardRadius,
     borderWidth = theme.borderWidth,
     borderColor = theme.borderColor,
     borderKind = theme.borderKind,
-    lineTaper = theme.lineTaper
+    lineTaper = theme.lineTaper,
+    baseColor = theme.baseColor,
+    baseRef = theme.baseRef,
+    baseShade = theme.baseShade,
+    baseTintGreys = theme.baseTintGreys
 )
 
 /**
@@ -441,15 +586,20 @@ enum class FlexBlockType(
     WORKOUT_PLAN("Workout plan", listOf("Detailed", "Compact"), "Show targets", true, FlexBlockClass.TEXT),
     GRAPH("Graph", listOf("Standard"), "Show axis labels", false, FlexBlockClass.DRAWABLE),
     DAY_NOTE("Day note", listOf("Quote", "Plain"), "Show date", false, FlexBlockClass.TEXT),
-    PHOTO("Photo", listOf("Rounded", "Circle", "Full width"), null, false, FlexBlockClass.DRAWABLE),
+    PHOTO("Photo", listOf("Rounded", "Circle", "Full width", "Background"), null, false, FlexBlockClass.DRAWABLE),
     TEXT("Text", listOf("Plain", "Quote", "Big"), null, false, FlexBlockClass.TEXT),
     CALENDAR("Calendar", listOf("Numbers", "Dots"), "Show weekdays", false, FlexBlockClass.DRAWABLE),
-    MODEL("3D model", listOf("Plain", "On a panel"), null, false, FlexBlockClass.DRAWABLE)
+    MODEL("3D model", listOf("Plain", "On a panel"), null, false, FlexBlockClass.DRAWABLE),
+    /**
+     * Before / after: a container card. The cards inside it ([FlexBlock.parent] = its id) are drawn twice in its one tile,
+     * for the before and the after window of its own [FlexBlock.time] / [FlexBlock.pair] rules, never as tiles of their own.
+     */
+    COMPARE("Before / after", listOf("Standard"), "Show change", false, FlexBlockClass.STATISTIC)
 }
 
 /** The groups the Add screen lists card types under, in this order; a group with no types is hidden. */
 enum class FlexCategory(val label: String) {
-    GENERAL("General"), NUTRITION("Nutrition"), WORKOUT("Workout"),
+    COMPARE("Compare"), GENERAL("General"), NUTRITION("Nutrition"), WORKOUT("Workout"),
     BODY("Body"), DRAWABLES("Drawables"), STREAKS("Streaks")
 }
 
@@ -459,6 +609,7 @@ val FlexBlockType.category: FlexCategory
         FlexBlockType.WORKOUT_STATS, FlexBlockType.EXERCISES, FlexBlockType.WORKOUT_PLAN -> FlexCategory.WORKOUT
         FlexBlockType.GRAPH, FlexBlockType.CALENDAR, FlexBlockType.PHOTO, FlexBlockType.MODEL -> FlexCategory.DRAWABLES
         FlexBlockType.STREAKS -> FlexCategory.STREAKS
+        FlexBlockType.COMPARE -> FlexCategory.COMPARE
     }
 
 /**
@@ -525,8 +676,6 @@ data class FlexBlock(
     val text: String = "",
     /** The block's detail switch, see [FlexBlockType.flagLabel]. */
     val flag: Boolean = true,
-    /** How big the block's content is drawn next to the others: 1 = natural, 0.5 to 2 (with the module size). */
-    val size: Float = 1f,
     /** Where the content sits inside the block's tile, across and down. Every tile has its own. */
     val hAlign: FlexAlign = FlexAlign.START,
     val vAlign: FlexVAlign = FlexVAlign.TOP,
@@ -544,6 +693,16 @@ data class FlexBlock(
     val cropT: Float = 0f,
     val cropR: Float = 1f,
     val cropB: Float = 1f,
+    /**
+     * PHOTO: the picture turned this many quarter turns clockwise (0..3), then mirrored ([photoFlipH]), then tilted
+     * [photoStraighten] degrees clockwise (-45..45) and zoomed just enough that no corner shows. Crop, zoom and move apply
+     * to the picture as it looks after these (its turned size: a quarter turn swaps its width and height).
+     */
+    val photoTurns: Int = 0,
+    val photoStraighten: Float = 0f,
+    val photoFlipH: Boolean = false,
+    /** PHOTO: the picture's light, colour and effects (see [FlexPhotoAdjust]); neutral = as it is. */
+    val photoAdjust: FlexPhotoAdjust = FlexPhotoAdjust(),
     /**
      * Free mode ([FlexLayoutMode.FREE]): the block's box on the card, in card pixels from the card's top left corner.
      * [freeW] 0 or less: not placed yet (it is put below the others).
@@ -574,11 +733,48 @@ data class FlexBlock(
      * say): on a tiled poster they are always neighbours in one row or one column, whichever the tiling engine picks
      * (see TileLock), and they show the same session. Free mode places every card by hand and ignores it.
      */
-    val group: Int = 0
+    val group: Int = 0,
+    /** List and statistic cards: how their entries share the tile (see [FlexSpacing]). */
+    val spacing: FlexSpacing = FlexSpacing.PACKED,
+    /** Where the card sits on the poster's height (see [FlexPin]). */
+    val pin: FlexPin = FlexPin.AUTO,
+    /**
+     * True: this card is laid on top of the nearest PHOTO card before it in the card order (inside that photo's tile,
+     * stacked at the photo's bottom unless [pin] says TOP or MIDDLE), with a scrim behind it for legibility. Ignored when
+     * there is no photo card before it, or that photo is the poster backdrop (then every card is on it anyway).
+     */
+    val overlay: Boolean = false,
+    /**
+     * COMPARE: its rules (sides, grouping, labels). On other cards it is internal: set only by the engine / loaders for a card
+     * inside a Before / after container (they copy the container's rules); never set by the person.
+     */
+    val pair: FlexPair? = null,
+    /** 0: a card of the poster. Otherwise the id of the Before / after (COMPARE) card this card sits inside. */
+    val parent: Int = 0,
+    /**
+     * Where a card smaller than its cell sits in it, as the fraction of the free room above it (0 top .. 1 bottom), set from
+     * where the person dropped it; below 0: not dropped yet (the engine decides). The card keeps its natural height when the
+     * cell is much taller than it needs instead of stretching to fill.
+     */
+    val cellY: Float = -1f,
+    /**
+     * [FlexPlacement.FREE_FLOAT]: in Tiles / Flow the card is not part of the tiling: it sits in its own box ([freeX], [freeY], [freeW], [freeH], card
+     * pixels, as in Free mode) above the other cards, which are tiled in the room it leaves. Free mode places every card by hand and ignores it.
+     */
+    val placement: FlexPlacement = FlexPlacement.RULED
 ) {
     /** Free mode: whether the block has a box of its own yet. */
     val placed: Boolean get() = freeW > 0f && freeH > 0f
+
+    /** A card of the poster that floats (see [placement]); a card inside a Before / after container never does. */
+    val floats: Boolean get() = placement == FlexPlacement.FREE_FLOAT && parent == 0
+
+    /** Whether the card can be set to float: a card of the poster, not the backdrop photo (which is the poster itself). */
+    fun canFloat(): Boolean = parent == 0 && !(type == FlexBlockType.PHOTO && variant == FLEX_PHOTO_BACKGROUND_VARIANT)
 }
+
+/** How a card is placed in Tiles / Flow: [RULED] is part of the tiling (as before); [FREE_FLOAT] is moved freely and the other cards make room (see [FlexBlock.placement]). */
+enum class FlexPlacement(val label: String) { RULED("In the layout"), FREE_FLOAT("Free placement") }
 
 /** The locked groups among [blocks] (two cards or more each), as card ids in list order: what [FlexBlock.group] ties together. */
 fun flexGroups(blocks: List<FlexBlock>): List<List<Int>> =
@@ -754,6 +950,18 @@ data class FlexContent(
     /** The content the card with this id reads: its own part, else this content. */
     fun forBlock(id: Int): FlexContent = parts[id] ?: this
 
+    /**
+     * The "before" side of before / after card [id] ([FlexBlock.pair]): kept in [parts] under the negative id. Null when the
+     * loader has not filled it (the card then draws its before side empty).
+     */
+    fun beforeFor(id: Int): FlexContent? = parts[-id]
+
+    /**
+     * Point [k] (0 = the newest, the after side; 1 = the before side; 2 and more the earlier points of a timeline) of container or card [id]: the keys
+     * of [flexPointKey]. Null when the loader has not filled it.
+     */
+    fun pointFor(id: Int, k: Int): FlexContent? = parts[flexPointKey(id, k)]
+
     /** True when a block of [type] has something to show here. */
     fun has(type: FlexBlockType): Boolean = when (type) {
         FlexBlockType.HEADER, FlexBlockType.TEXT, FlexBlockType.PHOTO -> true
@@ -765,6 +973,8 @@ data class FlexContent(
         FlexBlockType.DAY_NOTE -> dayNote.isNotBlank()
         FlexBlockType.CALENDAR -> calendars.isNotEmpty()
         FlexBlockType.MODEL -> modelUri != null
+        // A container shows whatever its inside cards show; the painter asks them.
+        FlexBlockType.COMPARE -> true
     }
 
     /** The items a person can pick between for [type], as (key, label). Empty when the block is not pickable. */
