@@ -74,6 +74,11 @@ fun Card(
     val border = style.edge(style.cardBorder, style.cardBorderLine)
     val line = style.underline(style.cardBorder, style.cardBorderLine, style.cardCorner.dp)
     val fill = style.fill(if (highlight) ThemeColor.HIGHLIGHT else ThemeColor.CARD)
+    // Strongly rounded corners cut into the content: give it the extra room they need (0 at ordinary radii).
+    val extra = com.ashrdev.aznd.ui.theme.cornerExtraPad(style.cardCorner.dp)
+    val body: @Composable ColumnScope.() -> Unit = {
+        if (extra > 0.dp) Column(Modifier.padding(extra)) { content() } else content()
+    }
     if (colors == null && !fill.isPlain) {
         // The card itself is see-through; the fill is painted behind it.
         val shape = CardDefaults.shape
@@ -85,7 +90,7 @@ fun Card(
                 contentColor = if (highlight) style.onHighlight else style.onCard
             ),
             border = border,
-            content = content
+            content = body
         )
     } else {
         androidx.compose.material3.Card(
@@ -96,7 +101,7 @@ fun Card(
                 CardDefaults.cardColors()
             },
             border = border,
-            content = content
+            content = body
         )
     }
 }
@@ -190,7 +195,8 @@ fun OutlinedTextField(
     val style = LocalAzndStyle.current
     val width = style.fieldBorder
     val cardFill = style.fill(ThemeColor.CARD)
-    val shape = OutlinedTextFieldDefaults.shape
+    // Capped so the label and text (16 dp in) never meet a strongly rounded corner.
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape((style.cardCorner * 0.67f).coerceAtMost(20f).dp)
 
     val underline = style.fieldBorderLine && width > 0.dp
     // Material's own field hides the label inside an empty box, so a display value needs the hand-built one.
@@ -236,6 +242,7 @@ fun OutlinedTextField(
         keyboardActions = keyboardActions,
         textStyle = textStyle,
         trailingIcon = trailingIcon,
+        shape = shape,
         colors = colors
     )
 }
@@ -389,6 +396,14 @@ fun AlertDialog(
     properties: DialogProperties = DialogProperties()
 ) {
     val fill = LocalAzndStyle.current.fill(ThemeColor.CARD)
+    // Dialog corners are the large shape; its content gets the room a strong rounding needs.
+    val extra = com.ashrdev.aznd.ui.theme.cornerExtraPad((LocalAzndStyle.current.cardCorner * 1.33f).dp, basePad = 16.dp)
+    fun pad(c: @Composable (() -> Unit)?): @Composable (() -> Unit)? =
+        if (c == null || extra <= 0.dp) c else ({ Box(Modifier.padding(horizontal = extra)) { c() } })
+    val title = pad(title)
+    val text = pad(text)
+    val confirmButton: @Composable () -> Unit = pad(confirmButton)!!
+    val dismissButton = pad(dismissButton)
     if (fill.isPlain) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = onDismissRequest,

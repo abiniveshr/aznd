@@ -186,9 +186,7 @@ internal fun WidgetRow(
 
 @Composable
 private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        for (o in options) FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) })
-    }
+    com.ashrdev.aznd.ui.common.ChoiceDropdown("", options, selected, label, onPick)
 }
 
 private class StreakChoice(val label: String, val rank: Int, val streakId: Long)

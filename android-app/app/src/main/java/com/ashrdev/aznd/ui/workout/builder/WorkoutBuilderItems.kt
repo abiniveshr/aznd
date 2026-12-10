@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -266,19 +270,15 @@ private fun SetRowLine(
                     row = row,
                     seconds = exercise?.type == ExerciseType.TIME_HELD,
                     onText = { actions.onTargetText(row.id, it) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.width(128.dp)
                 )
-            } else {
-                Box(modifier = Modifier.weight(1f))
             }
-            IconButton(onClick = { actions.onDuplicate(row.id) }, modifier = Modifier.size(SmallIcon)) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate")
-            }
-            IconButton(onClick = { actions.onDelete(row.id) }, modifier = Modifier.size(SmallIcon)) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
-            }
+            // One compact field, then the rest of the width: copy and delete live in the overflow menu.
+            Spacer(Modifier.weight(1f))
             RowMenu(
                 row = row,
+                onDuplicate = { actions.onDuplicate(row.id) },
+                onDelete = { actions.onDelete(row.id) },
                 onSuperset = { actions.onSuperset(row.id) },
                 onDrop = { actions.onDrop(row.id) },
                 onTag = { actions.onTag(row.id, it) }
@@ -290,27 +290,43 @@ private fun SetRowLine(
 @Composable
 private fun TargetField(row: SetRow, seconds: Boolean, onText: (String) -> Unit, modifier: Modifier) {
     var text by remember(row.id) { mutableStateOf(formatTarget(row.targetMin, row.targetMax)) }
-    OutlinedTextField(
-        value = text,
-        onValueChange = {
-            text = it
-            onText(it)
-        },
-        label = { Text(if (seconds) "Target s" else "Target reps") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-        modifier = modifier.padding(end = Space.xs)
-    )
+    // Compact inline field: a small caption and a 36 dp box, not a 56 dp outlined form field per set.
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text(if (seconds) "Sec" else "Reps", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.text.BasicTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                onText(it)
+            },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+            decorationBox = { inner ->
+                Box(
+                    Modifier
+                        .heightIn(min = 40.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                        .padding(horizontal = Space.md),
+                    contentAlignment = Alignment.CenterStart
+                ) { inner() }
+            }
+        )
+    }
 }
 
 @Composable
-private fun RowMenu(row: SetRow, onSuperset: () -> Unit, onDrop: () -> Unit, onTag: (SetTag?) -> Unit) {
+private fun RowMenu(row: SetRow, onDuplicate: () -> Unit, onDelete: () -> Unit, onSuperset: () -> Unit, onDrop: () -> Unit, onTag: (SetTag?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(SmallIcon)) {
             Icon(Icons.Default.MoreVert, contentDescription = "More")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Duplicate") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { open = false; onDuplicate() })
+            DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { open = false; onDelete() })
             DropdownMenuItem(text = { Text("Superset") }, onClick = { open = false; onSuperset() })
             DropdownMenuItem(text = { Text("Drop set") }, onClick = { open = false; onDrop() })
             // Drop sets belong to the set above them and carry no flag of their own.

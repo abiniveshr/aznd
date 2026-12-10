@@ -15,6 +15,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import com.ashrdev.aznd.ui.common.ScreenScaffold
@@ -87,13 +88,17 @@ fun PerformanceScreen(
                         modifier = Modifier.padding(Space.lg),
                         verticalArrangement = Arrangement.spacedBy(Space.sm)
                     ) {
-                        Text(
-                            when (patterns) {
+                        LearnMore(
+                            summary = when (patterns) {
+                                PatternMode.BAKED -> "Smoothest and easiest on battery; keeps images in memory and storage."
+                                PatternMode.LIVE -> "Instant changes and no storage; uses more battery and graphics power."
+                                PatternMode.OFF -> "No patterns drawn: the lightest option, best for older phones."
+                            },
+                            detail = when (patterns) {
                                 PatternMode.BAKED -> BAKED_TEXT
                                 PatternMode.LIVE -> LIVE_TEXT
                                 PatternMode.OFF -> OFF_TEXT
-                            },
-                            style = MaterialTheme.typography.bodyMedium
+                            }
                         )
                         if (patterns == PatternMode.BAKED) {
                             val bytes by produceState(0L, patterns) {
@@ -116,11 +121,12 @@ fun PerformanceScreen(
                     onSelect = { PerformanceStore.setBodyModel(BodyModelMode.entries[it]) }
                 )
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        if (bodyModel == BodyModelMode.THREE_D) THREE_D_TEXT else TWO_D_TEXT,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(Space.lg)
-                    )
+                    Column(Modifier.padding(Space.lg)) {
+                        LearnMore(
+                            summary = if (bodyModel == BodyModelMode.THREE_D) "A 3D model you can turn and zoom; the most graphics power." else "A flat drawing; opens instantly, far lighter.",
+                            detail = if (bodyModel == BodyModelMode.THREE_D) THREE_D_TEXT else TWO_D_TEXT
+                        )
+                    }
                 }
             }
         }
@@ -138,5 +144,16 @@ private fun ChoiceRow(options: List<String>, selected: Int, onSelect: (Int) -> U
                 shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size)
             ) { Text(label) }
         }
+    }
+}
+
+/** One line of what the option means, with the long explanation one tap away. */
+@Composable
+private fun LearnMore(summary: String, detail: String) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Text(summary, style = MaterialTheme.typography.bodyMedium)
+        if (open) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.material3.TextButton(onClick = { open = !open }) { Text(if (open) "Show less" else "Learn more") }
     }
 }

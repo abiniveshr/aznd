@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
+import com.ashrdev.aznd.ui.common.horizontalEdgeFade
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -165,7 +166,10 @@ fun AppearanceThemePage(bottomPadding: Dp, onCreated: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         Box(modifier = Modifier.padding(horizontal = Space.lg)) { SectionTitle("Themes") }
+        val themeRow = androidx.compose.foundation.lazy.rememberLazyListState()
         LazyRow(
+            state = themeRow,
+            modifier = Modifier.horizontalEdgeFade(themeRow),
             contentPadding = PaddingValues(horizontal = Space.lg),
             horizontalArrangement = Arrangement.spacedBy(Space.md)
         ) {

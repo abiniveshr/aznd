@@ -175,6 +175,8 @@ data class ThemeSettings(
     val borderTaper: TaperLine = TaperLine(),
     /** Cards inside cards (the workout's set tiles): see [InnerCardStyle]. */
     val innerCard: InnerCardStyle = InnerCardStyle(),
+    /** Calendar and graph looks. */
+    val elements: ElementStyles = ElementStyles(),
     /** How a theme that follows a base colour makes its shades from it (Mono uses [shade]). */
     val templateShade: ContrastShade = ContrastShade.TONE,
     val light: Palette = DefaultLightPalette,
@@ -257,6 +259,7 @@ fun ThemeSettings.toJson(): String = JSONObject().apply {
     put("filledButtonBorderLine", filledButtonBorderLine)
     put("borderTaper", borderTaper.toJson())
     put("innerCard", innerCard.toJson())
+    put("elements", elements.toJson())
     put("templateShade", templateShade.name)
     put("light", light.toJson())
     put("dark", dark.toJson())
@@ -303,6 +306,7 @@ fun themeFromJson(text: String): ThemeSettings {
         filledButtonBorderLine = o.optBoolean("filledButtonBorderLine", d.filledButtonBorderLine),
         borderTaper = taperLineFromJson(o.optJSONObject("borderTaper")),
         innerCard = innerCardFromJson(o.optJSONObject("innerCard")),
+        elements = ElementStyles.fromJson(o.optJSONObject("elements")),
         templateShade = ContrastShade.entries.firstOrNull { it.name == o.optString("templateShade") } ?: d.templateShade,
         light = paletteFrom(o.optJSONObject("light"), d.light),
         dark = paletteFrom(o.optJSONObject("dark"), d.dark),

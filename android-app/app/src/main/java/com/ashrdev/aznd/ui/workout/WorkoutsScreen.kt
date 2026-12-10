@@ -113,7 +113,7 @@ fun WorkoutsScreen(
                 TextButton(onClick = {
                     blockedDialog = false
                     if (running != null) onOpenSession(running.workoutId)
-                }) { Text("Resume") }
+                }) { Text("Go to session") }
             },
             dismissButton = {
                 TextButton(onClick = { blockedDialog = false }) { Text("Cancel") }
@@ -141,7 +141,7 @@ fun WorkoutsScreen(
         pageTitle = { page ->
             when (page) {
                 PAGE_EXERCISES -> "Exercises"
-                PAGE_SPLIT -> "Workout Split"
+                PAGE_SPLIT -> "Workout split"
                 else -> "Workouts"
             }
         },
@@ -308,6 +308,18 @@ private fun ViewPage(
                             .fillMaxWidth()
                             .clickable { onOpenWorkout(item.workout.id) }
                     ) {
+                        val stacked = com.ashrdev.aznd.ui.common.isLargeText()
+                        val startButton: @Composable () -> Unit = {
+                            Button(
+                                onClick = { onStart(item) },
+                                enabled = item.exercises.isNotEmpty()
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                Spacer(Modifier.width(Space.xs))
+                                Text(if (isRunning) "Resume" else "Start", maxLines = 1)
+                            }
+                        }
+                        // Large text: the Start button drops under the name so the name and its counts keep their width.
                         Row(
                             modifier = Modifier
                                 .dragReorderOnLongPress(reorder, item.workout.id)
@@ -315,22 +327,18 @@ private fun ViewPage(
                                 .padding(start = Space.lg, top = Space.lg, bottom = Space.lg, end = Space.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                                 Text(item.workout.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     "${item.exercises.size} exercises · ${item.exercises.sumOf { it.sets.size }} sets",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (stacked) startButton()
                             }
-                            Spacer(Modifier.width(Space.sm))
-                            Button(
-                                onClick = { onStart(item) },
-                                enabled = item.exercises.isNotEmpty()
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                Spacer(Modifier.width(Space.xs))
-                                Text(if (isRunning) "Resume" else "Start")
+                            if (!stacked) {
+                                Spacer(Modifier.width(Space.sm))
+                                startButton()
                             }
                             PresetMenu(
                                 onRename = { renaming = item },

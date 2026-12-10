@@ -32,6 +32,7 @@ data class ThemeLook(
     val filledButtonBorderLine: Boolean,
     val borderTaper: TaperLine,
     val innerCard: InnerCardStyle = InnerCardStyle(),
+    val elements: ElementStyles = ElementStyles(),
     /** How the theme makes its shades from the base colour, when it follows one. */
     val templateShade: ContrastShade = ContrastShade.TONE
 )
@@ -540,6 +541,7 @@ object ThemeLibrary {
         put("filledButtonBorderLine", filledButtonBorderLine)
         put("borderTaper", borderTaper.toJson())
         put("innerCard", innerCard.toJson())
+        put("elements", elements.toJson())
         put("templateShade", templateShade.name)
     }
 
@@ -561,6 +563,7 @@ object ThemeLibrary {
             filledButtonBorderLine = o.optBoolean("filledButtonBorderLine", fb.filledButtonBorderLine),
             borderTaper = if (o.has("borderTaper")) taperLineFromJson(o.optJSONObject("borderTaper")) else fb.borderTaper,
             innerCard = if (o.has("innerCard")) innerCardFromJson(o.optJSONObject("innerCard")) else fb.innerCard,
+            elements = if (o.has("elements")) ElementStyles.fromJson(o.optJSONObject("elements")) else fb.elements,
             templateShade = ContrastShade.entries.firstOrNull { it.name == o.optString("templateShade") } ?: fb.templateShade
         )
     }

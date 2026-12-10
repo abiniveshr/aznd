@@ -285,8 +285,7 @@ object ColorEngine {
     ): IntArray {
         val out = IntArray(SIZE) { i -> if (follow[i]) shadeOf(design[i], base, ref, tintGreys, mode) else design[i] }
         if (follow.any { it }) {
-            out[BUTTON] = ensureContrast(out[BUTTON], out[BACKGROUND], ACCENT_CONTRAST)
-            out[OUTLINE] = ensureContrast(out[OUTLINE], out[BACKGROUND], ACCENT_CONTRAST)
+            enforceSteps(out, follow)
         }
         return out
     }
@@ -300,6 +299,7 @@ object ColorEngine {
         out[BUTTON] = ensureContrast(dark[BUTTON], bg, ACCENT_CONTRAST)
         out[OUTLINE] = ensureContrast(out[OUTLINE], bg, ACCENT_CONTRAST)
         out[TEXT] = ensureContrastAll(out[TEXT], intArrayOf(bg, out[CARD], out[TOP_BAR], out[BOTTOM_BAR]), TEXT_CONTRAST)
+        enforceSteps(out, BooleanArray(SIZE) { it != BACKGROUND && it != BUTTON })
         return out
     }
 
@@ -349,13 +349,55 @@ object ColorEngine {
         return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
+    /** Smallest tonal distance (Oklab deltaE) between roles that must read as different surfaces / marks. */
+    const val MIN_SURFACE_STEP = 0.025
+    const val MIN_ROLE_STEP = 0.07
+
+    /**
+     * Moves [color] away from [from] in lightness, keeping hue and chroma, until the two are at least [minDelta] apart
+     * (deltaE). A colour that is already far enough is returned as it is. Used so derived roles can never collapse
+     * onto each other, whatever the base colour.
+     */
+    fun separate(color: Int, from: Int, minDelta: Double, awayFrom: Int = from): Int {
+        if (deltaE(withAlpha(color, 255), withAlpha(from, 255)) >= minDelta) return color
+        val alpha = alphaOf(color)
+        val c = toOklch(color)
+        val lf = lightness(withAlpha(awayFrom, 255))
+        val up = if (abs(c[0] - lf) < 1e-4) lf < 0.5 else c[0] > lf
+        var l = c[0]
+        repeat(200) {
+            l += if (up) L_STEP else -L_STEP
+            if (l <= 0.0 || l >= 1.0) return fromOklch(l.coerceIn(0.0, 1.0), c[1], c[2], alpha)
+            val t = fromOklch(l, c[1], c[2], alpha)
+            if (deltaE(withAlpha(t, 255), withAlpha(from, 255)) >= minDelta) return t
+        }
+        return color
+    }
+
+    /**
+     * True for a base that has too little colour (white, greys, near-black) for saturation shading to make shades:
+     * every shade would come out the same. Those are shaded by lightness instead.
+     */
+    fun isDegenerateBase(base: Int): Boolean {
+        val hsv = toHsv(withAlpha(base, 255))
+        return hsv[1] < 0.12 || hsv[2] < 0.25
+    }
+
     fun monoShade(base: Int, k: Double, bySaturation: Boolean): Int {
         val opaque = withAlpha(base, 255)
-        return if (bySaturation) {
-            val hsv = toHsv(opaque)
-            fromHsv(hsv[0], hsv[1] * k, hsv[2])
-        } else {
-            mixToward(BLACK, opaque, k)
+        val lb = lightness(opaque)
+        return when {
+            // Near-black base: black-to-base shades are all black, so go by lightness (the base's hue, if it has one).
+            lb < 0.35 -> {
+                val o = toOklch(opaque)
+                fromOklch(k * 0.8, max(o[1], if (o[1] > NEUTRAL_CHROMA) 0.03 else 0.0).coerceAtMost(0.12), o[2])
+            }
+            bySaturation && !isDegenerateBase(base) -> {
+                val hsv = toHsv(opaque)
+                fromHsv(hsv[0], hsv[1] * k, hsv[2])
+            }
+            // Opacity over black; white and greys (saturation has nothing to take away) fall back to this.
+            else -> mixToward(BLACK, opaque, k)
         }
     }
 
@@ -363,14 +405,40 @@ object ColorEngine {
         val out = IntArray(SIZE) { BLACK }
         out[TEXT] = WHITE
         out[BUTTON] = ensureContrast(withAlpha(base, 255), BLACK, ACCENT_CONTRAST)
-        out[HIGHLIGHT] = monoShade(base, MONO_HIGHLIGHT, bySaturation)
+        out[HIGHLIGHT] = separate(monoShade(base, MONO_HIGHLIGHT, bySaturation), BLACK, MIN_ROLE_STEP + 0.05)
         var k = MONO_OUTLINE
         var outline = monoShade(base, k, bySaturation)
         while (contrast(outline, BLACK) < ACCENT_CONTRAST + 0.1 && k < 1.0) {
             k = min(1.0, k + 0.01)
             outline = monoShade(base, k, bySaturation)
         }
+        outline = ensureContrast(outline, BLACK, ACCENT_CONTRAST)
+        // The outline must stay apart from the highlight fill and from the button (brighter than both on black).
+        outline = separate(outline, out[HIGHLIGHT], MIN_ROLE_STEP)
         out[OUTLINE] = ensureContrast(outline, BLACK, ACCENT_CONTRAST)
+        if (deltaE(out[BUTTON], out[OUTLINE]) < MIN_ROLE_STEP * 0.5) out[BUTTON] = separate(out[BUTTON], out[OUTLINE], MIN_ROLE_STEP * 0.5, BLACK)
         return out
+    }
+
+    /**
+     * Keeps the derived roles apart whatever the base colour: card, bars and highlight at least a step from the
+     * background (and the highlight from the cards), the button and outline at least 3:1 against the background.
+     * Only the roles in [follow] are touched; designed colours the user pinned stay as they are.
+     */
+    fun enforceSteps(c: IntArray, follow: BooleanArray) {
+        val bg = c[BACKGROUND]
+        if (follow[CARD]) c[CARD] = separate(c[CARD], bg, MIN_SURFACE_STEP)
+        if (follow[TOP_BAR]) c[TOP_BAR] = separate(c[TOP_BAR], bg, MIN_SURFACE_STEP * 0.6)
+        if (follow[BOTTOM_BAR]) c[BOTTOM_BAR] = separate(c[BOTTOM_BAR], bg, MIN_SURFACE_STEP * 0.6)
+        if (follow[HIGHLIGHT]) {
+            c[HIGHLIGHT] = separate(c[HIGHLIGHT], c[CARD], MIN_ROLE_STEP * 0.6, bg)
+            c[HIGHLIGHT] = separate(c[HIGHLIGHT], bg, MIN_ROLE_STEP * 0.6)
+        }
+        if (follow[BUTTON]) c[BUTTON] = ensureContrast(c[BUTTON], bg, ACCENT_CONTRAST)
+        if (follow[OUTLINE]) {
+            c[OUTLINE] = separate(c[OUTLINE], c[CARD], MIN_ROLE_STEP * 0.7, bg)
+            c[OUTLINE] = ensureContrast(c[OUTLINE], bg, ACCENT_CONTRAST)
+        }
+        if (follow[TEXT]) c[TEXT] = ensureContrastAll(c[TEXT], intArrayOf(bg, c[CARD], c[TOP_BAR], c[BOTTOM_BAR], c[HIGHLIGHT]), TEXT_CONTRAST)
     }
 }

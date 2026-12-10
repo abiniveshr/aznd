@@ -109,7 +109,9 @@ fun ScreenScaffold(
     val hasMainRow = subPages != null || third != null || extraActions.isNotEmpty()
     val clearance = bottomBarClearance(hasMainRow)
     val barHeight = bottomBarHeight(hasMainRow)
-    val trayTravelPx = with(density) { TabsHeight.toPx() }
+    val rail = isRailLayout()
+    val sideRail = if (rail && !imeVisible) railWidth(hasMainRow) else 0.dp
+    val trayTravelPx = if (rail) 0f else with(density) { TabsHeight.toPx() }
     // Where per-page chrome takes its swipe position from: the tabs, or a bare pager.
     val chromeCount = subPages?.pages?.size ?: pageCount
     val chromePosition = subPages?.position ?: pagePosition?.takeIf { pageCount > 0 }
@@ -122,10 +124,12 @@ fun ScreenScaffold(
     TrayBackStep(tray)
     val backArrow = rememberBackArrowAction(onBack)
 
+    // Landscape: the rail sits on the right edge at full height, so the page (top bar included) gives it its width.
+    Box(modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND)) {
     Scaffold(
-        // The screen's fill (gradient / pattern included) is painted by the modifier; Material's own
+        // The screen's fill (gradient / pattern included) is painted by the wrapper; Material's own
         // container is see-through, so its content colour is set by hand.
-        modifier = Modifier.themedFill(ThemeColor.BACKGROUND),
+        modifier = Modifier.padding(end = sideRail),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
@@ -140,10 +144,11 @@ fun ScreenScaffold(
                             subtitle = pageSubtitle
                         )
                     } else if (subtitle == null) {
-                        Text(title)
+                        // The title stops growing with the font and may use two lines, so it keeps its meaning at large text.
+                        CappedFont(1.0f) { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified) }
                     } else {
                         Column {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            CappedFont(1.0f) { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             Text(
                                 subtitle,
                                 style = MaterialTheme.typography.labelMedium,
@@ -194,20 +199,37 @@ fun ScreenScaffold(
                     trayTravelPx = trayTravelPx
                 )
 
-                TrayScrim(tray = tray, onDismiss = { scope.launch { tray.settleTo(0f) } })
-                ScreenBottomBar(
-                    onHome = onHome,
-                    tray = tray,
-                    onOpenSettings = onOpenSettings,
-                    third = third,
-                    extraActions = extraActions,
-                    settingsEnabled = settingsEnabled,
-                    manageDataEnabled = manageDataEnabled,
-                    subPages = subPages,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
+                if (!rail) {
+                    TrayScrim(tray = tray, onDismiss = { scope.launch { tray.settleTo(0f) } })
+                    ScreenBottomBar(
+                        onHome = onHome,
+                        tray = tray,
+                        onOpenSettings = onOpenSettings,
+                        third = third,
+                        extraActions = extraActions,
+                        settingsEnabled = settingsEnabled,
+                        manageDataEnabled = manageDataEnabled,
+                        subPages = subPages,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
             }
         }
+    }
+    if (rail && !imeVisible) {
+        TrayScrim(tray = tray, onDismiss = { scope.launch { tray.settleTo(0f) } })
+        ScreenBottomBar(
+            onHome = onHome,
+            tray = tray,
+            onOpenSettings = onOpenSettings,
+            third = third,
+            extraActions = extraActions,
+            settingsEnabled = settingsEnabled,
+            manageDataEnabled = manageDataEnabled,
+            subPages = subPages,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
+    }
     }
 }
 
@@ -290,9 +312,15 @@ private fun PrimaryButtonRow(actions: List<PrimaryAction>) {
                     .weight(1f)
                     .height(PrimaryButtonHeight)
             ) {
-                Icon(action.icon, contentDescription = null)
-                Spacer(modifier = Modifier.width(Space.sm))
-                Text(action.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                // Large text: the icon goes and the label may use two lines, so "New" / "Freestyle" never shrink to "Ne".
+                val large = isLargeText() || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
+                if (!large) {
+                    Icon(action.icon, contentDescription = null)
+                    Spacer(modifier = Modifier.width(Space.sm))
+                }
+                CappedFont(1.0f) {
+                    Text(action.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
             }
         }
     }

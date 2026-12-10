@@ -37,12 +37,12 @@ fun <T> DropdownField(
             Text(
                 if (label.isBlank()) valueText else "$label: $valueText",
                 modifier = Modifier.weight(1f),
-                maxLines = 1,
+                maxLines = if (isLargeText()) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ThemedMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(optionText(option)) },

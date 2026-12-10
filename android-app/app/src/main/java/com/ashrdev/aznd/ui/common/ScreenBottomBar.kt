@@ -3,6 +3,7 @@ package com.ashrdev.aznd.ui.common
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -55,6 +56,19 @@ fun ScreenBottomBar(
         }
         actions.isNotEmpty() -> {
             {
+              if (LocalBarRail.current) {
+                Column {
+                    actions.forEach { action ->
+                        RailTile(
+                            icon = action.icon,
+                            label = action.label,
+                            tint = if (action.enabled) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            onClick = if (action.enabled) action.onClick else null
+                        )
+                    }
+                }
+              } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -71,6 +85,7 @@ fun ScreenBottomBar(
                         )
                     }
                 }
+              }
             }
         }
         else -> null

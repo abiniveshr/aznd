@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -92,30 +94,53 @@ internal fun HistoryOverviewPage(
     var popupDay by rememberSaveable { mutableStateOf<String?>(null) }
     var graphOpen by rememberSaveable { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val gridBudget = (maxHeight - Space.lg - bottomPadding - HistoryStatsHeight - HistorySectionGap - HistoryCalendarHeaderHeight)
-            .coerceAtLeast(160.dp)
+    val calendar: @Composable (Dp) -> Unit = { gridBudget ->
+        ZoomCalendar(
+            decorate = { dayKey ->
+                if (dayKey in sessionsByDay) DayDecoration(fill = DayFill.Highlight) else DayDecoration.None
+            },
+            validMonths = validMonths,
+            state = calendarState,
+            // The page swipe is for reaching the list, so the chevrons page the calendar instead.
+            swipeNavigation = false,
+            maxGridHeight = gridBudget,
+            dayTooltip = { dayKey -> daySummary(sessionsByDay[dayKey].orEmpty()) },
+            onDayDoubleClick = { popupDay = it }
+        )
+    }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.lg, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(HistorySectionGap)
-        ) {
-            ZoomCalendar(
-                decorate = { dayKey ->
-                    if (dayKey in sessionsByDay) DayDecoration(fill = DayFill.Highlight) else DayDecoration.None
-                },
-                validMonths = validMonths,
-                state = calendarState,
-                // The page swipe is for reaching the list, so the chevrons page the calendar instead.
-                swipeNavigation = false,
-                maxGridHeight = gridBudget,
-                dayTooltip = { dayKey -> daySummary(sessionsByDay[dayKey].orEmpty()) },
-                onDayDoubleClick = { popupDay = it }
-            )
-            StatsGrid(stats, onOpenWeeklyGraph = { graphOpen = true })
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val availHeight = maxHeight
+        if (maxWidth > maxHeight && maxWidth >= 560.dp) {
+            // Landscape: the calendar on the left, the stats beside it, each scrolling on its own.
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.lg),
+                horizontalArrangement = Arrangement.spacedBy(Space.lg)
+            ) {
+                Column(Modifier.weight(1.4f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    calendar((availHeight - Space.lg - HistoryCalendarHeaderHeight).coerceAtLeast(240.dp))
+                    Spacer(Modifier.height(bottomPadding))
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    StatsGrid(stats, onOpenWeeklyGraph = { graphOpen = true })
+                    Spacer(Modifier.height(bottomPadding))
+                }
+            }
+        } else {
+            val gridBudget = (availHeight - Space.lg - bottomPadding - HistoryStatsHeight - HistorySectionGap - HistoryCalendarHeaderHeight)
+                .coerceAtLeast(160.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.lg, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(HistorySectionGap)
+            ) {
+                calendar(gridBudget)
+                StatsGrid(stats, onOpenWeeklyGraph = { graphOpen = true })
+            }
         }
     }
 

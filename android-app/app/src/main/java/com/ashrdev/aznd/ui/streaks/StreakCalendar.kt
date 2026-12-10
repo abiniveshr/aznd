@@ -52,6 +52,7 @@ fun StreakCalendar(
         monthRange(monthKeyOf(startDate), maxOf(currentMonth(), lastUpcoming ?: currentMonth()))
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(com.ashrdev.aznd.ui.calendar.LocalCalendarKind provides com.ashrdev.aznd.ui.theme.CalendarKind.STREAK) {
     ZoomCalendar(
         decorate = { day ->
             val inRun = day >= startDate && day <= today
@@ -80,6 +81,7 @@ fun StreakCalendar(
         onDayClick = onDayClick,
         modifier = modifier
     )
+    }
 }
 
 /** Key to the symbols used by [StreakCalendar]. */

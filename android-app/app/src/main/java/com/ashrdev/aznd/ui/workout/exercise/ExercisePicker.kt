@@ -1,7 +1,20 @@
 package com.ashrdev.aznd.ui.workout.exercise
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.domain.workout.displayName
+import com.ashrdev.aznd.ui.theme.Space
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,6 +77,41 @@ fun ExercisePicker(
                     go()
                 }
             }
+        )
+    }
+}
+
+/**
+ * The exercise as a header, not a form field: badge, the name (two lines allowed) with its muscles under it, and a Change
+ * button that opens the same search screen as [ExercisePicker].
+ */
+@Composable
+fun ExerciseHeaderPicker(
+    selected: Exercise?,
+    exercises: List<Exercise>,
+    onPick: (Exercise) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var open by remember { mutableStateOf(false) }
+    val openCustom = LocalOpenCustomExercise.current
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        if (selected != null) MuscleBadge(selected.primaryMuscle, selected.photoPath, size = 44.dp)
+        Column(Modifier.weight(1f).clickable { open = true }) {
+            Text(selected?.name ?: "Choose exercise", style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (selected != null) {
+                val muscles = (listOf(selected.primaryMuscle) + selected.secondaryMuscles).take(3).joinToString(", ") { it.displayName() }
+                Text(muscles, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        IconButton(onClick = { open = true }) { Icon(Icons.Default.SwapHoriz, contentDescription = "Change exercise") }
+    }
+    if (open) {
+        ExerciseSearchScreen(
+            selected = selected,
+            exercises = exercises,
+            onDismiss = { open = false },
+            onPick = { open = false; onPick(it) },
+            onAddCustom = openCustom?.let { go -> { open = false; go() } }
         )
     }
 }

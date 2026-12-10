@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -41,7 +42,8 @@ fun NutritionViewSwitch(view: NutritionView, onChange: (NutritionView) -> Unit, 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 48.dp)
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
             .clip(CircleShape)
             .background(cs.surfaceContainerHighest)
             .padding(4.dp)
@@ -57,13 +59,15 @@ fun NutritionViewSwitch(view: NutritionView, onChange: (NutritionView) -> Unit, 
                     .selectable(selected = selected, onClick = { onChange(v) }, role = Role.RadioButton),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    v.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                com.ashrdev.aznd.ui.common.CappedFont(1.15f) {
+                    Text(
+                        v.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }

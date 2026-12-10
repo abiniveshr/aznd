@@ -4,6 +4,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -196,59 +200,90 @@ private fun HistoryCalendarPage(
     var popupDay by rememberSaveable { mutableStateOf<String?>(null) }
     var graphOpen by rememberSaveable { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val gridBudget = (maxHeight - Space.lg - bottomPadding - HistoryStatsHeight - HistorySectionGap - HistoryCalendarHeaderHeight)
-            .coerceAtLeast(160.dp)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.lg, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(HistorySectionGap)
-        ) {
-            ZoomCalendar(
-                decorate = { dayKey ->
-                    when {
-                        dayKey !in sessionsByDay -> DayDecoration.None
-                        favorites.isFavorite(dayKey) -> DayDecoration(fill = DayFill.Highlight)
-                        else -> DayDecoration(outline = true)
-                    }
-                },
-                validMonths = validMonths,
-                state = calendarState,
-                // The page swipe is for reaching the other pages, so the chevrons page the calendar instead.
-                swipeNavigation = false,
-                maxGridHeight = gridBudget,
-                dayTooltip = { dayKey -> sessionCountLabel(sessionsByDay[dayKey]?.size ?: 0) },
-                onDayClick = { popupDay = it }
-            )
-            HistoryTileGrid(
-                topLeft = { tile ->
-                    StatTile(label = "Times done", value = sessions.size.toString(), modifier = tile)
-                },
-                topRight = { tile ->
-                    StatTile(
-                        label = "Average per week",
-                        value = GraphWindow.formatValue(stats.sessionsPerWeek),
-                        supporting = "tap for graph",
-                        modifier = tile.clickable { graphOpen = true }
-                    )
-                },
-                bottomLeft = { tile ->
-                    // Skipped days only exist once workouts belong to a split, which isn't
-                    // implemented yet (Freestyle too will be connectable to splits).
-                    StatTile(label = "Times skipped", value = "—", supporting = "needs a split", modifier = tile)
-                },
-                bottomRight = { tile ->
-                    StatTile(
-                        label = "Last done",
-                        value = lastDoneMillis?.let { lastDoneFormat.format(Date(it)) } ?: "—",
-                        supporting = lastDoneMillis?.let { relativeDayText(dayKeyOf(it)) },
-                        modifier = tile
-                    )
+    val calendar: @Composable (Dp) -> Unit = { gridBudget ->
+        ZoomCalendar(
+            decorate = { dayKey ->
+                when {
+                    dayKey !in sessionsByDay -> DayDecoration.None
+                    favorites.isFavorite(dayKey) -> DayDecoration(fill = DayFill.Highlight)
+                    else -> DayDecoration(outline = true)
                 }
-            )
+            },
+            validMonths = validMonths,
+            state = calendarState,
+            // The page swipe is for reaching the other pages, so the chevrons page the calendar instead.
+            swipeNavigation = false,
+            maxGridHeight = gridBudget,
+            dayTooltip = { dayKey -> sessionCountLabel(sessionsByDay[dayKey]?.size ?: 0) },
+            onDayClick = { popupDay = it }
+        )
+    }
+    val tiles: @Composable () -> Unit = {
+        HistoryTileGrid(
+            topLeft = { tile ->
+                StatTile(label = "Times done", value = sessions.size.toString(), modifier = tile)
+            },
+            topRight = { tile ->
+                StatTile(
+                    label = "Average per week",
+                    value = GraphWindow.formatValue(stats.sessionsPerWeek),
+                    supporting = "tap for graph",
+                    modifier = tile.clickable { graphOpen = true }
+                )
+            },
+            bottomLeft = { tile ->
+                // Skipped days only exist once workouts belong to a split, which isn't
+                // implemented yet (Freestyle too will be connectable to splits).
+                StatTile(label = "Times skipped", value = "—", supporting = "needs a split", modifier = tile)
+            },
+            bottomRight = { tile ->
+                StatTile(
+                    label = "Last done",
+                    value = lastDoneMillis?.let { lastDoneFormat.format(Date(it)) } ?: "—",
+                    supporting = lastDoneMillis?.let { relativeDayText(dayKeyOf(it)) },
+                    modifier = tile
+                )
+            }
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val availHeight = maxHeight
+        if (maxWidth > maxHeight && maxWidth >= 560.dp) {
+            // Landscape: the calendar on the left, the stats beside it, each scrolling on its own.
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.lg),
+                horizontalArrangement = Arrangement.spacedBy(Space.lg)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1.4f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                ) {
+                    calendar((availHeight - Space.lg - HistoryCalendarHeaderHeight).coerceAtLeast(240.dp))
+                    Spacer(Modifier.height(bottomPadding))
+                }
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                ) {
+                    tiles()
+                    Spacer(Modifier.height(bottomPadding))
+                }
+            }
+        } else {
+            val gridBudget = (maxHeight - Space.lg - bottomPadding - HistoryStatsHeight - HistorySectionGap - HistoryCalendarHeaderHeight)
+                .coerceAtLeast(160.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = HistorySidePadding, end = HistorySidePadding, top = Space.lg, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(HistorySectionGap)
+            ) {
+                calendar(gridBudget)
+                tiles()
+            }
         }
     }
 

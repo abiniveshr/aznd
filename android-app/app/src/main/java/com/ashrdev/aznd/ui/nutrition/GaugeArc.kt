@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
+import com.ashrdev.aznd.ui.theme.GraphKind
+import com.ashrdev.aznd.ui.theme.LocalAzndStyle
+import com.ashrdev.aznd.ui.theme.graphOf
 import androidx.compose.ui.unit.dp
 
 /**
@@ -41,6 +44,8 @@ fun GaugeArc(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val look = LocalAzndStyle.current.graphOf(GraphKind.GAUGE)
+    val customTrack = LocalAzndStyle.current.elements.graph(GraphKind.GAUGE).grid != null
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -61,7 +66,7 @@ fun GaugeArc(
                 val sweep = usable * seg.weight / totalWeight
                 if (sweep > 0f) {
                     drawArc(
-                        color = seg.color.copy(alpha = 0.22f),
+                        color = if (customTrack) look.grid else seg.color.copy(alpha = 0.22f),
                         startAngle = start,
                         sweepAngle = sweep,
                         useCenter = false,
@@ -108,7 +113,8 @@ fun RingGauge(
     strokeWidth: Dp = 4.dp,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
-    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val gl = LocalAzndStyle.current.graphOf(GraphKind.GAUGE)
+    val track = if (LocalAzndStyle.current.elements.graph(GraphKind.GAUGE).grid != null) gl.grid else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val stroke = strokeWidth.toPx()

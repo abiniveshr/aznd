@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -174,6 +175,28 @@ private fun MacrosVisual(totals: MacroTotals, goals: MacroGoals) {
 @Composable
 private fun MacroBarRow(label: String, eaten: Double, goal: Int, color: Color) {
     val fill = if (goal > 0) (eaten / goal).toFloat() else 0f
+    val large = com.ashrdev.aznd.ui.common.isLargeText()
+    val amountText: @Composable (Modifier) -> Unit = { m ->
+        Text(
+            amountWithUnit(if (goal > 0) "${n(eaten)} / $goal" else n(eaten), "g", MaterialTheme.colorScheme.onSurface),
+            style = MaterialTheme.typography.titleMedium.tabular(),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            modifier = m
+        )
+    }
+    val percentText: @Composable () -> Unit = {
+        Text(
+            if (goal > 0) "${(fill * 100).roundToInt()}%" else "",
+            style = MaterialTheme.typography.labelMedium.tabular(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.widthIn(min = 40.dp)
+        )
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 24.dp),
@@ -181,22 +204,12 @@ private fun MacroBarRow(label: String, eaten: Double, goal: Int, color: Color) {
             horizontalArrangement = Arrangement.spacedBy(Space.sm)
         ) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
-            Text(
-                amountWithUnit(if (goal > 0) "${n(eaten)} / $goal" else n(eaten), "g", MaterialTheme.colorScheme.onSurface),
-                style = MaterialTheme.typography.titleMedium.tabular(),
-                textAlign = TextAlign.End,
-                maxLines = 1
-            )
-            Text(
-                if (goal > 0) "${(fill * 100).roundToInt()}%" else "",
-                style = MaterialTheme.typography.labelMedium.tabular(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.width(40.dp)
-            )
+            // The name yields: the numbers keep their width, and at large text the amount drops to its own line.
+            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!large) amountText(Modifier)
+            percentText()
         }
+        if (large) amountText(Modifier.fillMaxWidth())
         ProgressBar(fill, color, thickness = 12.dp)
     }
 }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -80,16 +82,38 @@ internal fun AppearanceSection(title: String, info: String? = null, content: @Co
     }
 }
 
+/**
+ * A true segmented control for up to 3 short options that fit one row; anything else is one compact dropdown with the
+ * [label] and an optional (i) [info] beside it (never a wrapping row of uneven chips).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SegmentedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, label ->
-            SegmentedButton(
-                selected = selected == i,
-                onClick = { onSelect(i) },
-                shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size)
-            ) { Text(label) }
+internal fun SegmentedChoice(options: List<String>, selected: Int, label: String? = null, info: String? = null, onSelect: (Int) -> Unit) {
+    val fits = options.size <= 3 && options.sumOf { it.length } <= 22 && !com.ashrdev.aznd.ui.common.isLargeText()
+    if (!fits) {
+        com.ashrdev.aznd.ui.common.ChoiceDropdown(
+            label = label ?: "Option",
+            options = options.indices.toList(),
+            selected = selected.takeIf { it in options.indices },
+            optionText = { options[it] },
+            onSelect = onSelect,
+            info = info
+        )
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        if (label != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            if (info != null) com.ashrdev.aznd.ui.common.InfoButton(info, title = label, modifier = Modifier.size(48.dp))
+        }
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, text ->
+                SegmentedButton(
+                    selected = selected == i,
+                    onClick = { onSelect(i) },
+                    shape = SegmentedButtonDefaults.itemShape(index = i, count = options.size)
+                ) { Text(text, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+            }
         }
     }
 }

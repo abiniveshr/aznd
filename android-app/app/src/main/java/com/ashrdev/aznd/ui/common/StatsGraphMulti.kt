@@ -45,6 +45,9 @@ import com.ashrdev.aznd.domain.GraphSeries
 import com.ashrdev.aznd.domain.GraphStyle
 import com.ashrdev.aznd.domain.GraphWindow
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.theme.GraphKind
+import com.ashrdev.aznd.ui.theme.LocalAzndStyle
+import com.ashrdev.aznd.ui.theme.graphOf
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,13 +56,8 @@ private const val HIDDEN_SEP = "\u0001"
 
 /** The colours a series without its own colour picks from, by index (theme colours first). */
 @Composable
-internal fun graphSeriesColors(series: List<GraphSeries>): List<Color> {
-    val cs = MaterialTheme.colorScheme
-    val palette = listOf(
-        cs.primary, cs.tertiary,
-        Color(0xFFE5A23C), Color(0xFF4FB3A6), Color(0xFFD0607A), Color(0xFF7C8CDE), Color(0xFF9CC75B),
-        cs.secondary
-    )
+internal fun graphSeriesColors(series: List<GraphSeries>, kind: GraphKind = GraphKind.LAYERED): List<Color> {
+    val palette = LocalAzndStyle.current.graphOf(kind).series
     return series.mapIndexed { i, s -> s.color ?: palette[i % palette.size] }
 }
 
@@ -79,7 +77,7 @@ internal fun ColumnScope.MultiSeriesBody(
 ) {
     val series = mode.series
     val stacked = mode.style == GraphStyle.STACKED
-    val colors = graphSeriesColors(series)
+    val colors = graphSeriesColors(series, if (mode.style == GraphStyle.STACKED) GraphKind.STACKED else GraphKind.LAYERED)
     var hiddenRaw by rememberSaveable(mode.id) { mutableStateOf("") }
     val hidden = remember(hiddenRaw) { if (hiddenRaw.isEmpty()) emptySet() else hiddenRaw.split(HIDDEN_SEP).toSet() }
     val visible = remember(series, hidden) {
@@ -210,9 +208,10 @@ private fun MultiGraphCanvas(
     // Callers pass at least one x and one visible series; an empty list must not reach xs.last() / maxOf.
     if (xs.isEmpty() || visible.isEmpty()) return
     val measurer = rememberTextMeasurer()
-    val grid = MaterialTheme.colorScheme.outlineVariant
-    val refColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val labelStyle = TextStyle(fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val look = LocalAzndStyle.current.graphOf(if (stacked) GraphKind.STACKED else GraphKind.LAYERED)
+    val grid = look.grid
+    val refColor = look.axis
+    val labelStyle = TextStyle(fontSize = 10.sp, color = look.axis)
     val density = LocalDensity.current
     val n = xs.size
 
@@ -293,7 +292,7 @@ private fun MultiGraphCanvas(
                     acc += value
                     val yTop = yAt(acc)
                     drawRect(
-                        color = colors[i].copy(alpha = if (isSel) 1f else 0.7f),
+                        color = colors[i].copy(alpha = if (isSel) 1f else look.barOpacity),
                         topLeft = Offset(cx - half, yTop),
                         size = Size(half * 2, (yBottom - yTop).coerceAtLeast(1f))
                     )
@@ -305,7 +304,7 @@ private fun MultiGraphCanvas(
                     val h = half * (1f - 0.15f * k).coerceAtLeast(0.5f)
                     val top = yAt(v(i, x))
                     drawRoundRect(
-                        color = colors[i].copy(alpha = if (isSel) 1f else 0.75f),
+                        color = colors[i].copy(alpha = if (isSel) 1f else (look.barOpacity + 0.05f).coerceAtMost(1f)),
                         topLeft = Offset(cx - h, top),
                         size = Size(h * 2, (bottom - top).coerceAtLeast(1f)),
                         cornerRadius = CornerRadius(3.dp.toPx())

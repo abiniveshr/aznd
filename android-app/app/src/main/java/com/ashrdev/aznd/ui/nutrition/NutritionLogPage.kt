@@ -6,7 +6,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -220,7 +225,9 @@ fun NutritionLogPage(
         modifier = modifier
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // Landscape: the progress ring beside the meals card instead of above it.
+        val wide = maxWidth > maxHeight && maxWidth >= 560.dp
         // Two pages, one above the other (as on the workout Stats page): progress + meals, then the details.
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
             Column(Modifier.fillMaxSize()) {
@@ -243,6 +250,7 @@ fun NutritionLogPage(
                                 TextButton(onClick = onBackToToday, modifier = Modifier.heightIn(min = 48.dp)) { Text("Back to today") }
                             }
                         }
+                        val header: @Composable () -> Unit = {
                         LogSummaryHeader(
                             view = view,
                             onViewChange = onViewChange,
@@ -255,11 +263,10 @@ fun NutritionLogPage(
                             targets = targets,
                             onOpenNutrient = { detailId = it }
                         )
-                        Spacer(Modifier.height(Space.md))
-                        // The card's surface fills the page; its pieces (same colour) sit on top, so short days
-                        // still show one card down to the bottom.
+                        }
+                        val card: @Composable (Modifier) -> Unit = { cardModifier ->
                         Surface(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            modifier = cardModifier,
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
@@ -287,6 +294,17 @@ fun NutritionLogPage(
                                     }
                                 )
                             }
+                        }
+                        }
+                        if (wide) {
+                            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
+                                Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) { header() }
+                                card(Modifier.weight(1f).fillMaxHeight())
+                            }
+                        } else {
+                            header()
+                            Spacer(Modifier.height(Space.md))
+                            card(Modifier.weight(1f).fillMaxWidth())
                         }
                     }
                 } else {

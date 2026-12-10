@@ -39,19 +39,9 @@ fun TaperLineControls(line: TaperLine, color: Color, onChange: (TaperLine) -> Un
                     drawTaperLine(line, color, 0f, (size.height - t) / 2f, size.width, t)
                 }
         )
-        Text("Taper", style = MaterialTheme.typography.labelMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            TaperShape.entries.forEach { s ->
-                FilterChip(selected = line.shape == s, onClick = { onChange(line.copy(shape = s)) }, label = { Text(s.label) })
-            }
-        }
+        ChoiceDropdown("Taper", TaperShape.entries.toList(), line.shape, { it.label }, { onChange(line.copy(shape = it)) })
         if (line.shape != TaperShape.FLAT) {
-            Text("Taper region", style = MaterialTheme.typography.labelMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                TaperRegion.entries.forEach { r ->
-                    FilterChip(selected = line.region == r, onClick = { onChange(line.copy(region = r)) }, label = { Text(r.label) })
-                }
-            }
+            ChoiceDropdown("Taper region", TaperRegion.entries.toList(), line.region, { it.label }, { onChange(line.copy(region = it)) })
             PercentSlider("Taper from", line.from) { onChange(line.copy(from = it)) }
             PercentSlider("Taper to", line.to) { onChange(line.copy(to = it)) }
             PercentSlider("Taper starts at", line.start) { onChange(line.copy(start = it)) }

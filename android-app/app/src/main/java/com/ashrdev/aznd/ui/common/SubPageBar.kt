@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,6 +76,24 @@ fun SubPageTabs(bar: SubPageBar, modifier: Modifier = Modifier) {
     val style = LocalAzndStyle.current
     val count = bar.pages.size.coerceAtLeast(1)
 
+    if (LocalBarRail.current) {
+        // Landscape rail: the same tabs stacked vertically, highlight sliding down.
+        Box(modifier = modifier.width(RailTabWidth).height(RailTabHeight * count)) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(0, (bar.position() * RailTabHeight.toPx()).roundToInt()) }
+                    .size(RailTabWidth, RailTabHeight)
+                    .padding(Space.xs)
+                    .clip(style.buttonShape)
+                    .themedFill(ThemeColor.HIGHLIGHT)
+            )
+            Column {
+                bar.pages.forEachIndexed { index, page -> RailSubPageTab(bar, index, page) }
+            }
+        }
+        return
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -113,4 +134,15 @@ private fun RowScope.SubPageTab(bar: SubPageBar, index: Int, page: BarPage) {
     ActionTile(icon = page.icon, label = page.title, tint = tint) {
         bar.onSelect(index)
     }
+}
+
+@Composable
+private fun ColumnScope.RailSubPageTab(bar: SubPageBar, index: Int, page: BarPage) {
+    val selected by remember(bar, index) { derivedStateOf { bar.position().roundToInt() == index } }
+    val tint by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        label = "subPageTint"
+    )
+    RailTile(icon = page.icon, label = page.title, tint = tint) { bar.onSelect(index) }
 }

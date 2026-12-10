@@ -307,6 +307,7 @@ fun AppearanceScreen(
                         modifier = Modifier.padding(Space.lg),
                         verticalArrangement = Arrangement.spacedBy(Space.sm)
                     ) {
+                        com.ashrdev.aznd.ui.common.CappedFont(1.15f) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(Space.sm),
@@ -315,6 +316,8 @@ fun AppearanceScreen(
                             Text(
                                 "Preview",
                                 style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             Card(highlight = true) {
@@ -334,9 +337,10 @@ fun AppearanceScreen(
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            Button(onClick = {}) { Text("Button") }
-                            OutlinedButton(onClick = {}) { Text("Outlined") }
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                            Button(onClick = {}) { Text("Button", maxLines = 1) }
+                            OutlinedButton(onClick = {}) { Text("Outlined", maxLines = 1) }
                         }
                         OutlinedTextField(
                             value = "Text field",
@@ -345,6 +349,7 @@ fun AppearanceScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+}
                 }
             }
 

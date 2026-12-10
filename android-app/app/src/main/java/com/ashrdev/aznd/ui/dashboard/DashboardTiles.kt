@@ -130,6 +130,8 @@ fun DashTile(
                 }
             )
     ) {
+        // A tile is a fixed-size glance: its text is already scaled to the tile (k), so it ignores the system font scale.
+        com.ashrdev.aznd.ui.common.CappedFont(1.3f) {
         Box(Modifier.fillMaxSize()) {
             when (widget.type) {
                 DashWidgetType.CALORIES -> CaloriesTile(widget.calorieView, data.today, cell)
@@ -140,6 +142,7 @@ fun DashTile(
                 DashWidgetType.SHORTCUT -> ShortcutTile(widget, DashboardText.shortcut(widget, data), cell.columns, k)
                 DashWidgetType.TOP_LIFT -> LiftTile(DashboardText.lift(widget, data), cell.columns, k)
             }
+        }
         }
     }
 }

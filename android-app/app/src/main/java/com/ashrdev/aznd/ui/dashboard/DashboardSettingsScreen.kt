@@ -466,12 +466,7 @@ private fun NewPresetDialog(suggested: String, onDismiss: () -> Unit, onCreate: 
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Start with", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    for (s in DashPresetStart.entries) {
-                        FilterChip(selected = s == start, onClick = { start = s }, label = { Text(s.label) })
-                    }
-                }
+                com.ashrdev.aznd.ui.common.ChoiceDropdown("Start with", DashPresetStart.entries.toList(), start, { it.label }, { start = it })
             }
         },
         confirmButton = { TextButton(onClick = { onCreate(name, start) }) { Text("Create") } },

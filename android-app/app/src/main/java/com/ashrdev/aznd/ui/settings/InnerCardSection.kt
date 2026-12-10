@@ -135,8 +135,8 @@ private fun summaryOf(ic: InnerCardStyle): String {
 @Composable
 private fun InnerCardOverlayControls(ic: InnerCardStyle, edit: ((InnerCardStyle) -> InnerCardStyle) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        Text("Colour from", style = MaterialTheme.typography.titleSmall)
         SegmentedChoice(
+            label = "Colour from",
             options = InnerCardColorMode.entries.map { it.label },
             selected = ic.colorMode.ordinal,
             onSelect = { i -> edit { it.copy(colorMode = InnerCardColorMode.entries[i]) } }

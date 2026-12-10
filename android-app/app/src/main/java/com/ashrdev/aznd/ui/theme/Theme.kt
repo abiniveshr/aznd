@@ -19,6 +19,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,7 +66,9 @@ data class AzndStyle(
     /** The palette's gradients / patterns; empty while wallpaper colours are on. */
     val fills: Map<ThemeColor, FillStyle>,
     /** Cards inside cards: see [InnerCardStyle]. */
-    val innerCard: InnerCardStyle = InnerCardStyle()
+    val innerCard: InnerCardStyle = InnerCardStyle(),
+    /** Calendar and graph looks: see [ElementStyles]. */
+    val elements: ElementStyles = ElementStyles()
 ) {
     /** The base colour of [element] with its fill. */
     fun fill(element: ThemeColor): ResolvedFill {
@@ -100,9 +103,16 @@ private fun shapesFor(r: Int) = Shapes(
 /** [p] must already be [effective] (gradients worked down to one colour); [on] is the text colour of each of its surfaces. */
 private fun buildColorScheme(p: Palette, dark: Boolean, on: SurfaceTexts): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
+    // Component roles must pass on their own: the accent reads at 3:1 against the screen and the card, its text at
+    // 4.5:1 (switch track / thumb, filled button), and the outline (unchecked switch thumb, borders) at 3:1 on both.
+    fun fix(c: Color, against: List<Color>, min: Double): Color =
+        Color(ColorEngine.ensureContrastAll(c.toArgb(), IntArray(against.size) { against[it].toArgb() }, min))
+    val primary = fix(p.button, listOf(p.background, p.card), min = ColorEngine.ACCENT_CONTRAST)
+    val onPrimary = fix(on.button, listOf(primary), min = ColorEngine.TEXT_CONTRAST)
+    val outline = fix(p.outline, listOf(p.background, p.card), min = ColorEngine.ACCENT_CONTRAST)
     return base.copy(
-        primary = p.button,
-        onPrimary = on.button,
+        primary = primary,
+        onPrimary = onPrimary,
         primaryContainer = p.highlight,
         onPrimaryContainer = on.highlight,
         secondaryContainer = p.highlight,
@@ -118,8 +128,8 @@ private fun buildColorScheme(p: Palette, dark: Boolean, on: SurfaceTexts): Color
         surfaceContainer = p.card,
         surfaceContainerHigh = p.card,
         surfaceContainerHighest = p.card,
-        outline = p.outline,
-        outlineVariant = p.outline.copy(alpha = 0.5f)
+        outline = outline,
+        outlineVariant = outline.copy(alpha = 0.5f)
     )
 }
 
@@ -165,7 +175,8 @@ fun azndStyleOf(settings: ThemeSettings, dark: Boolean): AzndStyle {
         highlight = flat.highlight,
         dark = dark,
         fills = ThemeColor.entries.filter { it.fillable }.associateWith { palette.fillOf(it) },
-        innerCard = settings.innerCard
+        innerCard = settings.innerCard,
+        elements = settings.elements
     )
 }
 
@@ -235,7 +246,8 @@ fun AzndTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
             dark = dark,
             // Wallpaper colours replace the palette entirely, so its fills are off too.
             fills = if (useDynamic) emptyMap() else ThemeColor.entries.filter { it.fillable }.associateWith { palette.fillOf(it) },
-            innerCard = settings.innerCard
+            innerCard = settings.innerCard,
+            elements = settings.elements
         )
     }
     val shapes = remember(settings.cardCorner) { shapesFor(settings.cardCorner) }

@@ -15,7 +15,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.ashrdev.aznd.ui.theme.CalendarHighlight
+import com.ashrdev.aznd.ui.theme.CalendarKind
+import com.ashrdev.aznd.ui.theme.LocalAzndStyle
+import com.ashrdev.aznd.ui.theme.calendarOf
 import com.ashrdev.aznd.ui.theme.readableOn
+import androidx.compose.runtime.compositionLocalOf
 
 /** What fills the day's square. */
 sealed interface DayFill {
@@ -116,26 +121,33 @@ internal class CalendarColors(
     val onPrimaryContainer: Color,
     val background: Color,
     val onSurfaceVariant: Color,
-    val onPrimary: Color
+    val onPrimary: Color,
+    /** Theme's calendar look: the base colour of a marked day, its opacity, the shape of the mark. */
+    val highlightColor: Color = primary,
+    val dayText: Color = onSurface,
+    val todayColor: Color = onSurface.copy(alpha = 0.6f),
+    val outlineColor: Color = primary,
+    val highlightAlpha: Float = HIGHLIGHT_ALPHA,
+    val type: CalendarHighlight = CalendarHighlight.FILL
 ) {
     /**
      * The calendar's base colour: the theme's accent at full opacity, whatever opacity the theme gives it. The
      * calendar sets the opacity itself: [HIGHLIGHT_ALPHA] for a marked day, a day's strength for [DayFill.Intensity]
      * (later: progress, score or intensity per day).
      */
-    val base: Color = primary.copy(alpha = 1f)
+    val base: Color = highlightColor.copy(alpha = 1f)
 
     /** The colour a fill paints (transparent for none). Intensity keeps its opacity here. */
     fun fillColor(fill: DayFill): Color = when (fill) {
         DayFill.None -> Color.Transparent
-        DayFill.Highlight -> base.copy(alpha = HIGHLIGHT_ALPHA)
+        DayFill.Highlight -> base.copy(alpha = highlightAlpha)
         is DayFill.Custom -> fill.color
         is DayFill.Intensity -> base.copy(alpha = fill.alpha)
     }
 
     /** Readable text colour for a day with this fill. See-through fills are judged as they look on screen. */
     fun fillTextColor(fill: DayFill): Color = when (fill) {
-        DayFill.None -> onSurface
+        DayFill.None -> dayText
         is DayFill.Custom -> readableOn(fill.color.compositeOver(background))
         else -> readableOn(fillColor(fill).compositeOver(background))
     }
@@ -146,11 +158,19 @@ internal class CalendarColors(
     }
 }
 
+/** Which calendar is being drawn, when it is not just its zoom level (the streak calendar sets STREAK). */
+internal val LocalCalendarKind = compositionLocalOf<CalendarKind?> { null }
+
 @Composable
-internal fun rememberCalendarColors(): CalendarColors {
+internal fun rememberCalendarColors(kind: CalendarKind = LocalCalendarKind.current ?: CalendarKind.MONTH): CalendarColors {
     val c = MaterialTheme.colorScheme
-    return remember(c.onSurface, c.primary, c.primaryContainer, c.onPrimaryContainer, c.background, c.onSurfaceVariant, c.onPrimary) {
-        CalendarColors(c.onSurface, c.primary, c.primaryContainer, c.onPrimaryContainer, c.background, c.onSurfaceVariant, c.onPrimary)
+    val look = LocalAzndStyle.current.calendarOf(kind)
+    return remember(c.onSurface, c.primary, c.primaryContainer, c.onPrimaryContainer, c.background, c.onSurfaceVariant, c.onPrimary, look, kind) {
+        CalendarColors(
+            c.onSurface, c.primary, c.primaryContainer, c.onPrimaryContainer, c.background, c.onSurfaceVariant, c.onPrimary,
+            highlightColor = look.highlight, dayText = look.day, todayColor = look.today, outlineColor = look.outline,
+            highlightAlpha = look.opacity, type = look.type
+        )
     }
 }
 

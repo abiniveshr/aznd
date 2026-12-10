@@ -94,6 +94,8 @@ fun AppearanceColoursPage(bottomPadding: Dp) {
                 }
             }
         }
+        CalendarStyleCard()
+        GraphStyleCard()
         // The column's own spacing already adds one gap above this spacer.
         Spacer(Modifier.height((bottomPadding - Space.lg).coerceAtLeast(0.dp)))
     }

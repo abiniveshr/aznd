@@ -121,6 +121,16 @@ internal fun MicrosVisual(
     var editing by rememberSaveable { mutableStateOf(false) }
     if (editing) PinnedNutrientsDialog(targets = targets, onDismiss = { editing = false })
     val pinned = targets.pinnedNutrientIds.mapNotNull { NutrientCatalog.byId(it) }.filter { it.group != NutrientGroup.OTHER }
+    val anyData = pinned.any { today[it.id]?.isUnknown == false }
+    androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+    if (!anyData && pinned.isNotEmpty()) {
+        // Empty rings and dashes mean "nothing logged yet", not zero: say so.
+        Text(
+            "No vitamin or mineral data yet. Log a meal or supplement and the rings fill; a dash means nothing is known for that nutrient today.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
     TileGridCard(
         label = "${pinned.size} nutrients shown",
         items = pinned,
@@ -129,6 +139,7 @@ internal fun MicrosVisual(
         action = { TextButton(onClick = { editing = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit") } }
     ) { nut, mod, tileHeight ->
         NutrientTile(nut, today[nut.id], targets, tileHeight, mod) { onOpen(nut.id) }
+    }
     }
 }
 

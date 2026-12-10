@@ -98,9 +98,9 @@ object ThemePresets {
 
     private val titaniumDark = palette(
         background = 0xFF0F1114, card = 0xFF1E2227, topBar = 0xFF171A1E, bottomBar = 0xFF191C21,
-        text = 0xFFE9EDF2, button = 0xFFB4C4D8, highlight = 0xFF29323D, outline = 0xFF5D6A7A
+        text = 0xFFE9EDF2, button = 0xFF9FBBDD, highlight = 0xFF2A3644, outline = 0xFF6B7A8E
     )
-    private val titaniumDarkButton = satin(0xFFC6D4E6, 0xFFB4C4D8, 0xFF9EB0C7)
+    private val titaniumDarkButton = satin(0xFFB2CBE8, 0xFF9FBBDD, 0xFF86A3C6)
     private val titaniumDarkFills = titaniumDark.with(
         ThemeColor.BACKGROUND to fill(falloff(0xFF16191D, 0xFF0E1013, 100)),
         ThemeColor.CARD to fill(falloff(0xFF22272D, 0xFF1C2025)),
@@ -140,7 +140,20 @@ object ThemePresets {
 
     private val MONO_BASE = 0xFF2EC5FF.toInt()
 
-    private fun built(id: String, name: String, design: Palette) = ThemeDef(
+    private fun cal(type: CalendarHighlight, opacity: Float) = CalendarLook(type = type, opacity = opacity)
+    private fun els(c: CalendarLook, g: GraphLook) = ElementStyles(
+        calendars = CalendarKind.entries.associateWith { c },
+        graphs = GraphKind.entries.associateWith { g }
+    )
+
+    // Each preset gets its own calendar mark and graph style, so they differ in more than colour.
+    private val carbonEls = els(cal(CalendarHighlight.FILL, 0.7f), GraphLook(fillOpacity = 0.22f, highlight = GraphHighlight.GLOW))
+    private val mapEls = els(cal(CalendarHighlight.RING, 0.9f), GraphLook(fillOpacity = 0.12f, barOpacity = 0.6f, highlight = GraphHighlight.GUIDE))
+    private val mistEls = els(cal(CalendarHighlight.HEAT, 0.9f), GraphLook(fillOpacity = 0.3f, barOpacity = 0.75f, highlight = GraphHighlight.RING))
+    private val metalEls = els(cal(CalendarHighlight.GRADIENT, 0.75f), GraphLook(fillOpacity = 0.1f, barOpacity = 0.8f, highlight = GraphHighlight.GUIDE))
+    private val monoEls = els(cal(CalendarHighlight.RING, 1f), GraphLook(fillOpacity = 0f, barOpacity = 0.9f, highlight = GraphHighlight.RING))
+
+    private fun built(id: String, name: String, design: Palette, elements: ElementStyles = ElementStyles()) = ThemeDef(
         id = id,
         name = name,
         builtIn = true,
@@ -150,7 +163,7 @@ object ThemePresets {
         refBase = design.button.toArgb(),
         tintGreys = false,
         excluded = emptySet(),
-        look = template
+        look = template.copy(elements = elements)
     )
 
     val builtIns: List<ThemeDef> = listOf(
@@ -166,10 +179,10 @@ object ThemePresets {
             excluded = emptySet(),
             look = plain
         ),
-        built("carbon", "Carbon", redDarkTextured),
-        built("map", "Map", blueDarkTextured),
-        built("mist", "Mist", greenDarkTextured),
-        built("metal", "Metal", titaniumDarkTextured),
+        built("carbon", "Carbon", redDarkTextured, carbonEls),
+        built("map", "Map", blueDarkTextured, mapEls),
+        built("mist", "Mist", greenDarkTextured, mistEls),
+        built("metal", "Metal", titaniumDarkTextured, metalEls),
         ThemeDef(
             id = "mono",
             name = "Mono",
@@ -180,7 +193,7 @@ object ThemePresets {
             refBase = MONO_BASE,
             tintGreys = false,
             excluded = emptySet(),
-            look = mono
+            look = mono.copy(elements = monoEls)
         )
     )
 

@@ -29,6 +29,8 @@ import com.ashrdev.aznd.ui.common.SlidingPageTitle
 import com.ashrdev.aznd.ui.common.TrayBackStep
 import com.ashrdev.aznd.ui.common.TrayMemory
 import com.ashrdev.aznd.ui.common.bottomBarClearance
+import com.ashrdev.aznd.ui.common.isRailLayout
+import com.ashrdev.aznd.ui.common.railWidth
 import com.ashrdev.aznd.ui.common.rememberTrayState
 import com.ashrdev.aznd.ui.common.settleTo
 import com.ashrdev.aznd.ui.common.share.FlexPreset
@@ -95,8 +97,31 @@ fun HomeScreen(
     PagerBackStep(pagerState, homeIndex)
     TrayBackStep(tray)
 
+    val barAndScrim: @Composable (Modifier) -> Unit = { barModifier ->
+        if (trayOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind { drawRect(Color.Black.copy(alpha = 0.45f * tray.value.coerceIn(0f, 1f))) }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { scope.launch { tray.settleTo(0f) } }
+            )
+        }
+        HomeBottomBar(
+            pagerState = pagerState,
+            tray = tray,
+            onSelectPage = { goToPage(it) },
+            onOpenSettings = { onNavigate(Destination.Settings.route) },
+            onShare = { onNavigate(FlexPreset.HOME.route()) },
+            modifier = barModifier
+        )
+    }
+    val rail = isRailLayout()
+    Box(modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND)) {
     Scaffold(
-        modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND),
+        modifier = Modifier.fillMaxSize().padding(end = railWidth()),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
@@ -151,26 +176,11 @@ fun HomeScreen(
                 }
             }
 
-            if (trayOpen) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawBehind { drawRect(Color.Black.copy(alpha = 0.45f * tray.value.coerceIn(0f, 1f))) }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { scope.launch { tray.settleTo(0f) } }
-                )
+            if (!rail) {
+    barAndScrim(Modifier.align(Alignment.BottomCenter))
             }
-
-            HomeBottomBar(
-                pagerState = pagerState,
-                tray = tray,
-                onSelectPage = { goToPage(it) },
-                onOpenSettings = { onNavigate(Destination.Settings.route) },
-                onShare = { onNavigate(FlexPreset.HOME.route()) },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
         }
+    }
+    if (rail) barAndScrim(Modifier.align(Alignment.CenterEnd))
     }
 }

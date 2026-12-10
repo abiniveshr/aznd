@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -90,7 +91,7 @@ fun ThemeTile(
 
     Column(
         modifier = Modifier
-            .size(width = TileWidth, height = TileHeight)
+            .width(TileWidth).heightIn(min = TileHeight)
             .alpha(if (enabled) 1f else 0.4f)
             .clip(MaterialTheme.shapes.small)
             .clickable(enabled = enabled, onClick = onClick),
@@ -177,7 +178,7 @@ fun ThemeTile(
             Text(
                 def.name,
                 style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -197,7 +198,7 @@ fun ThemeTile(
 internal fun AddThemeTile(onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .size(width = TileWidth, height = TileHeight)
+            .width(TileWidth).heightIn(min = TileHeight)
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(Space.xs)

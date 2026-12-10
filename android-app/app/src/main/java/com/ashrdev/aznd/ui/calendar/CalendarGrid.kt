@@ -1,5 +1,8 @@
 package com.ashrdev.aznd.ui.calendar
 
+import androidx.compose.ui.graphics.Brush
+import com.ashrdev.aznd.ui.theme.CalendarHighlight
+import com.ashrdev.aznd.ui.theme.CalendarKind
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -115,7 +118,11 @@ internal fun CalendarGrid(
     pickableDays: ((String) -> Boolean)? = null,
     chosenDay: String? = null
 ) {
-    val colors = rememberCalendarColors()
+    val colors = rememberCalendarColors(LocalCalendarKind.current ?: when (view.zoom) {
+        CalendarZoom.YEAR -> CalendarKind.YEAR
+        CalendarZoom.QUADRANT -> CalendarKind.QUADRANT
+        CalendarZoom.MONTH -> CalendarKind.MONTH
+    })
     val today = todayDayKey()
     val layout = remember(view.year, firstDayOfWeek) { YearLayout.of(view.year, firstDayOfWeek) }
     val plan = remember(view, firstDayOfWeek) { CalendarGridPlan(view, firstDayOfWeek) }
@@ -123,7 +130,9 @@ internal fun CalendarGrid(
     val description = remember(view) { "Calendar, ${view.title()}" }
     val measurer = rememberTextMeasurer()
     val typography = MaterialTheme.typography
-    val labelStyle = remember(typography) { typography.labelSmall.copy(fontSize = 10.sp) }
+    // The calendar is drawn on a fixed grid (16 dp month labels, square cells): its text ignores the system font scale.
+    val unscale = 1f / LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val labelStyle = remember(typography, unscale) { typography.labelSmall.copy(fontSize = (10f * unscale).sp) }
     val monthLabels = remember(measurer, labelStyle, view.year) {
         (1..12).map { measurer.measure(MonthKey(view.year, it).shortName(), style = labelStyle, softWrap = false, maxLines = 1) }
     }
@@ -153,8 +162,8 @@ internal fun CalendarGrid(
         val widest = plan.weekCounts.maxOrNull() ?: view.columns
         val gridWidth = cell * widest
         val totalHeight = bandHeight * bands.size + BandGap * (bands.size - 1)
-        val numbers = remember(measurer, numberStyle, cell) {
-            DayNumberLayouts(measurer, numberStyle, (cell.value * 0.38f).coerceAtMost(14f).sp)
+        val numbers = remember(measurer, numberStyle, cell, unscale) {
+            DayNumberLayouts(measurer, numberStyle, (cell.value * 0.38f * unscale).coerceAtMost(14f * unscale).sp)
         }
 
         val geometry = remember(bands, layout, first, last, cell, bandHeight, cellGap, pickableDays) {
@@ -416,7 +425,7 @@ private fun DrawScope.drawDays(g: GridPaint, hovered: String?, decorations: List
     val innerRingAllowed = g.cell >= InnerRingMinCell
     val reachableBase = colors.onSurface.copy(alpha = 0.08f)
     val unreachableBase = colors.onSurface.copy(alpha = 0.03f)
-    val todayRing = colors.onSurface.copy(alpha = 0.6f)
+    val todayRing = colors.todayColor
     val corner = CornerRadius(inner * g.cornerPercent / 100f)
     val dotPx = (g.cell * 0.12f).coerceIn(3.dp, 5.dp).toPx()
     val symbolPx = (g.cell * 0.24f).coerceIn(8.dp, 12.dp).toPx()
@@ -453,7 +462,7 @@ private fun DrawScope.drawDays(g: GridPaint, hovered: String?, decorations: List
             isPickable -> colors.primaryContainer
             else -> colors.fillColor(decoration.fill)
         }.fade(fade)
-        val outlineColor = decoration.outlineColor ?: colors.primary
+        val outlineColor = decoration.outlineColor ?: colors.outlineColor
         val innerRing = showSelected && decoration.outline && innerRingAllowed
 
         var borderPx = 0f
@@ -484,13 +493,33 @@ private fun DrawScope.drawDays(g: GridPaint, hovered: String?, decorations: List
         val origin = Offset(left, top)
         val cellSize = Size(inner, inner)
         drawRoundRect(if (reachable && !dimmed) reachableBase else unreachableBase, origin, cellSize, corner)
-        if (hasFill) drawRoundRect(fillColor, origin, cellSize, corner)
+        val paintsFill = colors.type != CalendarHighlight.RING && colors.type != CalendarHighlight.DOT
+        if (hasFill) {
+            when (colors.type) {
+                CalendarHighlight.FILL -> drawRoundRect(fillColor, origin, cellSize, corner)
+                CalendarHighlight.GRADIENT -> drawRoundRect(
+                    Brush.verticalGradient(listOf(fillColor, fillColor.copy(alpha = fillColor.alpha * 0.35f)), top, top + inner), origin, cellSize, corner
+                )
+                CalendarHighlight.HEAT -> {
+                    // four steps, like a contribution graph
+                    val step = ((fillColor.alpha * 4f).coerceIn(0.5f, 4f)).let { kotlin.math.ceil(it) } / 4f
+                    drawRoundRect(fillColor.copy(alpha = step.coerceIn(0.25f, 1f)), origin, cellSize, corner)
+                }
+                CalendarHighlight.RING -> if (decoration.fill != DayFill.None) {
+                    val w = ringPx
+                    drawCellBorder(fillColor.copy(alpha = 1f), left, top, inner, g.cornerPercent, w)
+                }
+                CalendarHighlight.DOT -> if (decoration.fill != DayFill.None) {
+                    drawCircle(fillColor.copy(alpha = 1f), dotPx * 1.2f, Offset(left + inner / 2f, top + inner - insetPx - dotPx / 2f))
+                }
+            }
+        }
 
         if (showNumber) {
             val textColor = when {
                 isChosen -> colors.onPrimary
                 isPickable -> colors.onPrimaryContainer
-                else -> decoration.textColor ?: if (hasFill) colors.fillTextColor(decoration.fill) else colors.onSurface
+                else -> decoration.textColor ?: if (hasFill && paintsFill) colors.fillTextColor(decoration.fill) else colors.dayText
             }.fade(fade)
             drawTextIn(
                 g.numbers.get(slot.dayOfMonth, isToday || showSelected || isChosen, isToday),

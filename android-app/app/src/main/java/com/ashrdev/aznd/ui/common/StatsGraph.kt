@@ -60,6 +60,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.theme.GraphHighlight
+import com.ashrdev.aznd.ui.theme.GraphKind
+import com.ashrdev.aznd.ui.theme.LocalAzndStyle
+import com.ashrdev.aznd.ui.theme.graphOf
 
 /**
  * The ONE time-window setting every graph in the app shares (Recent 5 ... Max). Create a single
@@ -288,12 +292,13 @@ private fun GraphCanvas(
     // Callers pass a non-empty list; an empty one must not reach points.maxOf / points.last().
     if (points.isEmpty()) return
     val measurer = rememberTextMeasurer()
-    val primary = MaterialTheme.colorScheme.primary
-    val grid = MaterialTheme.colorScheme.outlineVariant
-    val labelStyle = TextStyle(fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val bars = mode.style == GraphStyle.BARS
+    val look = LocalAzndStyle.current.graphOf(if (bars) GraphKind.BARS else GraphKind.LINE)
+    val primary = look.line
+    val grid = look.grid
+    val labelStyle = TextStyle(fontSize = 10.sp, color = look.axis)
     val density = LocalDensity.current
     val n = points.size
-    val bars = mode.style == GraphStyle.BARS
     val darker = lerp(primary, Color.Black, 0.45f)
     val brighter = lerp(primary, Color.White, 0.55f)
     fun colorFor(point: GraphPoint): Color = when (point.tint) {
@@ -391,7 +396,7 @@ private fun GraphCanvas(
                 val x = xAt(i, w)
                 val top = yAt(points[i].value)
                 drawRoundRect(
-                    color = if (i == selected) colorFor(points[i]) else colorFor(points[i]).copy(alpha = 0.55f),
+                    color = if (i == selected) colorFor(points[i]) else colorFor(points[i]).copy(alpha = look.barOpacity * 0.8f),
                     topLeft = Offset(x - half, top),
                     size = Size(half * 2, (bottom - top).coerceAtLeast(1f)),
                     cornerRadius = CornerRadius(3.dp.toPx())
@@ -405,14 +410,46 @@ private fun GraphCanvas(
                     val y = yAt(points[i].value)
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
+                if (look.fillOpacity > 0f) {
+                    val area = Path().apply {
+                        addPath(path)
+                        lineTo(xAt(n - 1, w), bottom)
+                        lineTo(xAt(0, w), bottom)
+                        close()
+                    }
+                    drawPath(area, androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(primary.copy(alpha = look.fillOpacity), primary.copy(alpha = 0f)), topPad, bottom
+                    ))
+                }
                 drawPath(path, primary, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
             if (n <= 60) {
                 for (i in 0 until n) drawCircle(colorFor(points[i]), 4.dp.toPx(), Offset(xAt(i, w), yAt(points[i].value)))
             }
             val sx = xAt(selected, w)
-            drawLine(primary.copy(alpha = 0.35f), Offset(sx, topPad), Offset(sx, bottom), strokeWidth = 1.dp.toPx())
-            drawCircle(colorFor(points[selected]), 6.dp.toPx(), Offset(sx, yAt(points[selected].value)))
+            val sy = yAt(points[selected].value)
+            val sc = colorFor(points[selected])
+            when (look.highlight) {
+                GraphHighlight.DOT -> {
+                    drawLine(primary.copy(alpha = 0.35f), Offset(sx, topPad), Offset(sx, bottom), strokeWidth = 1.dp.toPx())
+                    drawCircle(sc, 6.dp.toPx(), Offset(sx, sy))
+                }
+                GraphHighlight.RING -> {
+                    drawCircle(sc, 5.dp.toPx(), Offset(sx, sy))
+                    drawCircle(sc.copy(alpha = 0.6f), 9.dp.toPx(), Offset(sx, sy), style = Stroke(width = 2.dp.toPx()))
+                }
+                GraphHighlight.GUIDE -> {
+                    drawLine(primary, Offset(sx, topPad), Offset(sx, bottom), strokeWidth = 1.5.dp.toPx())
+                    drawCircle(sc, 4.dp.toPx(), Offset(sx, sy))
+                }
+                GraphHighlight.GLOW -> {
+                    drawCircle(
+                        androidx.compose.ui.graphics.Brush.radialGradient(listOf(sc.copy(alpha = 0.55f), sc.copy(alpha = 0f)), Offset(sx, sy), 16.dp.toPx()),
+                        16.dp.toPx(), Offset(sx, sy)
+                    )
+                    drawCircle(sc, 5.dp.toPx(), Offset(sx, sy))
+                }
+            }
         }
 
         // x labels: first and last date

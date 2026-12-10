@@ -376,7 +376,7 @@ private fun SummaryPage(
                 onPick = onPickPhoto,
                 onAssign = onAssignPhoto,
                 onDelete = onDeletePhoto,
-                modifier = Modifier.fillMaxWidth().height(photoHeight)
+                modifier = Modifier.fillMaxWidth().height(if (data.photoUri == null) 72.dp else photoHeight)
             )
         }
     }
@@ -499,16 +499,16 @@ private fun SummaryPhoto(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.AddAPhoto,
                     contentDescription = null,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(24.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     "Add photo or video",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

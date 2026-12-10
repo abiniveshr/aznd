@@ -104,6 +104,7 @@ object ThemeDerive {
         filledButtonBorderLine = s.filledButtonBorderLine,
         borderTaper = s.borderTaper,
         innerCard = s.innerCard,
+        elements = s.elements,
         templateShade = s.templateShade
     )
 
@@ -122,6 +123,7 @@ object ThemeDerive {
         filledButtonBorderLine = look.filledButtonBorderLine,
         borderTaper = look.borderTaper,
         innerCard = look.innerCard,
+        elements = look.elements,
         templateShade = look.templateShade
     )
 

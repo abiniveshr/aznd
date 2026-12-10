@@ -28,6 +28,7 @@ import com.ashrdev.aznd.domain.nutrition.NutrientSource
 import com.ashrdev.aznd.domain.nutrition.SupplementIds
 import com.ashrdev.aznd.ui.common.DialogSection
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.theme.sheetExtraPad
 
 /**
  * A small sheet with one logged entry: when, calories and macros, every nutrient that was logged
@@ -59,7 +60,7 @@ internal fun EntrySheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
+                .padding(start = Space.lg + com.ashrdev.aznd.ui.theme.LocalAzndStyle.current.sheetExtraPad(), end = Space.lg + com.ashrdev.aznd.ui.theme.LocalAzndStyle.current.sheetExtraPad(), bottom = Space.lg),
             verticalArrangement = Arrangement.spacedBy(Space.md)
         ) {
             Column {

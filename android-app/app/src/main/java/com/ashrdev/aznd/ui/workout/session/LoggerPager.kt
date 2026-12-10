@@ -4,6 +4,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.FlowRow
+import com.ashrdev.aznd.ui.common.CappedFont
+import com.ashrdev.aznd.ui.common.currentFontScale
+import com.ashrdev.aznd.ui.common.isLargeText
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.RowScope
@@ -368,8 +372,11 @@ fun LoggerPager(
                 }
             }
 
+            // A wide window keeps the card at a readable width, centred.
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = 600.dp)
                     .fillMaxSize()
                     .padding(top = Space.sm, bottom = bottomPadding)
             ) {
@@ -402,6 +409,7 @@ fun LoggerPager(
                 } else {
                     OutlinedButton(onClick = onAddExercise, modifier = Modifier.fillMaxWidth()) { Text("Add exercise") }
                 }
+            }
             }
         }
     }
@@ -484,8 +492,7 @@ private fun LoggerCard(
     Card(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath)
-                ExercisePicker(
+                com.ashrdev.aznd.ui.workout.exercise.ExerciseHeaderPicker(
                     selected = exercise,
                     exercises = env.exercises,
                     onPick = { actions.onPickCardExercise(first.id, it) },
@@ -602,20 +609,22 @@ private fun LoggerCard(
                     }
                 }
                 }
-                Row(
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Space.md)
+                    horizontalArrangement = Arrangement.spacedBy(Space.md),
+                    verticalArrangement = Arrangement.spacedBy(Space.xs)
                 ) {
-                    OutlinedButton(onClick = { actions.onAddSet(first.id) }, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { actions.onAddSet(first.id) }, modifier = Modifier.weight(1f).widthIn(min = 132.dp)) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(Space.sm))
-                        Text("Add set", maxLines = 1)
+                        Text("Add set", maxLines = 2, textAlign = TextAlign.Center)
                     }
                     // Quieter than Add set: a destructive action that is rarely wanted.
-                    TextButton(onClick = onDeleteExercise, modifier = Modifier.weight(1f).heightIn(min = TouchTarget)) {
+                    TextButton(onClick = onDeleteExercise, modifier = Modifier.weight(1f).widthIn(min = 132.dp).heightIn(min = TouchTarget)) {
                         Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Spacer(modifier = Modifier.width(Space.sm))
-                        Text("Delete exercise", maxLines = 1, color = MaterialTheme.colorScheme.error)
+                        Text("Delete exercise", maxLines = 2, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -843,6 +852,7 @@ private fun CollapsedSetLine(
                 )
             }
             topSetSubtext(row)?.let { TopSetSubtext(it) }
+            if (upcoming && isLargeText()) ProjectedTablet()
         }
         if (mediaCount > 0) {
             Icon(
@@ -856,12 +866,11 @@ private fun CollapsedSetLine(
             text = glimpse,
             style = MaterialTheme.typography.bodyMedium,
             color = if (upcoming) muted else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 3,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1.4f)
         )
-        if (upcoming) ProjectedTablet()
+        if (upcoming && !isLargeText()) ProjectedTablet()
     }
 }
 
@@ -1140,6 +1149,7 @@ private fun ProjectedTablet() {
             "Projected",
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
         )
     }
@@ -1170,15 +1180,25 @@ private fun LoggerFields(
 
     // All boxes in one row (the main one a little wider), so the open set stays short with the keyboard up.
     val fields = listOf(layout.big) + layout.second
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
-        fields.forEach { f ->
-            // Equal widths, same text size and the label always on the border: the boxes line up exactly.
-            val share = 1f
-            // No suggest button: the expected value (the suggestion first, see projectSet) shows greyed in the empty box.
-            LogInput(
-                row, f, fieldLabelWithTarget(f, target), shown(f) ?: "",
-                big = f == layout.big, actions = actions, focus = focus[f], modifier = Modifier.weight(share)
-            )
+    // At a large font the boxes wrap onto a second line instead of squeezing the numbers: as many per line as keep [minBox] of
+    // room for their digits (Material's own field insists on 280 dp, so a FlowRow cannot decide this).
+    val minBox = (68 + 67 * (currentFontScale() - 1f)).coerceAtLeast(60f).dp
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = Space.sm
+        val perLine = ((maxWidth + gap) / (minBox + gap)).toInt().coerceIn(1, fields.size)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            fields.chunked(perLine).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth()) {
+                    line.forEach { f ->
+                        // Equal widths, same text size and the label always on the border: the boxes line up exactly.
+                        // No suggest button: the expected value (the suggestion first, see projectSet) shows greyed in the empty box.
+                        LogInput(
+                            row, f, fieldLabelWithTarget(f, target), shown(f) ?: "",
+                            big = f == layout.big, actions = actions, focus = focus[f], modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1226,7 +1246,7 @@ private fun LogInput(
             text = it
             actions.onField(row.id, field, it)
         },
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = { CappedFont(1.0f) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         singleLine = true,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (whole) KeyboardType.Number else KeyboardType.Decimal,
@@ -1402,7 +1422,7 @@ private fun ChinItem(
         verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically)
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CappedFont(1.1f) { Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
