@@ -54,6 +54,9 @@ private fun padStepOfRepeat(repeat: Int): Int =
 private const val HOLD_MS = 400L
 private const val REPEAT_MS = 80L
 
+/** How long a held tiled Move button waits between two places: a whole place is a big step, so it repeats slower than the small steps. */
+private const val TILED_REPEAT_MS = 350L
+
 private val PAD_BUTTON = 48.dp
 
 /**
@@ -63,8 +66,8 @@ private val PAD_BUTTON = 48.dp
  * Free poster (and a floating card): Move shifts the card's box, a tap jumping to the next snap place that way (see [FlexSnap.next]) and
  * holding moving it smoothly and faster, with no snapping; Resize moves its bottom right corner (right wider, left narrower, down
  * taller, up shorter). Tiled poster: Move puts the card one place over (see [TileLock.stepped]; a grouped card that
- * leaves its place takes its group along), one place per press. Resize moves the card's border with its neighbours the
- * same four ways. Holding a button repeats it, except the tiled Move pad.
+ * leaves its place takes its group along), one place per press and, held, one more every [TILED_REPEAT_MS]. Resize moves the card's border with
+ * its neighbours the same four ways; a tap snaps to the even split like a pulled border, a hold moves smoothly. Holding a button repeats it.
  */
 @Composable
 internal fun FlexPlacementPads(
@@ -118,18 +121,25 @@ internal fun FlexPlacementPads(
         onFreeBox(id, x, y, cw, ch, held)
     }
 
-    fun moveTiled(side: FlexSide) {
+    /** When the card last moved a place by a held button: a hold moves one place every [TILED_REPEAT_MS], not at the repeat rate. */
+    val movedAt = remember { LongArray(1) }
+
+    fun moveTiled(side: FlexSide, held: Boolean) {
         val root = plan.tree ?: return
+        if (held && System.currentTimeMillis() - movedAt[0] < TILED_REPEAT_MS) return
         val tree = TileLock.stepped(root, flexGroups(spec.blocks), id, neighbourOf(plan, id, side), zoneOf(side))
         if (tree == null || TileTree.sameShape(tree, root)) {
-            refuse(false, "The card can't go further that way")
+            refuse(held, "The card can't go further that way")
             return
         }
         val next = FlexPainter.moved(spec, tree, id, content, assets)
         when {
-            TileTree.sameShape(next.layout, root) -> refuse(false, "The card can't go further that way")
-            !FlexPainter.holdsAsMuch(spec, next, content, assets) -> refuse(false)
-            else -> onCard(next)
+            TileTree.sameShape(next.layout, root) -> refuse(held, "The card can't go further that way")
+            !FlexPainter.holdsAsMuch(spec, next, content, assets) -> refuse(held)
+            else -> {
+                movedAt[0] = System.currentTimeMillis()
+                onCard(next)
+            }
         }
     }
 
@@ -150,8 +160,8 @@ internal fun FlexPlacementPads(
         val keep = FlexPainter.keeper(spec, content, assets)
         // A step too long for the room that is left is tried again at the shortest length.
         for (length in listOf(step, min(step, PAD_STEP.toFloat())).distinct()) {
-            // No snapping to the even split: a short step from it would snap straight back.
-            val tree = TileTree.resized(plan.tree, edge.divider, direction * length, FlexTileRules, snap = false)
+            // A tap snaps to the even split like a pulled border does (same reach), and a step from the even split leaves it; a held button moves smoothly, with no snapping.
+            val tree = TileTree.resized(plan.tree, edge.divider, direction * length, FlexTileRules, snap = !held, leaveEven = true)
             if (keep.holds(spec.copy(layout = tree))) {
                 onResizeLayout(tree)
                 return
@@ -171,8 +181,8 @@ internal fun FlexPlacementPads(
                 title = "Move",
                 labels = listOf("Move up", "Move left", "Move right", "Move down"),
                 enabled = { free || plan.boxes.size > 1 },
-                repeats = free
-            ) { side, held, step -> if (free) moveFree(side, held, step) else moveTiled(side) }
+                repeats = true
+            ) { side, held, step -> if (free) moveFree(side, held, step) else moveTiled(side, held) }
             DPad(
                 title = "Resize",
                 labels = listOf("Shorter", "Narrower", "Wider", "Taller"),

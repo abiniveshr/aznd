@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -255,6 +257,7 @@ internal fun BlockListPanel(
                     onEnabled = { on ->
                         update { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == block.id) it.copy(enabled = on) else it }) }
                     },
+                    onLock = { on -> update { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == block.id) it.copy(locked = on) else it }) } },
                     onDuplicate = { update { sp -> sp.withDuplicate(block.id, sp.nextBlockId()) } },
                     onDelete = { if (deleteNow != null) deleteNow(block.id) else deleteFor = block.id },
                     onMoveInto = if (block.type.fitsInside()) ({ moveFor = block.id }) else null,
@@ -403,6 +406,8 @@ private fun BlockRow(
     /** Move up (-1) or down (+1) one place: the button alternative to dragging. */
     onMove: (delta: Int) -> Unit,
     onEnabled: (Boolean) -> Unit,
+    /** Locks or unlocks the card on the poster (see [FlexBlock.locked]): the lock button before the switch. */
+    onLock: (Boolean) -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     /** "Move into Before / after" in the menu; null for a card that cannot go inside one. */
@@ -462,13 +467,24 @@ private fun BlockRow(
                 }
                 Spacer(modifier = Modifier.width(Space.md))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        type.label,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (block.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            type.label,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (block.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        // A locked card cannot be picked or moved on the poster; the lock is set in the menu.
+                        if (block.locked) {
+                            Icon(
+                                Icons.Default.Lock, contentDescription = "Locked",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = Space.xs).size(16.dp)
+                            )
+                        }
+                    }
                     if (summary.isNotBlank()) {
                         Text(
                             summary,
@@ -499,6 +515,14 @@ private fun BlockRow(
                     Icon(Icons.Default.MoreVert, contentDescription = "More for ${type.label}")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (block.locked) "Unlock on the poster" else "Lock on the poster") },
+                        onClick = {
+                            menu = false
+                            onLock(!block.locked)
+                        },
+                        leadingIcon = { Icon(if (block.locked) Icons.Default.LockOpen else Icons.Default.Lock, contentDescription = null) }
+                    )
                     DropdownMenuItem(
                         text = { Text("Move up") },
                         leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },

@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material3.FilledTonalIconButton
@@ -96,9 +98,11 @@ import com.ashrdev.aznd.ui.theme.Space
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -150,6 +154,8 @@ internal fun FlexViewPage(
     /** Duplicate and Delete of the pill on the selected card. */
     onDuplicate: (id: Int) -> Unit,
     onDelete: (id: Int) -> Unit,
+    /** Locks or unlocks card [id] (the lock button of the selection pill; see [FlexBlock.locked]). */
+    onLock: (id: Int, locked: Boolean) -> Unit = { _, _ -> },
     /** A double tap on the Title or Text card [id]: the editor selects it and opens its text. */
     onEditText: (id: Int) -> Unit,
     /** Best fit, the floating button in Tiles mode ([aligning]: it is working). */
@@ -162,6 +168,8 @@ internal fun FlexViewPage(
     onLayer: (id: Int, front: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     veiled: Boolean = false,
+    /** Told when the poster is being peeked at (held on an empty area), so the caller hides its strip and panel too; see [PEEK_MS]. */
+    onPeek: (Boolean) -> Unit = {},
     /** Opens the choice of the empty card [blockId] (a "+" over each empty photo card, drawn as such); null shows no "+". */
     onPickPhoto: ((blockId: Int) -> Unit)? = null,
     /** Takes the empty card [blockId] off the poster (a delete button in the corner of each "+" card); null shows no delete button. */
@@ -202,6 +210,8 @@ internal fun FlexViewPage(
     val haptic = LocalHapticFeedback.current
     val holdSlop = with(LocalDensity.current) { HOLD_SLOP.toPx() }
     val cardPerPx = remember { floatArrayOf(1f) }
+    /** The poster as it was when a drag or a corner pull began: the lines a box snaps to are read from it, so they stay where they were while the other cards are tiled again round it. */
+    val snapBase = remember { arrayOfNulls<FlexPlan>(1) }
     val dpPx = with(LocalDensity.current) { 1.dp.toPx() }
     // The photo the held card was last on (or is on, picked up): its edge snaps the card while the finger is just outside it.
     var lastHost by remember { mutableStateOf<Int?>(null) }
@@ -226,6 +236,12 @@ internal fun FlexViewPage(
     val editTextNow by rememberUpdatedState(onEditText)
     val modeNow by rememberUpdatedState(mode)
     val veiledNow by rememberUpdatedState(veiled)
+    // Holding an empty part of the poster hides everything laid over it (strip, panel, pill, guides) until the finger lifts.
+    var peeking by remember { mutableStateOf(false) }
+    val peekNow by rememberUpdatedState(peeking)
+    val peekTold by rememberUpdatedState(onPeek)
+    val lockedIds = remember(spec) { spec.blocks.filter { it.locked }.map { it.id }.toSet() }
+    val lockedNow by rememberUpdatedState(lockedIds)
     val freeBoxNow by rememberUpdatedState(onFreeBox)
 
     var ghost by remember { mutableStateOf<DropGhost?>(null) }
@@ -388,9 +404,10 @@ internal fun FlexViewPage(
     }
 
     fun startDrag(hit: FlexBlockBox, at: Offset) {
-        if (veiledNow) return
+        if (veiledNow || peekNow) return
         dragging = hit.id
         heldBox = hit
+        snapBase[0] = planNow
         selectNow(hit.id)
         finger = at
         grab = at - Offset(hit.left, hit.top)
@@ -494,7 +511,7 @@ internal fun FlexViewPage(
         val h = freeAt?.h ?: box.cellHeight
         val x = (at.x - grab.x).coerceIn(0f, max(0f, planNow.width - w))
         val y = (at.y - grab.y).coerceIn(0f, max(0f, planNow.height - h))
-        val next = FlexSnap.move(planNow, id, x, y, w, h, FlexPainter.gridColumns(specNow.style), FlexSnap.ENGAGE * dpPx * cardPerPx[0], FlexSnap.RELEASE * dpPx * cardPerPx[0], freeAt)
+        val next = FlexSnap.move(snapBase[0] ?: planNow, id, x, y, w, h, FlexPainter.gridColumns(specNow.style), FlexSnap.ENGAGE * dpPx * cardPerPx[0], FlexSnap.RELEASE * dpPx * cardPerPx[0], freeAt)
         if (next.newSnapSince(freeAt)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         freeAt = next
     }
@@ -516,6 +533,7 @@ internal fun FlexViewPage(
                     floatGhost = null
                 }
                 if (onto != photoAim) photoAim = onto
+                if (far) far = false
                 return
             }
             if (photoAim != null) {
@@ -564,6 +582,7 @@ internal fun FlexViewPage(
     }
 
     fun endDrag(apply: Boolean) {
+        snapBase[0] = null
         val id = dragging ?: return
         val floated = floatDrag
         val onto = if (apply) photoAimAt(id, finger) else null
@@ -666,8 +685,14 @@ internal fun FlexViewPage(
     LaunchedEffect(far, dragging) {
         val id = dragging ?: return@LaunchedEffect
         if (!far || floatDrag) return@LaunchedEffect
-        delay(LENIENT_MS)
-        if (dragging == id && far && !floatDrag) promote(id)
+        // The same ring as the photo hold, filling over LENIENT_MS from the moment the finger is out of the tiles: the card floats when it is full.
+        try {
+            holdProgress.snapTo(0f)
+            holdProgress.animateTo(1f, tween(LENIENT_MS.toInt(), easing = LinearEasing))
+            if (dragging == id && far && !floatDrag) promote(id)
+        } finally {
+            withContext(NonCancellable) { holdProgress.snapTo(0f) }
+        }
     }
 
     // The hold: the finger still (within the slop of where it settled) for HOLD_TOTAL_MS switches the drag. Over a photo it goes out of it (the
@@ -735,13 +760,51 @@ internal fun FlexViewPage(
         }
     }
 
+    /** The press-and-hold that peeks at the poster: on empty space only (on a card the hold picks the card up), still for [PEEK_MS]. [onCanvas]: the touch is on the poster, not beside it. */
+    fun peekGesture(onCanvas: Boolean) = Modifier.pointerInput(onCanvas) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (onCanvas) {
+                val k = planNow.width / size.width.toFloat()
+                val under = planNow.hit(down.position.x * k, down.position.y * k, lockedNow)
+                if (under != null && under.id != planNow.backdrop?.id) return@awaitEachGesture
+            }
+            if (veiledNow || dragging != null) return@awaitEachGesture
+            val slop = viewConfiguration.touchSlop
+            var moved = false
+            withTimeoutOrNull(PEEK_MS) {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id }
+                    if (c == null || !c.pressed || ev.changes.size > 1 || (c.position - down.position).getDistance() > slop) {
+                        moved = true
+                        break
+                    }
+                }
+            }
+            if (moved) return@awaitEachGesture
+            peeking = true
+            peekTold(true)
+            try {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    ev.changes.forEach { it.consume() }
+                    if (ev.changes.none { it.pressed }) break
+                }
+            } finally {
+                peeking = false
+                peekTold(false)
+            }
+        }
+    }
+
     val gestures = Modifier
         .pointerInput(Unit) {
             detectTapGestures(
                 // A double tap on a Title or Text card goes to its text.
                 onDoubleTap = { p ->
                     val k = planNow.width / size.width.toFloat()
-                    val id = planNow.hit(p.x * k, p.y * k)?.id
+                    val id = planNow.hit(p.x * k, p.y * k, lockedNow)?.id
                     val type = specNow.blocks.firstOrNull { it.id == id }?.type
                     if (id != null && (type == FlexBlockType.HEADER || type == FlexBlockType.TEXT)) editTextNow(id)
                 }
@@ -749,7 +812,7 @@ internal fun FlexViewPage(
                 val k = planNow.width / size.width.toFloat()
                 val x = p.x * k
                 val y = p.y * k
-                selectNow(tapTarget(planNow, specNow, selectedNow, planNow.hit(x, y)?.id, x, y))
+                selectNow(tapTarget(planNow, specNow, selectedNow, planNow.hit(x, y, lockedNow)?.id, x, y))
             }
         }
         .pointerInput(Unit) {
@@ -758,7 +821,7 @@ internal fun FlexViewPage(
                     val k = planNow.width / size.width.toFloat()
                     val at = Offset(p.x * k, p.y * k)
                     cardPerPx[0] = k
-                    planNow.hit(at.x, at.y)?.let {
+                    planNow.hit(at.x, at.y, lockedNow)?.let {
                         startDrag(it, at)
                         // Picked up on a photo, the card is over it from the start (holding still there takes it out).
                         if (offBase != null) moveDrag(it.id, at)
@@ -780,7 +843,7 @@ internal fun FlexViewPage(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val id = pickedNow ?: return@awaitEachGesture
-                if (veiledNow) return@awaitEachGesture
+                if (veiledNow || id in lockedNow) return@awaitEachGesture
                 val k = size.width / planNow.width
                 val reach = BAR_REACH.toPx() / k
                 val edge = planNow.edgesOf(id).filter { it.side in barSides }.minByOrNull { it.distance(down.position.x / k, down.position.y / k) }
@@ -797,27 +860,38 @@ internal fun FlexViewPage(
                     }
                     var travelled = 0f
                     var placedAt = 0
+                    var checkedAt = 0L
+                    // Where the border goes for the finger's travel so far: the budget check (a few plans) runs at most every RESIZE_CHECK_MS, not on every touch event.
+                    fun follow() {
+                        var to = travelled.roundToInt()
+                        if (to == placedAt) return
+                        if (!fits(to)) {
+                            var good = placedAt
+                            var bad = to
+                            while (abs(bad - good) > 1) {
+                                val mid = (good + bad) / 2
+                                if (fits(mid)) good = mid else bad = mid
+                            }
+                            to = good
+                        }
+                        if (to != placedAt) {
+                            placedAt = to
+                            resizeNow(TileTree.resized(tree, border, to.toFloat(), FlexTileRules))
+                        }
+                    }
                     resizing = true
                     try {
                         drag(down.id) { change ->
                             change.consume()
                             val step = change.position - change.previousPosition
                             travelled += (if (border.vertical) step.y else step.x) / k
-                            var to = travelled.roundToInt()
-                            if (!fits(to)) {
-                                var good = placedAt
-                                var bad = to
-                                while (abs(bad - good) > 1) {
-                                    val mid = (good + bad) / 2
-                                    if (fits(mid)) good = mid else bad = mid
-                                }
-                                to = good
-                            }
-                            if (to != placedAt) {
-                                placedAt = to
-                                resizeNow(TileTree.resized(tree, border, to.toFloat(), FlexTileRules))
+                            val now = System.currentTimeMillis()
+                            if (now - checkedAt >= RESIZE_CHECK_MS) {
+                                checkedAt = now
+                                follow()
                             }
                         }
+                        follow()
                     } finally {
                         resizing = false
                     }
@@ -837,6 +911,7 @@ internal fun FlexViewPage(
                         var h = box.cellHeight
                         val limits = FlexPainter.boxLimits(specNow, contentNow, assetsNow, id)
                         resizing = true
+                        snapBase[0] = planNow
                         try {
                             drag(down.id) { change ->
                                 change.consume()
@@ -844,7 +919,7 @@ internal fun FlexViewPage(
                                 w += step.x
                                 h += step.y
                                 val s2 = FlexSnap.resize(
-                                    planNow, id, box.cellLeft, box.cellTop, w, h, FlexPainter.FREE_MIN, FlexPainter.gridColumns(specNow.style),
+                                    snapBase[0] ?: planNow, id, box.cellLeft, box.cellTop, w, h, FlexPainter.FREE_MIN, FlexPainter.gridColumns(specNow.style),
                                     FlexSnap.ENGAGE * dpPx * cardPerPx[0], FlexSnap.RELEASE * dpPx * cardPerPx[0], freeAt
                                 )
                                 val (cw, ch) = limits?.clamp(s2.w, s2.h) ?: (s2.w to s2.h)
@@ -855,6 +930,7 @@ internal fun FlexViewPage(
                         } finally {
                             resizing = false
                             freeAt = null
+                            snapBase[0] = null
                         }
                         return@awaitEachGesture
                     }
@@ -976,6 +1052,7 @@ internal fun FlexViewPage(
                     }
                     // A tap beside the poster (the poster itself takes its own taps) deselects.
                     .pointerInput(Unit) { detectTapGestures { selectNow(null) } }
+                    .then(peekGesture(onCanvas = false))
             ) {
                 val cardHeight = maxHeight
                 FlexPinchBox(enabled = !sheetOpen, oneFinger = readOnly, modifier = Modifier.fillMaxSize()) {
@@ -986,10 +1063,11 @@ internal fun FlexViewPage(
                         plan = drawnNow,
                         boxHeight = cardHeight,
                         modifier = Modifier.fillMaxWidth(),
-                        canvasModifier = if (readOnly) Modifier else gestures,
+                        canvasModifier = if (readOnly) Modifier else gestures.then(peekGesture(onCanvas = true)),
                         veiled = veiled,
                         instantShape = resizing,
-                        foreground = { k ->
+                        foreground = peekFg@{ k ->
+                            if (peeking) return@peekFg
                             // The hold switched the drag ("Out of photo", until the drag ends; "Into photo" for a moment): said beside the finger.
                             modeLabel?.let { text -> if (dragging != null) ModeLabel(text, x = finger.x * k, y = finger.y * k, canvasWidth = plan.width * k) }
                             // A floating card wears a small badge at its corner: while it is selected, and while a card is being dragged out of the layout (the lenient grid).
@@ -1022,16 +1100,23 @@ internal fun FlexViewPage(
                                     else -> null
                                 }
                                 if (rect != null) {
-                                    PillSpot(pillId, rect[2] * k, rect[1] * k, rect[3] * k, plan.width * k, plan.height * k)
+                                    PillSpot(
+                                        pillId, rect[2] * k, rect[1] * k, rect[3] * k, plan.width * k, plan.height * k,
+                                        locked = spec.blocks.firstOrNull { it.id == pillId }?.locked == true
+                                    )
                                 } else null
                             } else null
                             // The pill is held when the card is deselected, so it shrinks back into the card's corner instead of vanishing.
                             val spot = rememberHeld(pillSpot)
+                            // A locked card the Cards list has opened wears a small lock inside its top right corner.
+                            if (pillSpot != null && pillSpot.locked) LockBadge(right = pillSpot.right, top = pillSpot.top)
                             if (spot != null) {
                                 SelectionPill(
                                     visible = pillSpot != null,
                                     right = spot.right, top = spot.top, bottom = spot.bottom,
                                     canvasWidth = spot.canvasWidth, canvasHeight = spot.canvasHeight,
+                                    locked = spot.locked,
+                                    onLock = { onLock(spot.id, !spot.locked) },
                                     onDuplicate = { onDuplicate(spot.id) },
                                     onDelete = { onDelete(spot.id) }
                                 )
@@ -1081,7 +1166,8 @@ internal fun FlexViewPage(
                                     else -> null
                                 }
                             },
-                            overlay = { k ->
+                            overlay = peekOv@{ k ->
+                                if (peekNow) return@peekOv
                                 if (safeZones && spec.style.aspect == FlexAspect.STORY) drawStorySafeZones(zonePaint)
                                 val radius = CornerRadius(10.dp.toPx())
                                 val held = dragging?.let { id -> drawnNow.box(id) ?: plan.box(id) }
@@ -1256,14 +1342,14 @@ internal fun FlexViewPage(
                         label = if (aligning) "Fitting…" else "Best fit",
                         onClick = { onAutoAlign() },
                         busy = aligning,
-                        hidden = dragging != null,
+                        hidden = dragging != null || peeking,
                         modifier = Modifier.matchParentSize().padding(Space.xs)
                     )
                     FlexLayoutMode.FREE -> FlexFloatingButton(
                         icon = Icons.AutoMirrored.Filled.ViewQuilt,
                         label = "Tile it",
                         onClick = { onMode(FlexLayoutMode.SPLIT) },
-                        hidden = dragging != null,
+                        hidden = dragging != null || peeking,
                         modifier = Modifier.matchParentSize().padding(Space.xs)
                     )
                 }
@@ -1389,8 +1475,27 @@ private fun GapLabel(x: Float, y: Float, text: String) {
     }
 }
 
+/** The small lock on the selected card when it is locked: [right] and [top] are the card's top right corner on the canvas, in pixels. */
+@Composable
+private fun LockBadge(right: Float, top: Float) {
+    val size = 24.dp
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .offset { IntOffset((right - size.toPx() - Space.xs.toPx()).roundToInt().coerceAtLeast(0), (top + Space.xs.toPx()).roundToInt()) }
+            .size(size)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Lock, contentDescription = "Locked", modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
 /** Where the selection pill hangs ([right], [top], [bottom] of the card in canvas pixels) for the card [id]. */
-private class PillSpot(val id: Int, val right: Float, val top: Float, val bottom: Float, val canvasWidth: Float, val canvasHeight: Float)
+private class PillSpot(val id: Int, val right: Float, val top: Float, val bottom: Float, val canvasWidth: Float, val canvasHeight: Float, val locked: Boolean)
 
 /**
  * The Duplicate / Delete pill of the selected card: two small icon buttons in a rounded pill just outside the card's top right
@@ -1405,10 +1510,12 @@ private fun SelectionPill(
     bottom: Float,
     canvasWidth: Float,
     canvasHeight: Float,
+    locked: Boolean,
+    onLock: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val width = 80.dp
+    val width = 120.dp
     val height = 40.dp
     val gap = Space.xs
     val shown = remember { Animatable(0f) }
@@ -1442,6 +1549,12 @@ private fun SelectionPill(
             .size(width, height)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onLock, enabled = visible, modifier = Modifier.size(height)) {
+                Icon(
+                    if (locked) Icons.Default.Lock else Icons.Default.LockOpen,
+                    contentDescription = if (locked) "Unlock this card" else "Lock this card"
+                )
+            }
             IconButton(onClick = onDuplicate, enabled = visible, modifier = Modifier.size(height)) {
                 Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate this card")
             }
@@ -1461,6 +1574,12 @@ internal fun cellYOf(box: FlexBlockBox, top: Float): Float {
     if (room < 8f) return -1f
     return ((top - box.cellTop) / room).coerceIn(0f, 1f)
 }
+
+/** The least time between two budget checks while a border is pulled; the last position is always checked when the finger lifts. */
+private const val RESIZE_CHECK_MS = 50L
+
+/** How long a finger rests on an empty part of the poster before the poster is peeked at (see [FlexViewPage]'s onPeek). */
+private const val PEEK_MS = 350L
 
 /** How long the poster takes to move between the whole page and the top half. */
 private const val PANEL_MS = 220

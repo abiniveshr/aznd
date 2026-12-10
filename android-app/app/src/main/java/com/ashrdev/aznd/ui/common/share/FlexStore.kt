@@ -177,6 +177,8 @@ internal fun specToJson(spec: FlexSpec): JSONObject {
                 .also { if (b.spacing != FlexSpacing.PACKED) it.put("spacing", b.spacing.name) }
                 .also { if (b.pin != FlexPin.AUTO) it.put("pin", b.pin.name) }
                 .also { if (b.overlay) it.put("overlay", true) }
+                .also { if (b.overlay && b.hostId != 0) it.put("hostId", b.hostId) }
+                .also { if (b.locked) it.put("locked", true) }
                 .also { if (b.placement != FlexPlacement.RULED) it.put("placement", b.placement.name) }
                 .also { if (!b.photoAdjust.isNeutral || b.photoAdjust.filter.isNotEmpty()) it.put("photoAdjust", adjustToJson(b.photoAdjust)) }
                 .also { b.pair?.let { p -> it.put("pair", JSONObject().put("link", p.link.name).put("per", p.per.name).put("item", p.item.name)
@@ -375,6 +377,8 @@ internal fun specFromJson(o: JSONObject): FlexSpec {
             spacing = enumOr(b.optString("spacing"), FlexSpacing.PACKED),
             pin = enumOr(b.optString("pin"), FlexPin.AUTO),
             overlay = b.optBoolean("overlay", false),
+            hostId = b.optInt("hostId", 0).coerceAtLeast(0),
+            locked = b.optBoolean("locked", false),
             placement = enumOr(b.optString("placement"), FlexPlacement.RULED),
             photoAdjust = adjustFromJson(b.optJSONObject("photoAdjust")),
             pair = b.optJSONObject("pair")?.let { p ->

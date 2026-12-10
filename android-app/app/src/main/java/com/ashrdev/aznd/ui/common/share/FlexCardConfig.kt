@@ -209,7 +209,11 @@ internal fun FlexCardConfig(
     /** A photo card's "Add on this photo": opens the list of cards to add, the new one going on the photo with this id; null (the Add popup) = no On photo tab. */
     onAddOnPhoto: ((photoId: Int) -> Unit)? = null,
     /** The "Free placement" switch of the Layout tool (Tiles / Flow only; see [FlexBlock.placement]): sets the card floating or back in the layout; null: the switch is not shown. */
-    onFloat: ((floating: Boolean) -> Unit)? = null
+    onFloat: ((floating: Boolean) -> Unit)? = null,
+    /** With no [onFloat]: why the switch cannot be used here (shown with the switch turned off and dimmed); null: it is not shown at all. */
+    floatNote: String? = null,
+    /** Told when a Title or Text card's text field gains or loses the focus (the editor's keyboard toolbar follows it). */
+    onTextFocus: (Boolean) -> Unit = {}
 ) {
     val block = spec.blocks.firstOrNull { it.id == blockId }
     // Each card reads its own part of the content (two cards may show different sessions).
@@ -333,7 +337,8 @@ internal fun FlexCardConfig(
                                     value = block.text,
                                     onCommit = { t -> edit(continuous = true) { it.copy(text = t.take(300)) } },
                                     label = if (type == FlexBlockType.TEXT) "Text" else "Title (empty = default)",
-                                    modifier = Modifier.focusRequester(textFocus)
+                                    modifier = Modifier.focusRequester(textFocus),
+                                    onFocus = onTextFocus
                                 )
                             }
                         }
@@ -361,7 +366,7 @@ internal fun FlexCardConfig(
                         )
                         CardTab.LAYOUT -> {
                             if (type == FlexBlockType.COMPARE) CompareLayout(block, spec, pairLink) { f -> edit(false, f) }
-                            LayoutOptions(block, onFloat?.takeIf { block.canFloat() }) { c, f -> edit(c, f) }
+                            LayoutOptions(block, onFloat?.takeIf { block.canFloat() }, floatNote.takeIf { block.canFloat() }) { c, f -> edit(c, f) }
                         }
                         null -> Unit
                     }
@@ -402,11 +407,15 @@ internal fun FlexDeleteCardDialog(onDelete: () -> Unit, onKeep: () -> Unit, with
 private fun LayoutOptions(
     block: FlexBlock,
     onFloat: ((floating: Boolean) -> Unit)?,
+    floatNote: String?,
     edit: (continuous: Boolean, (FlexBlock) -> FlexBlock) -> Unit
 ) {
     // Free placement: the card is moved anywhere (snapping to lines), and the other cards make room for it.
     if (onFloat != null) {
         FlexFloatRow(block.floats, onFloat)
+        Spacer(modifier = Modifier.height(Space.md))
+    } else if (floatNote != null) {
+        FlexFloatRow(false, {}, enabled = false, note = floatNote)
         Spacer(modifier = Modifier.height(Space.md))
     }
     // A card is laid on a photo (and taken off it) by dragging it on the poster, not here; on a photo its pad places it on the photo.
@@ -842,15 +851,27 @@ private fun FlexSpec.withCardAfter(afterId: Int, newId: Int, make: (FlexBlock, I
 /**
  * The poster with a copy of the card [id] (as [newId]) right after it: what Duplicate does, in the card's settings and on the poster.
  * A Before / after container is copied with the cards inside it (they take the ids after [newId]); a card inside one is copied inside it.
+ * The copy of a card that has a box of its own (a floating card, or any card of a Free poster) lies one step ([DUPLICATE_STEP] of the poster's
+ * width) down and right of it, inside the poster, so it is seen at once and does not hide the card it was made from.
  */
 internal fun FlexSpec.withDuplicate(id: Int, newId: Int): FlexSpec {
     val from = blocks.firstOrNull { it.id == id } ?: return this
-    val copied = withCardAfter(id, newId, ::copyOf)
+    val whole = withCardAfter(id, newId, ::copyOf)
+    val boxed = from.placed && (from.floats || style.layoutMode == FlexLayoutMode.FREE)
+    val copied = if (!boxed || whole === this) whole else {
+        val step = style.aspect.width * DUPLICATE_STEP
+        val x = (from.freeX + step).coerceAtMost((style.aspect.width - from.freeW).coerceAtLeast(0f))
+        val y = (from.freeY + step).let { if (style.aspect.height > 0) it.coerceAtMost((style.aspect.height - from.freeH).coerceAtLeast(0f)) else it }
+        whole.copy(blocks = whole.blocks.map { if (it.id == newId) it.copy(freeX = x, freeY = y, freeW = from.freeW, freeH = from.freeH) else it })
+    }
     if (from.type != FlexBlockType.COMPARE || copied === this) return copied
     val kids = insideOf(id).mapIndexed { i, kid -> kid.copy(id = newId + 1 + i, parent = newId).unplaced() }
     val at = copied.blocks.indexOfLast { it.id == id || it.parent == id }
     return copied.copy(blocks = copied.blocks.toMutableList().also { it.addAll(at + 1, kids) })
 }
+
+/** How far a duplicated card with a box of its own is offset from the original, as a share of the poster's width. */
+private const val DUPLICATE_STEP = 0.04f
 
 /** The cards inside the Before / after container [id], in the poster's card order. */
 internal fun FlexSpec.insideOf(id: Int): List<FlexBlock> = blocks.filter { it.parent == id }
@@ -1322,51 +1343,59 @@ private fun PhotoStyle(
         StyleChoice("Frame", block.variantLabels.take(FLEX_PHOTO_BACKGROUND_VARIANT), block.variant) { v -> edit(false) { it.copy(variant = v) } }
     }
     val free = block.photoRatio == FLEX_PHOTO_FREE
+    // The crop shape is the most used choice; turning and the zoom and move sliders are chips below it, one at a time.
+    val options = FlexPhotoRatio.entries.toList()
+    val current = options.firstOrNull { abs(it.ratio - block.photoRatio) < 0.01f } ?: FlexPhotoRatio.AUTO
     if (backdrop) {
         val modes = listOf(FlexPhotoRatio.AUTO, FlexPhotoRatio.FREE)
-        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            FlexFieldLabel("Crop")
-            FlexSegmented(modes, if (free) FlexPhotoRatio.FREE else FlexPhotoRatio.AUTO, { if (it == FlexPhotoRatio.FREE) "Free crop" else "Fill" }) { r ->
-                edit(false) { it.copy(photoRatio = r.ratio) }
-            }
+        FlexSegmented(modes, if (free) FlexPhotoRatio.FREE else FlexPhotoRatio.AUTO, { if (it == FlexPhotoRatio.FREE) "Free crop" else "Fill" }) { r ->
+            edit(false) { it.copy(photoRatio = r.ratio) }
         }
     } else {
-        val options = FlexPhotoRatio.entries.toList()
-        val current = options.firstOrNull { abs(it.ratio - block.photoRatio) < 0.01f } ?: FlexPhotoRatio.AUTO
-        DropdownField(
-            label = "Crop shape",
-            options = options,
-            selected = current,
-            optionLabel = { it.label }
-        ) { r -> edit(false) { it.copy(photoRatio = r.ratio) } }
-    }
-    // Turn, flip and tilt the picture; the crop frame below works in the picture as it is then shown.
-    FlexRotateBar(
-        turns = block.photoTurns,
-        straighten = block.photoStraighten,
-        flipH = block.photoFlipH,
-        onTurns = { d -> edit(false) { it.withPhotoTurn(right = d > 0) } },
-        onStraighten = { v -> edit(true) { it.copy(photoStraighten = v) } },
-        onFlip = { edit(false) { it.withPhotoFlip() } },
-        onReset = { edit(false) { it.withPhotoReset() } }
-    )
-    if (free) {
-        // Free crop: the frame is dragged on the photo itself, so zoom and move have no part in it.
-        val photo = (block.keys?.firstOrNull() ?: content.photoUri)?.let { assets.images[it] }
-        FlexCropEditor(block = block, photo = photo) { crop, continuous ->
-            edit(continuous) { it.copy(cropL = crop.l, cropT = crop.t, cropR = crop.r, cropB = crop.b) }
-        }
-    } else {
-        LabeledSlider("Zoom", "${(block.photoZoom * 10).roundToInt() / 10f}×", block.photoZoom, 1f..3f, default = 1f) { v ->
-            edit(true) { it.copy(photoZoom = v) }
-        }
-        LabeledSlider("Move left / right", "${(block.photoX * 100).roundToInt()}%", block.photoX, 0f..1f, default = 0.5f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
-            edit(true) { it.copy(photoX = v) }
-        }
-        LabeledSlider("Move up / down", "${(block.photoY * 100).roundToInt()}%", block.photoY, 0f..1f, default = 0.5f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
-            edit(true) { it.copy(photoY = v) }
+        DropdownField(label = "Crop shape", options = options, selected = current, optionLabel = { it.label }) { r ->
+            edit(false) { it.copy(photoRatio = r.ratio) }
         }
     }
+    val turned = block.photoTurns != 0 || block.photoStraighten != 0f || block.photoFlipH
+    FlexParts("photoStyle", buildList {
+        if (free) {
+            // Free crop: the frame is dragged on the photo itself, so zoom and move have no part in it.
+            add(FlexPart("Crop") {
+                val photo = (block.keys?.firstOrNull() ?: content.photoUri)?.let { assets.images[it] }
+                FlexCropEditor(block = block, photo = photo) { crop, continuous ->
+                    edit(continuous) { it.copy(cropL = crop.l, cropT = crop.t, cropR = crop.r, cropB = crop.b) }
+                }
+            })
+        } else {
+            add(FlexPart("Zoom", "${(block.photoZoom * 10).roundToInt() / 10f}×") {
+                LabeledSlider("Zoom", "${(block.photoZoom * 10).roundToInt() / 10f}×", block.photoZoom, 1f..3f, default = 1f) { v ->
+                    edit(true) { it.copy(photoZoom = v) }
+                }
+            })
+            add(FlexPart("Left / right", "${(block.photoX * 100).roundToInt()}%") {
+                LabeledSlider("Move left / right", "${(block.photoX * 100).roundToInt()}%", block.photoX, 0f..1f, default = 0.5f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
+                    edit(true) { it.copy(photoX = v) }
+                }
+            })
+            add(FlexPart("Up / down", "${(block.photoY * 100).roundToInt()}%") {
+                LabeledSlider("Move up / down", "${(block.photoY * 100).roundToInt()}%", block.photoY, 0f..1f, default = 0.5f, toField = ::flexPercentToField, fromField = ::flexPercentFromField) { v ->
+                    edit(true) { it.copy(photoY = v) }
+                }
+            })
+        }
+        // Turn, flip and tilt the picture; the crop frame works in the picture as it is then shown.
+        add(FlexPart("Rotate", if (turned) "changed" else null) {
+            FlexRotateBar(
+                turns = block.photoTurns,
+                straighten = block.photoStraighten,
+                flipH = block.photoFlipH,
+                onTurns = { d -> edit(false) { it.withPhotoTurn(right = d > 0) } },
+                onStraighten = { v -> edit(true) { it.copy(photoStraighten = v) } },
+                onFlip = { edit(false) { it.withPhotoFlip() } },
+                onReset = { edit(false) { it.withPhotoReset() } }
+            )
+        })
+    })
 }
 
 /**

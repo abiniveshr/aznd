@@ -3,6 +3,8 @@
 package com.ashrdev.aznd.ui.common.share
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.ashrdev.aznd.ui.common.TaperLineControls
 import com.ashrdev.aznd.ui.theme.BorderKind
@@ -41,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -115,6 +118,7 @@ import com.ashrdev.aznd.ui.common.FillEditor
 import com.ashrdev.aznd.ui.common.ReorderableItem
 import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.ScreenScaffold
+import com.ashrdev.aznd.ui.common.tiling.TileTree
 import com.ashrdev.aznd.ui.common.rememberSubPageBar
 import com.ashrdev.aznd.ui.common.dragReorderHandle
 import com.ashrdev.aznd.ui.common.dragReorderOnLongPress
@@ -150,6 +154,12 @@ import kotlin.math.roundToInt
 
 /** Left to right: how the poster looks, the poster itself, its list of cards. Opens on the middle one. */
 private const val FIT_DELAY_MS = 600L
+
+/** How often an engine fix looks whether the finger has lifted. */
+private const val FINGER_POLL_MS = 50L
+
+/** The longest an engine fix waits for a finger to lift. */
+private const val FINGER_WAIT_MAX_MS = 5000L
 
 /** Text sizes (a slider) that come this close together are one change: the plan, the room and the arranging wait for the pause. */
 private const val TEXT_IDLE_MS = 150L
@@ -396,6 +406,10 @@ internal fun FlexPresetEditor(
     var pendingEdit by remember { mutableStateOf<Int?>(null) }
     /** The open Content panel puts the keyboard in the card's text field (the double tap). */
     var focusText by remember { mutableStateOf(false) }
+    // The poster is held on an empty area: the strip and the panel step aside so it shows at full size until the finger lifts.
+    var peek by remember { mutableStateOf(false) }
+    // A Title or Text card's text field has the focus: the font, colour and size row docks above the keyboard.
+    var textFocused by remember { mutableStateOf(false) }
     /** Which deletion the "Card deleted" bar is for (null: no bar); a new deletion starts the bar again. */
     var deletedToken by remember { mutableStateOf<Long?>(null) }
     /** The share sheet is open (Use screen). */
@@ -440,7 +454,7 @@ internal fun FlexPresetEditor(
     val lastRefusedAt = remember { LongArray(1) }
     /**
      * [continuous] changes (sliders, dragged handles) that do not fit are refused with a buzz instead of the dialog.
-     * [join]: the change belongs to the undo step before it (best fit following the change that set it off). [force]:
+     * [join]: the engine's own fix after a change (best fit, a re-fit): its own undo step, never merged into the change that set it off. [force]:
      * not held to the content budget (fits, which never add content, and putting the preset's card back).
      */
     // The fit key of the last spec checked, so a slider tick works out one key (the one before is the last tick's).
@@ -486,8 +500,8 @@ internal fun FlexPresetEditor(
             spec = next
             return true
         }
-        // [continuous] changes close together (see UndoStack) make one undo step.
-        if (before != null && before != next && !(join && history.canUndo)) history.push(before, continuous)
+        // [continuous] changes of one gesture (see UndoStack) make one undo step.
+        if (before != null && before != next) history.push(before, continuous && !join)
         spec = next
         return true
     }
@@ -544,6 +558,14 @@ internal fun FlexPresetEditor(
     // next change is an undo or redo, which brings its own arrangement and is not fitted again.
     var textType by remember { mutableStateOf<FlexTextType?>(null) }
     var textMax by remember { mutableStateOf<Pair<FlexTextType?, Float>?>(null) }
+    /** Waits (at most FINGER_WAIT_MAX_MS, in case a lift was never seen) until no finger is down: an engine fix never lands in the middle of a drag. */
+    suspend fun awaitFingerUp() {
+        var waited = 0L
+        while (history.fingerDown && waited < FINGER_WAIT_MAX_MS) {
+            delay(FINGER_POLL_MS)
+            waited += FINGER_POLL_MS
+        }
+    }
     var textBase by remember { mutableStateOf<FlexSpec?>(null) }
     val skipTextFit = remember { BooleanArray(1) }
     fun undo() {
@@ -714,6 +736,7 @@ internal fun FlexPresetEditor(
         val key = fitKey ?: return@LaunchedEffect
         if (alignOnOpen || !assets.ready || content == null || key == fittedKey) return@LaunchedEffect
         delay(FIT_DELAY_MS)
+        awaitFingerUp()
         fittedKey = key
         // Only a poster that is broken (a card hidden or cut) is arranged again, as a step of its own.
         fitByItself(join = false)
@@ -746,6 +769,8 @@ internal fun FlexPresetEditor(
             return@LaunchedEffect
         }
         delay(TEXT_IDLE_MS)
+        awaitFingerUp()
+        if (spec != sp) return@LaunchedEffect
         val snapshot = assets
         val drawn = view(sp)
         val type = textType
@@ -1103,7 +1128,19 @@ internal fun FlexPresetEditor(
                         }
                         work
                     } else null
-                ) else Box(modifier = Modifier.fillMaxSize()) {
+                ) else Box(
+                    modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                        // Watches the fingers without taking anything: what changes between the first finger down and the last one up is one undo step (see UndoStack).
+                        awaitPointerEventScope {
+                            var down = false
+                            while (true) {
+                                val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                                if (pressed && !down) history.gestureDown() else if (!pressed && down) history.gestureUp()
+                                down = pressed
+                            }
+                        }
+                    }
+                ) {
                     // Paging is off while a card is selected on a Free poster (a drag there moves the card), while anything is being dragged
                     // on a poster, and while a panel's handle is held.
                     val paging = !pagerBusy && !(pagerState.currentPage == PAGE_POSTER && openCard != null && sp.style.layoutMode == FlexLayoutMode.FREE)
@@ -1190,7 +1227,8 @@ internal fun FlexPresetEditor(
                                     onCard = { card -> spec?.let { base -> commit(rebaseSpec(card, sp, base)) } },
                                     selectedId = selectedBlock,
                                     onSelect = { select(it) },
-                                    sheetOpen = activeTool != null,
+                                    sheetOpen = activeTool != null && !peek,
+                                    onPeek = { peek = it },
                                     level = sheetLevel,
                                     onLevel = { sheetLevel = it },
                                     onSheetClose = {
@@ -1240,6 +1278,7 @@ internal fun FlexPresetEditor(
                                                                 onFloat = if (sp.style.layoutMode == FlexLayoutMode.SPLIT) ({ on: Boolean ->
                                                                     update { s -> s.withFloating(openCard, on, pl.box(openCard)) }
                                                                 }) else null,
+                                                                floatNote = "Every card is free in Free mode",
                                                                 onAddOnPhoto = { photoId ->
                                                                     // The Add view of the Cards page, with the new card going on this photo.
                                                                     addOnPhoto = photoId
@@ -1275,7 +1314,8 @@ internal fun FlexPresetEditor(
                                                                 pairLink = pl.pairLink(openCard),
                                                                 openTab = activeTool.tab?.name,
                                                                 showTabs = false,
-                                                                focusText = focusText && activeTool == FlexTool.CONTENT
+                                                                focusText = focusText && activeTool == FlexTool.CONTENT,
+                                                                onTextFocus = { on -> textFocused = on }
                                                             )
                                                         }
                                                     }
@@ -1284,6 +1324,7 @@ internal fun FlexPresetEditor(
                                         }
                                     },
                                     onDuplicate = { id -> duplicateCard(id) },
+                                    onLock = { id, on -> update { sp -> sp.copy(blocks = sp.blocks.map { if (it.id == id) it.copy(locked = on) else it }) } },
                                     onDelete = { id -> deleteCard(id) },
                                     onEditText = { id ->
                                         select(id)
@@ -1292,7 +1333,13 @@ internal fun FlexPresetEditor(
                                     onAutoAlign = { bestFit() },
                                     aligning = aligning,
                                     onMode = { setMode(it) },
-                                    onResizeLayout = { tree -> update(continuous = true) { it.copy(layout = tree) } },
+                                    onResizeLayout = { tree ->
+                                        // A card dropped at a height in its cell (cellY) keeps no place the border has made another size.
+                                        update(continuous = true) { sp ->
+                                            val moved = TileTree.resizedLeaves(sp.layout ?: pl.tree, tree)
+                                            sp.copy(layout = tree, blocks = sp.blocks.map { if (it.id in moved && it.cellY >= 0f) it.copy(cellY = -1f) else it })
+                                        }
+                                    },
                                     onFreeBox = { id, x, y, w, h, continuous ->
                                         update(continuous = continuous) { sp ->
                                             sp.copy(blocks = sp.blocks.map { if (it.id == id) it.copy(freeX = x, freeY = y, freeW = w, freeH = h) else it })
@@ -1323,7 +1370,7 @@ internal fun FlexPresetEditor(
                                 )
                                 // No card selected: no strip, the poster has the room (the Look page is a swipe away).
                                 // It is held while it hides, so it slides down and fades with its tools still drawn.
-                                val liveStrip = cardBlock?.let { c ->
+                                val liveStrip = cardBlock?.takeIf { !peek }?.let { c ->
                                     PosterStrip(
                                         tools, if (container != null) c.insideName() else c.type.label, flexTypeIcon(c.type),
                                         container?.let { "In " + it.type.label }, container?.id
@@ -1384,11 +1431,21 @@ internal fun FlexPresetEditor(
                             )
                         }
                     }
+                    val typed = cardBlock?.takeIf { textFocused && activeTool == FlexTool.CONTENT && (it.type == FlexBlockType.HEADER || it.type == FlexBlockType.TEXT) }
+                    if (typed != null) {
+                        FlexTextToolbar(
+                            st = sp.style,
+                            type = if (typed.type == FlexBlockType.HEADER) FlexTextType.TITLE else FlexTextType.BODY,
+                            onStyle = { f -> updateStyle(f) },
+                            onSize = { t, v -> setTextSize(t, v) },
+                            modifier = Modifier.align(Alignment.BottomCenter).imePadding()
+                        )
+                    }
                     deletedToken?.let { token ->
                         // Above the strip of the page that is showing (the Look page's, or the Poster page's while a card is selected).
                         val stripShown = when (pagerState.currentPage) {
                             PAGE_LOOK -> true
-                            PAGE_POSTER -> cardBlock != null
+                            PAGE_POSTER -> cardBlock != null && !peek
                             else -> false
                         }
                         FlexUndoBar(

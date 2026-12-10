@@ -17,11 +17,11 @@ internal fun FlexSpec.withFloating(cardId: Int, floating: Boolean, box: FlexBloc
     return copy(blocks = blocks.map { b ->
         when {
             b.id == cardId && floating -> b.copy(
-                placement = FlexPlacement.FREE_FLOAT, overlay = false,
+                placement = FlexPlacement.FREE_FLOAT, overlay = false, hostId = 0,
                 freeX = box?.cellLeft ?: b.freeX, freeY = box?.cellTop ?: b.freeY, freeW = box?.cellWidth ?: b.freeW, freeH = box?.cellHeight ?: b.freeH
             )
             b.id == cardId -> b.copy(placement = FlexPlacement.RULED)
-            b.id in wasOn -> b.copy(overlay = false)
+            b.id in wasOn -> b.copy(overlay = false, hostId = 0)
             else -> b
         }
     })

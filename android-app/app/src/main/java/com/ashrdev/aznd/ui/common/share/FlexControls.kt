@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -122,6 +125,28 @@ internal val LocalFlexFlat = compositionLocalOf<FlexFlat?> { null }
 
 /** See [LocalFlexFlat]. */
 internal class FlexFlat(val titles: Boolean)
+
+/** One sub-section of a panel (see [FlexParts]): its chip shows [label] and, where it has one, its current [value]. */
+internal class FlexPart(val label: String, val value: String? = null, val content: @Composable ColumnScope.() -> Unit)
+
+/**
+ * A panel's sub-sections as a row of chips (it scrolls sideways), only the picked one drawn below: the most used controls stay in view
+ * and the rest are a tap away, instead of one long scroll. The pick is kept per [key] (and survives rotation).
+ */
+@Composable
+internal fun FlexParts(key: String, parts: List<FlexPart>) {
+    if (parts.isEmpty()) return
+    var at by rememberSaveable(key) { mutableStateOf(0) }
+    val chosen = at.coerceIn(0, parts.lastIndex)
+    if (parts.size > 1) {
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            parts.forEachIndexed { i, p ->
+                FlexChip(selected = i == chosen, onClick = { at = i }, label = if (p.value != null) "${p.label} · ${p.value}" else p.label)
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.md)) { parts[chosen].content(this) }
+}
 
 /**
  * A titled card of controls that folds: tap its header to open or close it. Closed, the header shows [summary] (what
@@ -439,12 +464,15 @@ fun FlexTextField(
     onCommit: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
-    delayMs: Long = 250L
+    delayMs: Long = 250L,
+    /** Told when the field gains or loses the focus (the editor docks its text toolbar above the keyboard while it has it). */
+    onFocus: (Boolean) -> Unit = {}
 ) {
     var text by remember { mutableStateOf(value) }
     var committed by remember { mutableStateOf(value) }
     val latest by rememberUpdatedState(onCommit)
     val textNow by rememberUpdatedState(text)
+    val focusNow by rememberUpdatedState(onFocus)
     LaunchedEffect(value) {
         if (value != committed) {
             committed = value
@@ -459,13 +487,16 @@ fun FlexTextField(
         }
     }
     DisposableEffect(Unit) {
-        onDispose { if (textNow != committed) latest(textNow) }
+        onDispose {
+            if (textNow != committed) latest(textNow)
+            focusNow(false)
+        }
     }
     OutlinedTextField(
         value = text,
         onValueChange = { text = it },
         label = { Text(label) },
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) }
     )
 }
 
@@ -504,14 +535,21 @@ fun SwitchRow(
  * On (the card floats, see [FlexBlock.placement]) the row is tinted in the primary container colour.
  */
 @Composable
-fun FlexFloatRow(floating: Boolean, onChange: (Boolean) -> Unit) {
+fun FlexFloatRow(
+    floating: Boolean,
+    onChange: (Boolean) -> Unit,
+    /** False: the row is dimmed and does nothing; [note] then says why. */
+    enabled: Boolean = true,
+    note: String = "Move anywhere; other cards make room"
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = if (floating) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Switch) { onChange(!floating) }
+            .clickable(enabled = enabled, role = Role.Switch) { onChange(!floating) }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = Space.md, vertical = Space.sm),
@@ -535,12 +573,12 @@ fun FlexFloatRow(floating: Boolean, onChange: (Boolean) -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Free placement", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Move anywhere; other cards make room",
+                    note,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (floating) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Switch(checked = floating, onCheckedChange = onChange)
+            Switch(checked = floating, onCheckedChange = onChange, enabled = enabled)
         }
     }
 }

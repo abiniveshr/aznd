@@ -739,11 +739,21 @@ data class FlexBlock(
     /** Where the card sits on the poster's height (see [FlexPin]). */
     val pin: FlexPin = FlexPin.AUTO,
     /**
-     * True: this card is laid on top of the nearest PHOTO card before it in the card order (inside that photo's tile,
+     * True: this card is laid on top of its photo ([hostId], else the nearest PHOTO card before it in the card order; inside that photo's tile,
      * stacked at the photo's bottom unless [pin] says TOP or MIDDLE), with a scrim behind it for legibility. Ignored when
      * there is no photo card before it, or that photo is the poster backdrop (then every card is on it anyway).
      */
     val overlay: Boolean = false,
+    /**
+     * With [overlay] on: the id of the photo card this card lies on, so reordering the cards never moves it to another photo; 0: the
+     * nearest photo before it in the card order (also used when this photo is gone or not shown). Saved only when set.
+     */
+    val hostId: Int = 0,
+    /**
+     * True: the card is locked on the poster. It cannot be selected or moved there (a tap goes to what lies beneath it), but the
+     * engine lays it out as always and the Cards list can still open it. Saved only when true.
+     */
+    val locked: Boolean = false,
     /**
      * COMPARE: its rules (sides, grouping, labels). On other cards it is internal: set only by the engine / loaders for a card
      * inside a Before / after container (they copy the container's rules); never set by the person.

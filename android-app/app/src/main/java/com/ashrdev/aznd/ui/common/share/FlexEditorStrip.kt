@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -58,6 +57,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -300,13 +300,16 @@ internal fun FlexPanelHeader(title: String, onDone: () -> Unit, modifier: Modifi
         horizontalArrangement = Arrangement.spacedBy(Space.xs)
     ) {
         Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Both buttons carry a word with their icon, so nothing here is guessed from a picture alone.
         if (onReset != null) {
-            IconButton(onClick = onReset) {
-                Icon(Icons.Default.RestartAlt, contentDescription = "Reset $title to default", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onReset, modifier = Modifier.heightIn(min = FlexChrome.Touch)) {
+                Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Reset", modifier = Modifier.padding(start = Space.xs))
             }
         }
-        FilledTonalIconButton(onClick = onDone) {
-            Icon(Icons.Default.Check, contentDescription = "Done")
+        FilledTonalButton(onClick = onDone, modifier = Modifier.heightIn(min = FlexChrome.Touch)) {
+            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Done", modifier = Modifier.padding(start = Space.xs))
         }
     }
 }
@@ -413,7 +416,7 @@ internal fun FlexPosterToolPanel(
 ) {
     val st = spec.style
     val themeSources = rememberLookThemeSources()
-    CompositionLocalProvider(LocalFlexFlat provides FlexFlat(titles = tool == FlexTool.COLOURS)) {
+    CompositionLocalProvider(LocalFlexFlat provides FlexFlat(titles = false)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -427,30 +430,40 @@ internal fun FlexPosterToolPanel(
                     LookPosterStyleRow(st, onStyle)
                 }
                 FlexTool.COLOURS -> {
-                    LookBackgroundSection(st, onStyle, themeSources, hasDefaultPhoto = content.photoUri != null, onPickPhoto = onPickPhoto)
-                    // A photo background can be adjusted and filtered like a photo card (the same panels, writing the style's backgroundAdjust).
-                    if (st.bgMode == FlexBgMode.PHOTO && (st.photoUri ?: content.photoUri) != null) {
-                        val change: FlexAdjustChange = { _, f -> onStyle { it.copy(backgroundAdjust = f(it.backgroundAdjust)) } }
-                        FlexFoldSection("Photo filters") { FlexPhotoFilters(st.backgroundAdjust, assets.background, change) }
-                        FlexFoldSection("Photo adjust") { FlexPhotoAdjustPanel(st.backgroundAdjust, change) }
-                    }
-                    // A photo card used as the poster's background has a scrim behind the text laid over it; how dark it is is set here.
-                    if (spec.blocks.any { it.enabled && it.type == FlexBlockType.PHOTO && it.variant == FLEX_PHOTO_BACKGROUND_VARIANT }) {
-                        FlexFoldSection("Scrim") {
-                            LabeledSlider(
-                                "Scrim", "${(st.scrim * 100).roundToInt()}%", st.scrim, 0f..1f,
-                                default = FlexStyle().scrim, toField = ::flexPercentToField, fromField = ::flexPercentFromField
-                            ) { v -> onStyle { it.copy(scrim = v) } }
+                    // The colours first (the most used); the rest is one chip away, each chip showing what it is set to.
+                    val parts = buildList {
+                        add(FlexPart("Colours") { LookColoursSection(st, onStyle) })
+                        add(FlexPart("Background", st.bgMode.label) {
+                            LookBackgroundSection(st, onStyle, themeSources, hasDefaultPhoto = content.photoUri != null, onPickPhoto = onPickPhoto)
+                        })
+                        // A photo background can be adjusted and filtered like a photo card (the same panels, writing the style's backgroundAdjust).
+                        if (st.bgMode == FlexBgMode.PHOTO && (st.photoUri ?: content.photoUri) != null) {
+                            val change: FlexAdjustChange = { _, f -> onStyle { it.copy(backgroundAdjust = f(it.backgroundAdjust)) } }
+                            add(FlexPart("Photo filters") { FlexPhotoFilters(st.backgroundAdjust, assets.background, change) })
+                            add(FlexPart("Photo adjust") { FlexPhotoAdjustPanel(st.backgroundAdjust, change) })
                         }
+                        // A photo card used as the poster's background has a scrim behind the text laid over it; how dark it is is set here.
+                        if (spec.blocks.any { it.enabled && it.type == FlexBlockType.PHOTO && it.variant == FLEX_PHOTO_BACKGROUND_VARIANT }) {
+                            add(FlexPart("Scrim", "${(st.scrim * 100).roundToInt()}%") {
+                                LabeledSlider(
+                                    "Scrim", "${(st.scrim * 100).roundToInt()}%", st.scrim, 0f..1f,
+                                    default = FlexStyle().scrim, toField = ::flexPercentToField, fromField = ::flexPercentFromField
+                                ) { v -> onStyle { it.copy(scrim = v) } }
+                            })
+                        }
+                        add(FlexPart("Panels", st.panel.label) { LookPanelsSection(st, onStyle, themeSources) })
+                        add(FlexPart("Poster", "corners ${st.cardRadius}") { LookPosterSection(st, onStyle) })
                     }
-                    LookColoursSection(st, onStyle)
-                    LookPanelsSection(st, onStyle, themeSources)
-                    LookPosterSection(st, onStyle)
+                    FlexParts("colours", parts)
                 }
                 FlexTool.LAYOUT -> {
                     val suggested = rememberSuggestedAspect(spec, content, assets)
-                    LookLayoutSection(st, onStyle, onMode, onAutoAlign = onAutoAlign, aligning = aligning, suggestedAspect = suggested)
-                    if (st.usesLineShape()) LookLineShapeSection(st, onStyle)
+                    FlexParts("layout", buildList {
+                        add(FlexPart("Layout") {
+                            LookLayoutSection(st, onStyle, onMode, onAutoAlign = onAutoAlign, aligning = aligning, suggestedAspect = suggested)
+                        })
+                        if (st.usesLineShape()) add(FlexPart("Line shape", st.lineTaper.shape.label) { LookLineShapeSection(st, onStyle) })
+                    })
                 }
                 FlexTool.TEXT -> LookTextSection(st, onStyle, textType, onTextType, textMax, onTextSize)
                 FlexTool.SPACING -> LookSpacingSection(st, onStyle)

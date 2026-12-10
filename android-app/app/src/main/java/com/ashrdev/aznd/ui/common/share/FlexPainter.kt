@@ -207,12 +207,16 @@ class FlexPlan(
     override val cells: List<TileCell> get() = boxes.filter { it.onPhoto < 0 && it.id !in floating }
 
     /** The block under a point: its tile; in free mode its whole box, the topmost one. */
-    fun hit(x: Float, y: Float): FlexBlockBox? =
-        if (mode == FlexLayoutMode.FREE) boxes.lastOrNull { it.cellContains(x, y) }
+    fun hit(x: Float, y: Float, locked: Set<Int> = emptySet()): FlexBlockBox? {
+        // A locked card is not there for a touch: what lies beneath it (another card, the backdrop) gets it.
+        val live = if (locked.isEmpty()) boxes else boxes.filter { it.id !in locked }
+        return if (mode == FlexLayoutMode.FREE) live.lastOrNull { it.cellContains(x, y) }
         // A card on a photo is above the photo's tile, and a point on no tile is on the backdrop photo, when there is one.
         // A floating card is above everything (the later, the higher).
-        else boxes.lastOrNull { it.id in floating && it.cellContains(x, y) }
-            ?: boxes.firstOrNull { it.onPhoto >= 0 && it.contains(x, y) } ?: boxes.firstOrNull { it.id !in floating && it.contains(x, y) } ?: backdrop?.takeIf { it.contains(x, y) }
+        else live.lastOrNull { it.id in floating && it.cellContains(x, y) }
+            ?: live.firstOrNull { it.onPhoto >= 0 && it.contains(x, y) } ?: live.firstOrNull { it.id !in floating && it.contains(x, y) }
+            ?: backdrop?.takeIf { it.id !in locked && it.contains(x, y) }
+    }
     fun box(id: Int): FlexBlockBox? = boxes.firstOrNull { it.id == id } ?: backdrop?.takeIf { it.id == id }
 
     /** How the before / after housing [id] sits on this plan: [FlexPairLink.SIDE_BY_SIDE] or [FlexPairLink.STACKED] (the choice behind Auto); null when the card is not a housing. */
@@ -373,11 +377,13 @@ object FlexPainter {
         val overlays = LinkedHashMap<Int, MutableList<FlexBlock>>()
         val tiles = ArrayList<FlexBlock>()
         var host: FlexBlock? = null
+        val photos = blocks.filter { it.type == FlexBlockType.PHOTO && it !== backdrop }.map { it.id }.toSet()
         for (b in blocks) {
             if (b === backdrop) continue
-            val into = host
+            // The photo the card chose ([FlexBlock.hostId]) wherever it sits in the order; else the nearest photo before it.
+            val into = host?.id?.takeIf { b.hostId == 0 || b.hostId !in photos } ?: b.hostId.takeIf { it in photos }
             if (b.overlay && into != null && b.type.blockClass != FlexBlockClass.DRAWABLE) {
-                overlays.getOrPut(into.id) { ArrayList() } += b
+                overlays.getOrPut(into) { ArrayList() } += b
                 continue
             }
             tiles += b
@@ -1310,8 +1316,12 @@ object FlexPainter {
             FlexLayoutMode.FREE -> {
                 val cells = before.boxes.associateBy { it.id }
                 val order = before.boxes.map { it.id }
-                val blocks = switched.blocks.sortedBy { b -> order.indexOf(b.id).let { if (it < 0) Int.MAX_VALUE else it } }.map { b ->
-                    val box = cells[b.id] ?: return@map b
+                // A card that already has a box of its own (from an earlier time in Free) keeps it, and so does the order the person layered the
+                // cards in; only the cards without a box are put where the tiles have them.
+                val kept = switched.blocks.any { it.placed && it.placement != FlexPlacement.FREE_FLOAT }
+                val ordered = if (kept) switched.blocks else switched.blocks.sortedBy { b -> order.indexOf(b.id).let { if (it < 0) Int.MAX_VALUE else it } }
+                val blocks = ordered.map { b ->
+                    val box = cells[b.id]?.takeUnless { b.placed } ?: return@map b
                     b.copy(freeX = box.cellLeft, freeY = box.cellTop, freeW = box.cellWidth, freeH = box.cellHeight)
                 }
                 switched.copy(blocks = blocks)

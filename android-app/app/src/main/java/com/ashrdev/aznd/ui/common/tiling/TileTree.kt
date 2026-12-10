@@ -359,8 +359,12 @@ object TileTree {
         return TileGroup(group.vertical, kids, group.weights)
     }
 
-    /** [snap]: a border let go near the even split goes to it; off for callers that move in small fixed steps. */
-    fun resized(tree: TileNode?, d: TileDivider, travelled: Float, rules: TileRules, snap: Boolean = true): TileNode? {
+    /**
+     * [snap]: a border let go within [TileRules.resizeSnap] of the even split goes to it (the same reach for a pulled border and a tapped
+     * pad); off for a held pad, which moves smoothly. [leaveEven]: a border that already is at the even split is not pulled back to it,
+     * so a pad step can move it away (a pulled border measures its travel from where it began, and keeps that pull).
+     */
+    fun resized(tree: TileNode?, d: TileDivider, travelled: Float, rules: TileRules, snap: Boolean = true, leaveEven: Boolean = false): TileNode? {
         if (d.index + 1 >= d.sizes.size) return tree
         val a = d.sizes[d.index]
         val b = d.sizes[d.index + 1]
@@ -368,7 +372,7 @@ object TileTree {
         val high = (b - rules.minTile).coerceAtLeast(0f)
         var t = travelled.coerceIn(low, high)
         val even = (b - a) / 2f
-        if (snap && abs(t - even) < rules.resizeSnap * (a + b) && even in low..high) t = even
+        if (snap && !(leaveEven && abs(even) < 0.5f) && abs(t - even) < rules.resizeSnap * (a + b) && even in low..high) t = even
         val sizes = d.sizes.toMutableList()
         sizes[d.index] = a + t
         sizes[d.index + 1] = b - t
@@ -398,6 +402,13 @@ object TileTree {
     }
 
     fun sameShape(a: TileNode?, b: TileNode?): Boolean = relaxed(a) == relaxed(b)
+
+    /** The cards of [after] whose cell changed size from [before] by a border that was moved: every card under a group whose weights differ. */
+    fun resizedLeaves(before: TileNode?, after: TileNode?): Set<Int> {
+        if (before !is TileGroup || after !is TileGroup || before.children.size != after.children.size) return emptySet()
+        if (before.weights != after.weights) return leaves(after).toSet()
+        return before.children.indices.flatMapTo(HashSet()) { resizedLeaves(before.children[it], after.children[it]) }
+    }
 
     private fun editParent(root: TileNode?, id: Int, edit: (TileGroup) -> TileGroup): TileNode? {
         val ref = refOf(root, id) ?: return null

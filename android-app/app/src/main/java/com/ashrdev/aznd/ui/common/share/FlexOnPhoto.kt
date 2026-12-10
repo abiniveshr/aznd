@@ -28,8 +28,14 @@ internal fun FlexSpec.cardName(block: FlexBlock): String {
     return if (same.size > 1 && n >= 0) "${block.type.label} ${n + 1}" else block.type.label
 }
 
-/** The photo card that [cardId] is (or would be) laid on when its switch is on: the nearest shown photo before it; null when there is none. */
+/**
+ * The photo card that [cardId] is (or would be) laid on when its switch is on: the photo it chose ([FlexBlock.hostId]) while that is
+ * still a photo that can hold cards, else the nearest shown photo before it; null when there is none.
+ */
 internal fun FlexSpec.photoBefore(cardId: Int): FlexBlock? {
+    blocks.firstOrNull { it.id == cardId }?.takeIf { it.overlay && it.hostId != 0 }?.let { c ->
+        blocks.firstOrNull { it.id == c.hostId && it.canHoldCards() }?.let { return it }
+    }
     var host: FlexBlock? = null
     for (b in blocks) {
         if (b.id == cardId) return host
@@ -44,7 +50,7 @@ internal fun FlexSpec.cardsOnPhoto(photoId: Int): List<FlexBlock> {
     var host: FlexBlock? = null
     for (b in blocks) {
         if (b.canHoldCards()) host = b
-        else if (b.overlay && b.canLieOnPhoto() && host?.id == photoId) out += b
+        else if (b.overlay && b.canLieOnPhoto() && (if (b.hostId != 0 && blocks.any { it.id == b.hostId && it.canHoldCards() }) b.hostId else host?.id) == photoId) out += b
     }
     return out
 }
@@ -58,11 +64,11 @@ internal fun FlexSpec.withCardOnPhoto(cardId: Int, photoId: Int?): FlexSpec {
     val card = blocks.firstOrNull { it.id == cardId } ?: return this
     if (!card.canLieOnPhoto() || (photoId == null && !card.overlay)) return this
     val host = if (photoId != null) blocks.firstOrNull { it.id == photoId && it.canHoldCards() } ?: return this else photoBefore(cardId)
-    if (host == null) return copy(blocks = blocks.map { if (it.id == cardId) it.copy(overlay = false) else it })
+    if (host == null) return copy(blocks = blocks.map { if (it.id == cardId) it.copy(overlay = false, hostId = 0) else it })
     val unit = blocks.filter { it.id == cardId || it.parent == cardId }
     val rest = blocks.filter { it.id != cardId && it.parent != cardId }
     val into = rest.toMutableList()
-    into.addAll(afterPhotoCards(rest, host.id), unit.map { if (it.id == cardId) it.copy(overlay = photoId != null, placement = FlexPlacement.RULED) else it })
+    into.addAll(afterPhotoCards(rest, host.id), unit.map { if (it.id == cardId) it.copy(overlay = photoId != null, hostId = photoId ?: 0, placement = FlexPlacement.RULED) else it })
     return withOrder(into)
 }
 
@@ -90,7 +96,7 @@ internal fun FlexSpec.withNewCardOnPhoto(photoId: Int, card: FlexBlock): FlexSpe
     val host = blocks.firstOrNull { it.id == photoId && it.canHoldCards() } ?: return this
     if (!card.canLieOnPhoto() || blocks.any { it.id == card.id }) return this
     val list = blocks.toMutableList()
-    list.add(afterPhotoCards(blocks, host.id), card.copy(overlay = true, placement = FlexPlacement.RULED))
+    list.add(afterPhotoCards(blocks, host.id), card.copy(overlay = true, hostId = host.id, placement = FlexPlacement.RULED))
     return withOrder(list)
 }
 

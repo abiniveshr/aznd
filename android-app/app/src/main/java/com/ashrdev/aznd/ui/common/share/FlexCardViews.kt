@@ -23,6 +23,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -76,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
@@ -437,11 +440,14 @@ internal fun LookLayoutSection(
             )
         }
         FlexSegmented(FlexLayoutMode.entries, st.layoutMode, { it.label }) { picked -> onMode(picked) }
-        if (onAutoAlign != null && st.layoutMode == FlexLayoutMode.SPLIT) {
-            OutlinedButton(onClick = onAutoAlign, enabled = !aligning, modifier = Modifier.fillMaxWidth()) {
+        if (onAutoAlign != null) {
+            // Best fit arranges tiles: in Free mode it stays, dimmed, with the reason under it.
+            val tiles = st.layoutMode == FlexLayoutMode.SPLIT
+            OutlinedButton(onClick = onAutoAlign, enabled = tiles && !aligning, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(20.dp))
                 Text(if (aligning) "Fitting…" else "Best fit", modifier = Modifier.padding(start = Space.sm))
             }
+            if (!tiles) Text("Free places cards by hand", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownField("Poster size", FlexAspect.entries, st.aspect, { it.label }, suggested = suggestedAspect) { picked ->
             onStyle { it.copy(aspect = picked) }
@@ -483,7 +489,12 @@ internal fun LookTextSection(
     val value = if (type == null) st.text.mean else st.text.of(type)
     FlexFoldSection("Text", "${st.font.label} · ${if (st.text.isDefault) "100%" else "sized"}") {
         FontPicker("Font", st.font, { picked -> if (picked != null) onStyle { it.copy(font = picked) } }, carousel = true)
-        DropdownField("Text type", listOf<FlexTextType?>(null) + FlexTextType.entries, type, { it?.label ?: "All text" }) { picked -> onType(picked) }
+        // Six kinds fit a row of chips (swipe for the rest): one tap picks what the one slider below sizes.
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            (listOf<FlexTextType?>(null) + FlexTextType.entries).forEach { t ->
+                FlexChip(selected = t == type, onClick = { onType(t) }, label = t?.label ?: "All text")
+            }
+        }
         LabeledSlider(
             "Size",
             "${(value * 100).roundToInt()}%",
@@ -511,17 +522,27 @@ internal fun LookSpacingSection(st: FlexStyle, onStyle: ((FlexStyle) -> FlexStyl
                 onStyle { it.withPadding(grid4(v).roundToInt()) }
             }
         } else {
-            LabeledSlider("Side margins", "${st.padding}", st.padding.toFloat(), 8f..160f, 37, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
-                onStyle { it.copy(padding = grid4(v).roundToInt()) }
+            // One slider at a time: the chips pick which spacing it sets (each chip shows its value).
+            var part by rememberSaveable { mutableStateOf(0) }
+            val parts = if (st.panel != FlexPanel.NONE) 4 else 3
+            val chosen = part.coerceIn(0, parts - 1)
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                FlexChip(chosen == 0, { part = 0 }, "Sides ${st.padding}")
+                FlexChip(chosen == 1, { part = 1 }, "Top and bottom ${st.paddingV}")
+                FlexChip(chosen == 2, { part = 2 }, "Gap ${st.spacing}")
+                if (parts == 4) FlexChip(chosen == 3, { part = 3 }, "Panels ${st.panelPadding}")
             }
-            LabeledSlider("Top and bottom margins", "${st.paddingV}", st.paddingV.toFloat(), 8f..160f, 37, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
-                onStyle { it.copy(paddingV = grid4(v).roundToInt()) }
-            }
-            LabeledSlider("Gap between tiles", "${st.spacing}", st.spacing.toFloat(), 0f..80f, 19, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
-                onStyle { it.copy(spacing = grid4(v).roundToInt()) }
-            }
-            if (st.panel != FlexPanel.NONE) {
-                LabeledSlider("Panel padding", "${st.panelPadding}", st.panelPadding.toFloat(), 8f..80f, 17, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+            when (chosen) {
+                0 -> LabeledSlider("Side margins", "${st.padding}", st.padding.toFloat(), 8f..160f, 37, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+                    onStyle { it.copy(padding = grid4(v).roundToInt()) }
+                }
+                1 -> LabeledSlider("Top and bottom margins", "${st.paddingV}", st.paddingV.toFloat(), 8f..160f, 37, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+                    onStyle { it.copy(paddingV = grid4(v).roundToInt()) }
+                }
+                2 -> LabeledSlider("Gap between tiles", "${st.spacing}", st.spacing.toFloat(), 0f..80f, 19, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
+                    onStyle { it.copy(spacing = grid4(v).roundToInt()) }
+                }
+                else -> LabeledSlider("Panel padding", "${st.panelPadding}", st.panelPadding.toFloat(), 8f..80f, 17, default = FLEX_PADDING_DEFAULT.toFloat()) { v ->
                     onStyle { it.copy(panelPadding = grid4(v).roundToInt()) }
                 }
             }
