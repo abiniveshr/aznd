@@ -3,6 +3,7 @@ package com.ashrdev.aznd.ui.settings
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import com.ashrdev.aznd.ui.common.SupportingText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,12 +35,17 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.ui.common.CollapsibleCard
 import com.ashrdev.aznd.ui.common.FillCopySource
 import com.ashrdev.aznd.ui.common.FillEditDialog
 import com.ashrdev.aznd.ui.common.InfoButton
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.theme.Palette
+import com.ashrdev.aznd.ui.theme.ShapeElement
+import com.ashrdev.aznd.ui.theme.ShapeProp
+import androidx.compose.ui.graphics.Color
+import kotlin.math.roundToInt
 import com.ashrdev.aznd.ui.theme.ResolvedFill
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeColor
@@ -56,8 +62,64 @@ import com.ashrdev.aznd.ui.theme.toHexString
 import com.ashrdev.aznd.ui.common.ExpandableContent
 import com.ashrdev.aznd.ui.common.rememberChevronRotation
 
+/**
+ * Editor page 1 (Look) for a scope: the whole theme's colours, or for the picked element types their fill (one grouped row when several
+ * are picked), fill opacity, border colour and text / icon colour, each only where the element supports it.
+ */
 @Composable
-fun AppearanceColoursPage(bottomPadding: Dp) {
+internal fun EditorLookPage(bottomPadding: Dp, scope: Set<EditScope>) {
+    if (scope.isAll) { EditorColoursPage(bottomPadding, null); return }
+    EditorColoursPage(bottomPadding, scope.mapNotNull { it.colour }.toSet()) { ScopeLookCards(scope) }
+}
+
+/** The Look page's cards under the fill for picked element types: opacity and colours, the inner-card colour and what has no colour of its own. */
+@Composable
+private fun ScopeLookCards(scope: Set<EditScope>) {
+    val working by ThemeLibrary.working.collectAsState()
+    val sc = ScopeShape(working.look, scope.shapeElements)
+    val style = com.ashrdev.aznd.ui.theme.LocalAzndStyle.current
+    val showsOpacity = sc.has(ShapeProp.OPACITY)
+    val showsBorder = sc.has(ShapeProp.BORDER_COLOR)
+    val showsText = sc.has(ShapeProp.TEXT_COLOR)
+    if (showsOpacity || showsBorder || showsText) {
+        val opacity = sc.read(ShapeProp.OPACITY, sc::opacityOf)
+        CollapsibleCard("Opacity and colours", if (opacity.mixed) "Mixed" else "${(opacity.value * 100).roundToInt()}% opaque", key = "look-scope") {
+            if (showsOpacity) FillOpacitySlider(sc)
+            if (showsBorder) {
+                val r = sc.read(ShapeProp.BORDER_COLOR, sc::borderColourOf)
+                ScopeColourRow(
+                    "Border colour", r.value, r.value?.let { Color(it) } ?: style.outline, r.mixed,
+                    { c -> sc.edit(ShapeProp.BORDER_COLOR) { o -> o.copy(borderColor = opaque(c)) } },
+                    if (sc.overridden(ShapeProp.BORDER_COLOR)) ({ sc.reset(ShapeProp.BORDER_COLOR) }) else null
+                )
+            }
+            if (showsText) {
+                val r = sc.read(ShapeProp.TEXT_COLOR, sc::textColourOf)
+                val first = sc.shown(ShapeProp.TEXT_COLOR).first()
+                val effective = when (first) {
+                    ShapeElement.CARD -> style.onCard
+                    ShapeElement.HIGHLIGHT -> style.onHighlight
+                    ShapeElement.BUTTON -> style.onButton
+                    ShapeElement.TOP_BAR -> style.onTopBar
+                    else -> style.onBottomBar
+                }
+                ScopeColourRow(
+                    "Text and icon colour", r.value, r.value?.let { Color(it) } ?: effective, r.mixed,
+                    { c -> sc.edit(ShapeProp.TEXT_COLOR) { o -> o.copy(textColor = opaque(c)) } },
+                    if (sc.overridden(ShapeProp.TEXT_COLOR)) ({ sc.reset(ShapeProp.TEXT_COLOR) }) else null
+                )
+            }
+        }
+    }
+    if (EditScope.INNER in scope) InnerCardColourCard()
+    if (EditScope.FIELD in scope) SupportingText("Text fields use the Cards fill. Change it under Cards; the field's border is on the Shape page.", maxLines = 6)
+    if (EditScope.DIALOG in scope) SupportingText("Dialogs and menus use the Cards fill. Change it under Cards; their corner is on the Shape page.", maxLines = 6)
+    if (EditScope.CALENDARS in scope || EditScope.GRAPHS in scope) SupportingText("${listOf(EditScope.CALENDARS, EditScope.GRAPHS).filter { it in scope }.toSet().names} take their colours from the Details page.", maxLines = 6)
+}
+
+/** [only]: just those elements' colour rows (no base colour; several picked: one grouped row); null: base colour and every element. [extra] follows. */
+@Composable
+internal fun EditorColoursPage(bottomPadding: Dp, only: Set<ThemeColor>?, extra: @Composable () -> Unit = {}) {
     val def by ThemeLibrary.working.collectAsState()
     val applied by ThemeStore.draft.collectAsState()
     val base = remember(def.id, applied.baseColor) { ThemeLibrary.baseOf(def.id) }
@@ -72,7 +134,8 @@ fun AppearanceColoursPage(bottomPadding: Dp) {
             .padding(start = Space.lg, end = Space.lg, top = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
-        when (def.kind) {
+        if (only == null) BaseColourSection()
+        if (only == null || only.isNotEmpty()) when (def.kind) {
             ThemeKind.WALLPAPER -> InfoCard(
                 "Colours come from your wallpaper",
                 "System Wallpaper takes its colours from your phone's wallpaper. Pick another theme, or add a custom one, to edit colours."
@@ -81,32 +144,20 @@ fun AppearanceColoursPage(bottomPadding: Dp) {
                 "Mono is made from its base colour",
                 "Mono is made from its base colour and shade, on the Theme page."
             )
-            ThemeKind.TEMPLATE -> TemplateColours(def, shown, fillOpen) { fillOpen = it }
+            ThemeKind.TEMPLATE -> TemplateColours(def, shown, fillOpen, only) { fillOpen = it }
         }
-        // Themes made from a base colour or the wallpaper still have their own inner cards.
-        if (def.kind != ThemeKind.TEMPLATE) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(Space.lg)) {
-                    InnerCardBlock(
-                        open = fillOpen == INNER_CARDS,
-                        onToggle = { fillOpen = if (fillOpen == INNER_CARDS) null else INNER_CARDS }
-                    )
-                }
-            }
-        }
-        CalendarStyleCard()
-        GraphStyleCard()
+        extra()
         // The column's own spacing already adds one gap above this spacer.
         Spacer(Modifier.height((bottomPadding - Space.lg).coerceAtLeast(0.dp)))
     }
 }
 
 @Composable
-private fun TemplateColours(def: ThemeDef, shown: Palette, fillOpen: String?, onFillOpen: (String?) -> Unit) {
+private fun TemplateColours(def: ThemeDef, shown: Palette, fillOpen: String?, only: Set<ThemeColor>?, onFillOpen: (String?) -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             SectionTitle("Colours")
-            if (!def.builtIn) {
+            if (!def.builtIn && only == null) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Variable base colour", modifier = Modifier.weight(1f))
                     InfoButton(
@@ -116,7 +167,8 @@ private fun TemplateColours(def: ThemeDef, shown: Palette, fillOpen: String?, on
                     Switch(checked = def.variable, onCheckedChange = { ThemeLibrary.setVariable(it) })
                 }
             }
-            ThemeColor.entries.forEach { element ->
+            if (only != null && only.size > 1) GroupFillBlock(def, shown, ThemeColor.entries.filter { it in only }) else
+            ThemeColor.entries.filter { only == null || it in only }.forEach { element ->
                 ElementBlock(
                     element = element,
                     def = def,
@@ -125,16 +177,9 @@ private fun TemplateColours(def: ThemeDef, shown: Palette, fillOpen: String?, on
                     onToggle = { onFillOpen(if (fillOpen == element.name) null else element.name) }
                 )
             }
-            InnerCardBlock(
-                open = fillOpen == INNER_CARDS,
-                onToggle = { onFillOpen(if (fillOpen == INNER_CARDS) null else INNER_CARDS) }
-            )
         }
     }
 }
-
-/** The open-row key of the Inner cards row (the others use their [ThemeColor] name). */
-private const val INNER_CARDS = "INNER_CARDS"
 
 @Composable
 private fun InfoCard(title: String, text: String) {
@@ -210,6 +255,44 @@ private fun ElementPreview(
     }
 }
 
+/** One fill row for several picked elements: reads "Mixed" while their fills differ, and an edit sets every one of them (one undo step). */
+@Composable
+private fun GroupFillBlock(def: ThemeDef, shown: Palette, elements: List<ThemeColor>) {
+    fun greys(e: ThemeColor) = def.variable && e !in def.excluded && def.tintGreys
+    fun paletteOf(e: ThemeColor) = if (greys(e)) def.design else shown
+    val colours = elements.map { paletteOf(it).colorOf(it).toArgb() }
+    val fills = elements.map { paletteOf(it).fillOf(it) }
+    val mixed = colours.distinct().size > 1 || fills.distinct().size > 1
+    val first = elements.first()
+    val title = elements.joinToString(", ") { it.label }
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        FillEditDialog(
+            title = title,
+            baseColor = colours.first(),
+            fill = fills.first(),
+            onChange = { c, f ->
+                ThemeLibrary.coalescing("fill:group") {
+                    for (e in elements) { ThemeLibrary.setElementColor(e, c); if (e.fillable) ThemeLibrary.setElementFill(e, f) }
+                }
+            },
+            onDismiss = { editing = false },
+            fillable = elements.all { it.fillable },
+            grayscale = greys(first),
+            chooseBase = true,
+            preview = { r -> ElementPreview(first, shown.resolved(ThemeColor.BACKGROUND), r, 112.dp) }
+        )
+    }
+    Row(Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Fill")
+            Text(if (mixed) "Mixed" else fills.first().summary(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(if (mixed) "Mixed" else Color(colours.first()).toHexString(), Modifier.padding(horizontal = Space.sm), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
+        OutlinedButton(onClick = { editing = true }) { Text("Edit") }
+    }
+}
+
 @Composable
 private fun ElementBlock(
     element: ThemeColor,
@@ -278,7 +361,7 @@ private fun ElementBlock(
                     )
                 }
             }
-            Text(color.toHexString(), style = MaterialTheme.typography.bodySmall)
+            Text(color.toHexString(), Modifier.padding(start = Space.sm), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
             Icon(
                 Icons.Default.ExpandMore,
                 contentDescription = if (open) "Close ${element.label} preview" else "Show ${element.label} preview",

@@ -141,7 +141,7 @@ private fun EmptyPage(name: String, bottomPadding: Dp, gestures: Modifier, onAdd
             Text("$name is empty", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Add calories, streaks, graphs, shortcuts and more.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )

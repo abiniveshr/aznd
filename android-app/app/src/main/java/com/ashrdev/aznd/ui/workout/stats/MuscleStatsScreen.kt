@@ -61,7 +61,7 @@ fun MuscleStatsScreen(
                     Text(
                         "No sets logged for ${viewModel.muscle.displayName().lowercase()} yet. Finish a workout " +
                             "with an exercise that trains it and the numbers show up here.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

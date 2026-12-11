@@ -6,7 +6,11 @@ import androidx.compose.ui.graphics.toArgb
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /*
  * How a surface (background, cards, bars, buttons, a Flex card ...) is filled.
@@ -19,7 +23,26 @@ import kotlin.math.roundToInt
 
 enum class FillBase(val label: String) { SOLID("Solid"), GRADIENT("Gradient") }
 
-enum class FillAnchor(val label: String) { SCREEN("Stationary"), ELEMENT("Mobile") }
+/**
+ * Where a fill starts. The stored names (SCREEN, ELEMENT) are kept as they are in saved files; only the words differ:
+ * [SCREEN] reads "Spans the screen" (one continuous fill behind everything, each element a window onto it) and
+ * [ELEMENT] "Per element" (every element gets its own copy, starting at its own corner).
+ */
+enum class FillAnchor(val label: String) { SCREEN("Spans the screen"), ELEMENT("Per element") }
+
+/** How a fill layer mixes with what is under it. */
+enum class FillBlend(val label: String) {
+    NORMAL("Normal"),
+    MULTIPLY("Multiply"),
+    SCREEN("Screen"),
+    OVERLAY("Overlay"),
+    SOFT_LIGHT("Soft light"),
+    HARD_LIGHT("Hard light"),
+    DARKEN("Darken"),
+    LIGHTEN("Lighten"),
+    DODGE("Colour dodge"),
+    BURN("Colour burn")
+}
 
 enum class GradientKind(val label: String) { LINEAR("Linear"), RADIAL("Radial"), SWEEP("Sweep") }
 
@@ -82,8 +105,27 @@ data class GradientSpec(
     val centerX: Float = 0.5f,
     val centerY: Float = 0.5f,
     val radius: Float = 1f,
-    val stops: List<GradientStop> = listOf(GradientStop(0f, 0xFF000000.toInt()), GradientStop(1f, 0xFF444444.toInt()))
+    val stops: List<GradientStop> = listOf(GradientStop(0f, 0xFF000000.toInt()), GradientStop(1f, 0xFF444444.toInt())),
+    /** Linear only: where the line starts and ends, as shares of the surface (0..1, may reach outside). Null: along [angle], edge to edge. */
+    val startX: Float? = null,
+    val startY: Float? = null,
+    val endX: Float? = null,
+    val endY: Float? = null
 ) {
+    val hasPoints: Boolean get() = startX != null && startY != null && endX != null && endY != null
+
+    /** The linear line as shares of a [w] x [h] surface: start x, start y, end x, end y. */
+    fun linearEnds(w: Float, h: Float): FloatArray {
+        if (hasPoints) return floatArrayOf(startX!!, startY!!, endX!!, endY!!)
+        val rad = Math.toRadians(angle.toDouble())
+        val dx = cos(rad).toFloat()
+        val dy = sin(rad).toFloat()
+        val half = (abs(w * dx) + abs(h * dy)) / 2f
+        val sw = max(w, 1f)
+        val sh = max(h, 1f)
+        return floatArrayOf(0.5f - dx * half / sw, 0.5f - dy * half / sh, 0.5f + dx * half / sw, 0.5f + dy * half / sh)
+    }
+
     /** Stops sorted by position, positions kept inside 0..1, never fewer than two. */
     fun cleanStops(): List<GradientStop> {
         val s = stops.map { GradientStop(it.position.coerceIn(0f, 1f), it.color) }.sortedBy { it.position }
@@ -145,6 +187,29 @@ data class GradientSpec(
     }
 }
 
+/**
+ * One extra gradient laid over the base of a fill: its [gradient], how strongly ([opacity]), how it mixes with what is
+ * under it ([blend]), and where it sits among the patterns ([slot]: how many of the fill's patterns lie below it, so 0 is
+ * under all of them). [visible] false keeps it in the list without drawing it.
+ */
+@Immutable
+data class GradientLayer(
+    val gradient: GradientSpec = GradientSpec.of(GradientKind.LINEAR, 90, 0xFFFFFFFF.toInt(), 0x00FFFFFF),
+    val opacity: Float = 1f,
+    val blend: FillBlend = FillBlend.NORMAL,
+    val visible: Boolean = true,
+    val slot: Int = 0,
+    val name: String = ""
+) {
+    val isActive: Boolean get() = visible && opacity > 0.001f
+}
+
+/** One entry of a fill's stack above its base, bottom to top: a gradient layer or a pattern, with its index in its own list. */
+sealed interface FillItem {
+    data class Grad(val layer: GradientLayer, val index: Int) : FillItem
+    data class Pat(val spec: PatternSpec, val index: Int) : FillItem
+}
+
 @Immutable
 data class PatternSpec(
     val kind: PatternKind = PatternKind.NONE,
@@ -202,13 +267,43 @@ data class FillStyle(
     /** Any number of patterns, drawn over the base in this order (first = lowest). */
     val patterns: List<PatternSpec> = emptyList(),
     val gradientAnchor: FillAnchor = FillAnchor.ELEMENT,
-    val patternAnchor: FillAnchor = FillAnchor.SCREEN
+    val patternAnchor: FillAnchor = FillAnchor.SCREEN,
+    /** Extra gradients over the base (see [GradientLayer]); the base gradient above is the bottom layer. */
+    val layers: List<GradientLayer> = emptyList()
 ) {
+    /** The gradient layers that are on and draw something. */
+    val activeLayers: List<GradientLayer> get() = layers.filter { it.isActive }
+
+    /**
+     * Everything above the base in drawing order (first = lowest): patterns and gradient layers interleaved by each
+     * layer's [GradientLayer.slot]. Switched-off ones are included (the editor lists them); renderers skip them.
+     */
+    fun stack(): List<FillItem> {
+        val out = ArrayList<FillItem>()
+        val n = patterns.size
+        for (slot in 0..n) {
+            layers.forEachIndexed { i, l -> if (l.slot.coerceIn(0, n) == slot) out += FillItem.Grad(l, i) }
+            if (slot < n) out += FillItem.Pat(patterns[slot], slot)
+        }
+        return out
+    }
+
+    /** This fill rebuilt from a [stack] that was reordered, edited, added to or removed from. */
+    fun withStack(items: List<FillItem>): FillStyle {
+        val pats = ArrayList<PatternSpec>()
+        val grads = ArrayList<GradientLayer>()
+        for (it in items) when (it) {
+            is FillItem.Pat -> pats += it.spec
+            is FillItem.Grad -> grads += it.layer.copy(slot = pats.size)
+        }
+        return copy(patterns = pats, layers = grads)
+    }
+
     /** The patterns that are switched on and actually draw something, in drawing order. */
     val activePatterns: List<PatternSpec> get() = patterns.filter { it.isActive }
 
     /** Just a flat colour: nothing to draw beyond it. */
-    val isPlain: Boolean get() = base == FillBase.SOLID && activePatterns.isEmpty()
+    val isPlain: Boolean get() = base == FillBase.SOLID && activePatterns.isEmpty() && activeLayers.isEmpty()
 
     /**
      * This fill with the colours of its worked-out patterns (any [PatternSpec.tintMode] but custom) made from
@@ -230,10 +325,12 @@ data class FillStyle(
             FillBase.GRADIENT -> "${gradient.kind.label} gradient, ${gradient.cleanStops().size} colours"
         }
         val active = activePatterns
+        val extra = activeLayers.size
+        val gradients = if (extra > 0) " + $extra gradient layer" + (if (extra > 1) "s" else "") else ""
         return when {
-            active.isEmpty() -> baseText
-            active.size == 1 -> "$baseText + ${active[0].kind.label.lowercase(Locale.US)}"
-            else -> "$baseText + ${active.size} patterns"
+            active.isEmpty() -> baseText + gradients
+            active.size == 1 -> "$baseText$gradients + ${active[0].kind.label.lowercase(Locale.US)}"
+            else -> "$baseText$gradients + ${active.size} patterns"
         }
     }
 
@@ -280,7 +377,9 @@ fun mixArgb(a: Int, b: Int, t: Float): Int {
 // JSON (theme files and Flex cards store fills the same way)
 // ---------------------------------------------------------------------------------------------
 
-private fun hex(c: Int): String = String.format(Locale.US, "#%06X", 0xFFFFFF and c)
+/** #RRGGBB, or #AARRGGBB when the colour is not opaque (gradient layers fade out through transparent stops). */
+private fun hex(c: Int): String =
+    if ((c ushr 24) == 0xFF) String.format(Locale.US, "#%06X", 0xFFFFFF and c) else String.format(Locale.US, "#%08X", c)
 
 private fun parseColorInt(text: String?, fallback: Int): Int {
     if (text == null) return fallback
@@ -296,6 +395,10 @@ fun GradientSpec.toJson(): JSONObject = JSONObject().apply {
     put("centerX", centerX.toDouble())
     put("centerY", centerY.toDouble())
     put("radius", radius.toDouble())
+    if (hasPoints) {
+        put("startX", startX!!.toDouble()); put("startY", startY!!.toDouble())
+        put("endX", endX!!.toDouble()); put("endY", endY!!.toDouble())
+    }
     put("stops", JSONArray().also { arr ->
         cleanStops().forEach { arr.put(JSONObject().put("at", it.position.toDouble()).put("color", hex(it.color))) }
     })
@@ -320,7 +423,11 @@ fun gradientFromJson(o: JSONObject?, fallback: GradientSpec = GradientSpec()): G
         centerX = o.optDouble("centerX", fallback.centerX.toDouble()).toFloat().coerceIn(-0.5f, 1.5f),
         centerY = o.optDouble("centerY", fallback.centerY.toDouble()).toFloat().coerceIn(-0.5f, 1.5f),
         radius = o.optDouble("radius", fallback.radius.toDouble()).toFloat().coerceIn(0.1f, 3f),
-        stops = if (stops.size >= 2) stops else fallback.stops
+        stops = if (stops.size >= 2) stops else fallback.stops,
+        startX = if (o.has("startX")) o.optDouble("startX").toFloat().coerceIn(-1f, 2f) else null,
+        startY = if (o.has("startY")) o.optDouble("startY").toFloat().coerceIn(-1f, 2f) else null,
+        endX = if (o.has("endX")) o.optDouble("endX").toFloat().coerceIn(-1f, 2f) else null,
+        endY = if (o.has("endY")) o.optDouble("endY").toFloat().coerceIn(-1f, 2f) else null
     )
 }
 
@@ -385,6 +492,29 @@ fun FillStyle.toJson(): JSONObject = JSONObject().apply {
     put("patterns", patterns.toJsonArray())
     put("gradientAnchor", gradientAnchor.name)
     put("patternAnchor", patternAnchor.name)
+    if (layers.isNotEmpty()) put("layers", JSONArray().also { arr -> layers.forEach { arr.put(it.toJson()) } })
+}
+
+fun GradientLayer.toJson(): JSONObject = JSONObject().apply {
+    put("gradient", gradient.toJson())
+    put("opacity", opacity.toDouble())
+    put("blend", blend.name)
+    put("visible", visible)
+    put("slot", slot)
+    if (name.isNotEmpty()) put("name", name)
+}
+
+fun gradientLayerFromJson(o: JSONObject?): GradientLayer {
+    val d = GradientLayer()
+    if (o == null) return d
+    return GradientLayer(
+        gradient = gradientFromJson(o.optJSONObject("gradient"), d.gradient),
+        opacity = o.optDouble("opacity", d.opacity.toDouble()).toFloat().coerceIn(0f, 1f),
+        blend = enumOrDefault(o.optString("blend"), d.blend),
+        visible = o.optBoolean("visible", true),
+        slot = o.optInt("slot", 0).coerceAtLeast(0),
+        name = o.optString("name", "")
+    )
 }
 
 fun fillStyleFromJson(o: JSONObject?): FillStyle {
@@ -394,6 +524,8 @@ fun fillStyleFromJson(o: JSONObject?): FillStyle {
         gradient = gradientFromJson(o.optJSONObject("gradient")),
         patterns = patternsFromJson(o, "patterns", "pattern"),
         gradientAnchor = enumOrDefault(o.optString("gradientAnchor"), FillAnchor.ELEMENT),
-        patternAnchor = enumOrDefault(o.optString("patternAnchor"), FillAnchor.SCREEN)
+        patternAnchor = enumOrDefault(o.optString("patternAnchor"), FillAnchor.SCREEN),
+        // Files from before gradient layers have none: their one gradient is the base, the bottom layer.
+        layers = o.optJSONArray("layers")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(::gradientLayerFromJson) } } ?: emptyList()
     )
 }

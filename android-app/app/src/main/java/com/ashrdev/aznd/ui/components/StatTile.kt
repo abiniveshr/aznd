@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.components
 
+import com.ashrdev.aznd.ui.decor.decorated
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +35,7 @@ fun StatTile(
     container: Boolean = true
 ) {
     // One item for screen readers: "label, value, supporting".
-    val merged = modifier.semantics(mergeDescendants = true) {}
+    val merged = modifier.semantics(mergeDescendants = true) {}.decorated(com.ashrdev.aznd.ui.decor.DecorTypes.STAT_TILE)
     val align = if (horizontalAlignment == Alignment.CenterHorizontally) TextAlign.Center else TextAlign.Start
     val content: @Composable (Modifier) -> Unit = { inner ->
         Column(
@@ -50,13 +51,13 @@ fun StatTile(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
+            // The value stays whole ("9600 kg" never splits): one step smaller if it does not fit, then an ellipsis.
+            com.ashrdev.aznd.ui.common.FitValueText(
                 value,
                 style = MaterialTheme.typography.titleLarge,
+                smaller = MaterialTheme.typography.titleMedium,
                 color = valueColor,
-                textAlign = align,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                textAlign = align
             )
             if (supporting != null) {
                 Text(

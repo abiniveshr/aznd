@@ -508,7 +508,7 @@ private fun SummaryPhoto(
                 )
                 Text(
                     "Add photo or video",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -696,7 +696,7 @@ private fun TotalTile(total: SummaryTotal, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(total.value, style = MaterialTheme.typography.titleLarge)
+            com.ashrdev.aznd.ui.common.FitValueText(total.value, MaterialTheme.typography.titleLarge, MaterialTheme.typography.titleMedium)
         }
     }
 }

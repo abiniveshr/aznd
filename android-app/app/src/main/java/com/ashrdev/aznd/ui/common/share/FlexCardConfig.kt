@@ -656,7 +656,7 @@ private fun CompareInside(
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         FlexFieldLabel("Inside")
         if (inside.isEmpty()) {
-            Text("Nothing inside yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Nothing inside yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // Drag a row by its handle to reorder (what the Cards list does); the menu keeps Move up / down for a tap.
         FlexDragColumn(

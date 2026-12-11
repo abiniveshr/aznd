@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.common
 
+import com.ashrdev.aznd.ui.decor.decorated
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -125,11 +126,13 @@ fun ScreenScaffold(
     val backArrow = rememberBackArrowAction(onBack)
 
     // Landscape: the rail sits on the right edge at full height, so the page (top bar included) gives it its width.
-    Box(modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND)) {
+    Box(
+        modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND)
+    ) {
     Scaffold(
         // The screen's fill (gradient / pattern included) is painted by the wrapper; Material's own
         // container is see-through, so its content colour is set by hand.
-        modifier = Modifier.padding(end = sideRail),
+        modifier = Modifier.padding(end = sideRail).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN, behind = true).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
@@ -145,10 +148,10 @@ fun ScreenScaffold(
                         )
                     } else if (subtitle == null) {
                         // The title stops growing with the font and may use two lines, so it keeps its meaning at large text.
-                        CappedFont(1.0f) { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified) }
+                        CappedFont(1.0f) { BarTitle(title) }
                     } else {
                         Column {
-                            CappedFont(1.0f) { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                            CappedFont(1.0f) { BarTitle(title) }
                             Text(
                                 subtitle,
                                 style = MaterialTheme.typography.labelMedium,

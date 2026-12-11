@@ -136,7 +136,7 @@ internal fun ColumnScope.CompareBody(
     if (chosen.size < 2) {
         Text(
             "Pick at least two to compare.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
@@ -166,7 +166,7 @@ internal fun ColumnScope.CompareBody(
     if (table.rows.isEmpty()) {
         Text(
             "Nothing logged in this range.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
@@ -200,7 +200,7 @@ internal fun ColumnScope.CompareBody(
             if (pairs.isEmpty()) {
                 Text(
                     "No ${bucket.label.lowercase(Locale.getDefault())} entries have both ${chosen[x].label} and ${chosen[y].label}.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {

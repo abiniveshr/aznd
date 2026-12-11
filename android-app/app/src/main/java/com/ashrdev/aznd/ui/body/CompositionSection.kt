@@ -65,7 +65,7 @@ fun LazyListScope.compositionSection(
             Text(
                 "Log your first weight above. New workouts use your latest weight for bodyweight " +
                     "exercises (75 kg is the default place holder).",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

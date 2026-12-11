@@ -17,6 +17,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -95,11 +105,34 @@ suspend fun Animatable<Float, AnimationVector1D>.settleTo(target: Float) {
     animateTo(target, TrayMotion)
 }
 
-// Height of the bar when closed, including the gesture-navigation inset underneath it.
+// Landscape (window wider than tall): the bar becomes a vertical rail on the right edge and the
+// tray opens sideways, to the rail's left.
+val RailTabWidth = 80.dp
+val RailTabHeight = 64.dp
+
+@Composable
+fun isRailLayout(): Boolean {
+    val c = LocalConfiguration.current
+    return c.screenWidthDp > c.screenHeightDp
+}
+
+@Composable
+private fun navInsetEnd(): Dp =
+    WindowInsets.navigationBars.only(WindowInsetsSides.End).asPaddingValues().calculateRightPadding(LayoutDirection.Ltr)
+
+// Width of the closed rail (handle strip + tab column + the right system inset); 0 in portrait.
+@Composable
+fun railWidth(hasMainRow: Boolean = true): Dp =
+    if (!isRailLayout()) 0.dp
+    else HandleAreaHeight + (if (hasMainRow) RailTabWidth else 0.dp) + navInsetEnd()
+
+// Height of the bar when closed, including the gesture-navigation inset underneath it. In the
+// landscape rail layout only the bottom inset is left.
 // [hasMainRow] is false for screens whose closed bar is just the pull handle.
 @Composable
 fun bottomBarHeight(hasMainRow: Boolean = true): Dp {
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    if (isRailLayout()) return navInset
     return HandleAreaHeight + (if (hasMainRow) TabsHeight else 0.dp) + BarBottomMargin + navInset
 }
 
@@ -139,10 +172,16 @@ fun BottomBarShell(
         scope.launch { tray.settleTo(0f) }
     }
 
+    if (isRailLayout()) {
+        RailShell(tray, onOpenSettings, modifier, settingsEnabled, manageDataEnabled, onHome, onShare, row1)
+        return
+    }
+
     val shape = MaterialTheme.shapes.large.copy(
         bottomStart = ZeroCornerSize,
         bottomEnd = ZeroCornerSize
     )
+    val edge = style.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.BOTTOM_BAR]?.borderColor?.let { androidx.compose.ui.graphics.Color(it) } ?: style.outline
 
     Surface(
         modifier = modifier
@@ -151,10 +190,10 @@ fun BottomBarShell(
                 when {
                     style.bottomBarBorder <= 0.dp -> Modifier
                     style.bottomBarBorderLine -> Modifier.taperEdge(
-                        style.borderTaper, style.outline, style.bottomBarBorder, top = true,
+                        style.borderTaper, edge, style.bottomBarBorder, top = true,
                         inset = (style.cardCorner * 1.33f).dp
                     )
-                    else -> Modifier.topOutline(shape, style.outline, style.bottomBarBorder)
+                    else -> Modifier.topOutline(shape, edge, style.bottomBarBorder)
                 }
             ),
         shape = shape,
@@ -218,6 +257,142 @@ fun BottomBarShell(
             )
         }
     }
+}
+
+// Provided inside the rail so tab rows draw as vertical columns.
+val LocalBarRail = compositionLocalOf { false }
+
+// The landscape bar: a full-height surface on the right edge. Left to right: pull handle, the tab column,
+// then the tray (opens by growing the rail to the left).
+@Composable
+private fun RailShell(
+    tray: Animatable<Float, AnimationVector1D>,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier,
+    settingsEnabled: Boolean,
+    manageDataEnabled: Boolean,
+    onHome: (() -> Unit)?,
+    onShare: (() -> Unit)?,
+    row1: (@Composable () -> Unit)?
+) {
+    val style = LocalAzndStyle.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val trayWidth = RailTabWidth
+    val trayWidthPx = with(density) { trayWidth.toPx() }
+    val dragState = rememberDraggableState { delta ->
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            tray.snapTo((tray.value - delta / trayWidthPx).coerceIn(0f, 1f))
+        }
+    }
+    val shape = MaterialTheme.shapes.large.copy(topEnd = ZeroCornerSize, bottomEnd = ZeroCornerSize)
+    val outline = style.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.BOTTOM_BAR]?.borderColor?.let { androidx.compose.ui.graphics.Color(it) } ?: style.outline
+    val borderDp = style.bottomBarBorder
+    Surface(
+        modifier = modifier
+            .fillMaxHeight()
+            .then(
+                if (borderDp <= 0.dp) Modifier else Modifier.drawBehind {
+                    drawLine(outline, Offset(borderDp.toPx() / 2f, 0f), Offset(borderDp.toPx() / 2f, size.height), borderDp.toPx())
+                }
+            ),
+        shape = shape,
+        color = style.bottomBar,
+        contentColor = style.onBottomBar,
+        shadowElevation = 12.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .azndFill(style.fill(ThemeColor.BOTTOM_BAR))
+                .fillMaxHeight()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStopped = { velocity ->
+                        val target = when {
+                            velocity < -FLING_VELOCITY -> 1f
+                            velocity > FLING_VELOCITY -> 0f
+                            tray.value >= 0.5f -> 1f
+                            else -> 0f
+                        }
+                        tray.settleTo(target)
+                    }
+                )
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(HandleAreaHeight)
+                    .fillMaxHeight()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = "Show or hide quick actions"
+                    ) {
+                        scope.launch { tray.settleTo(if (tray.value > 0.5f) 0f else 1f) }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f))
+                )
+            }
+            if (row1 != null) {
+                Box(Modifier.width(RailTabWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalBarRail provides true) { row1() }
+                }
+            }
+            val openManageData = LocalManageData.current
+            val trayOpen by remember(tray) { derivedStateOf { tray.value >= TRAY_OPEN_FOR_TAPS } }
+            val mutedTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            val normal = MaterialTheme.colorScheme.onSurfaceVariant
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .layout { measurable, constraints ->
+                        val w = (trayWidthPx * tray.value).roundToInt()
+                            .coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val placeable = measurable.measure(Constraints(w, w, constraints.minHeight, constraints.maxHeight))
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }
+                    .clipToBounds(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier.requiredWidth(trayWidth).fillMaxHeight(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val collapse: () -> Unit = { scope.launch { tray.settleTo(0f) } }
+                    if (onHome != null) {
+                        RailTile(Icons.Default.Home, "Home", normal, if (trayOpen) ({ collapse(); onHome() }) else null)
+                    }
+                    if (onHome == null && onShare != null) {
+                        RailTile(Icons.Default.IosShare, "Flex", normal, if (trayOpen) ({ collapse(); onShare() }) else null)
+                    }
+                    RailTile(
+                        Icons.Default.Settings, "Settings", if (settingsEnabled) normal else mutedTint,
+                        if (trayOpen && settingsEnabled) ({ collapse(); onOpenSettings() }) else null
+                    )
+                    val mdOn = manageDataEnabled && openManageData != null
+                    RailTile(
+                        Icons.Default.ImportExport, "Manage data", if (mdOn) normal else mutedTint,
+                        if (trayOpen && mdOn) ({ collapse(); openManageData?.openForCurrentScreen() }) else null
+                    )
+                }
+            }
+        }
+    }
+}
+
+// Rail item: icon over label, the same look as a bottom-bar tile but in a fixed-size column slot.
+@Composable
+fun ColumnScope.RailTile(icon: ImageVector, label: String, tint: Color, onClick: (() -> Unit)? = null) {
+    ActionTileBody(Modifier.width(RailTabWidth).height(RailTabHeight), icon, label, tint, onClick)
 }
 
 // The pulled-up row. Its revealed height follows the tray in the layout phase, and the tap gate is a
@@ -329,12 +504,21 @@ fun RowScope.ActionTile(
     tint: Color,
     onClick: (() -> Unit)? = null
 ) {
+    ActionTileBody(Modifier.weight(1f).fillMaxHeight(), icon, label, tint, onClick)
+}
+
+@Composable
+private fun ActionTileBody(
+    sizeModifier: Modifier,
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: (() -> Unit)?
+) {
     val style = LocalAzndStyle.current
     val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Column(
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxHeight()
+        modifier = sizeModifier
             .padding(Space.xs)
             .clip(style.buttonShape)
             .then(clickModifier),
@@ -342,7 +526,7 @@ fun RowScope.ActionTile(
         verticalArrangement = Arrangement.Center
     ) {
         Icon(icon, contentDescription = null, tint = tint)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+        CappedFont(if (isTight()) 1.0f else 1.1f) { Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
     }
 }
 

@@ -127,7 +127,7 @@ internal fun SupplementDetailDialog(
             }
             DialogSection(if (day == today) "Doses today" else "Doses this day") {
                 if (doses.isEmpty()) {
-                    Text("No dose of ${supplement.name} on this day.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    Text("No dose of ${supplement.name} on this day.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 } else {
                     doses.forEach { (entry, value) ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {

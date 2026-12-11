@@ -1,16 +1,21 @@
 package com.ashrdev.aznd.ui.settings
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -31,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.common.AdvancedColorPickerDialog
+import com.ashrdev.aznd.ui.common.CollapsibleCard
+import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.common.CollapsibleCard
 import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.components.Card
@@ -73,15 +80,15 @@ private fun OpacityRow(label: String, value: Float, mixed: Boolean, onChange: (F
             Text(label, modifier = Modifier.weight(1f))
             Text(if (mixed) "Mixed" else "${(value * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = Space.sm))
         }
-        Slider(value, { onChange(((it * 100).roundToInt() / 100f)) }, valueRange = 0f..1f)
+        Slider(value, { v -> ThemeLibrary.coalescing("slider:$label") { onChange(((v * 100).roundToInt() / 100f)) } }, Modifier.semantics { contentDescription = label }, valueRange = 0f..1f)
     }
 }
 
 @Composable
-internal fun CalendarStyleCard() {
+internal fun CalendarStyleCard(initial: CalendarKind? = null, startOpen: Boolean = false) {
     val working by ThemeLibrary.working.collectAsState()
     val style = LocalAzndStyle.current
-    var picked by rememberSaveable { mutableStateOf(CalendarKind.entries.map { it.name }) }
+    var picked by rememberSaveable { mutableStateOf(initial?.let { listOf(it.name) } ?: CalendarKind.entries.map { it.name }) }
     val kinds = picked.map { CalendarKind.valueOf(it) }.toSet()
     val els = working.look.elements
     val looks = kinds.map { els.calendar(it) }
@@ -90,7 +97,7 @@ internal fun CalendarStyleCard() {
     fun edit(t: (CalendarLook) -> CalendarLook) = ThemeLibrary.editLook { it.copy(elements = it.elements.editCalendars(kinds, t)) }
     fun <T> mixed(f: (CalendarLook) -> T) = looks.map(f).distinct().size > 1
 
-    CollapsibleCard("Calendars", if (kinds.size == CalendarKind.entries.size) "All calendars" else kinds.joinToString { it.label }, key = "style_calendars", startOpen = false) {
+    CollapsibleCard("Calendars", if (kinds.size == CalendarKind.entries.size) "All calendars" else kinds.joinToString { it.label }, key = "style_calendars", startOpen = startOpen) {
         run {
             MultiChoiceDropdown(
                 "Edit", CalendarKind.entries, kinds, { it.label }, { s -> picked = s.map { it.name } }, allText = "All calendars",
@@ -112,10 +119,10 @@ internal fun CalendarStyleCard() {
 }
 
 @Composable
-internal fun GraphStyleCard() {
+internal fun GraphStyleCard(initial: GraphKind? = null, startOpen: Boolean = false) {
     val working by ThemeLibrary.working.collectAsState()
     val style = LocalAzndStyle.current
-    var picked by rememberSaveable { mutableStateOf(GraphKind.entries.map { it.name }) }
+    var picked by rememberSaveable { mutableStateOf(initial?.let { listOf(it.name) } ?: GraphKind.entries.map { it.name }) }
     val kinds = picked.map { GraphKind.valueOf(it) }.toSet()
     val els = working.look.elements
     val looks = kinds.map { els.graph(it) }
@@ -124,7 +131,7 @@ internal fun GraphStyleCard() {
     fun edit(t: (GraphLook) -> GraphLook) = ThemeLibrary.editLook { it.copy(elements = it.elements.editGraphs(kinds, t)) }
     fun <T> mixed(f: (GraphLook) -> T) = looks.map(f).distinct().size > 1
 
-    CollapsibleCard("Graphs", if (kinds.size == GraphKind.entries.size) "All graphs" else kinds.joinToString { it.label }, key = "style_graphs", startOpen = false) {
+    CollapsibleCard("Graphs", if (kinds.size == GraphKind.entries.size) "All graphs" else kinds.joinToString { it.label }, key = "style_graphs", startOpen = startOpen) {
         run {
             MultiChoiceDropdown(
                 "Edit", GraphKind.entries, kinds, { it.label }, { s -> picked = s.map { it.name } }, allText = "All graphs",
@@ -158,7 +165,7 @@ internal fun GraphStyleCard() {
 
 /** A few day cells in the calendar's current look, so the settings can be judged without leaving the page. */
 @Composable
-private fun CalendarPreview(kind: CalendarKind) {
+internal fun CalendarPreview(kind: CalendarKind) {
     val c = LocalAzndStyle.current.calendarOf(kind)
     Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         listOf("1" to 0f, "2" to 0.35f, "3" to 0.7f, "4" to 1f, "T" to -1f).forEach { (label, level) ->
@@ -167,7 +174,7 @@ private fun CalendarPreview(kind: CalendarKind) {
             val shape = RoundedCornerShape(8.dp)
             val painted = c.type == CalendarHighlight.FILL || c.type == CalendarHighlight.GRADIENT || c.type == CalendarHighlight.HEAT
             Box(
-                Modifier.size(40.dp)
+                Modifier.weight(1f, fill = false).widthIn(max = 40.dp).aspectRatio(1f)
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
                     .then(if (painted && level >= 0f) Modifier.background(c.highlight.copy(alpha = if (c.type == CalendarHighlight.HEAT) (0.25f + 0.25f * (level * 3).roundToInt()).coerceAtMost(1f) else fillAlpha), shape) else Modifier)
                     .then(if (c.type == CalendarHighlight.RING && level > 0f) Modifier.border(2.dp, c.highlight, shape) else Modifier)
@@ -177,6 +184,17 @@ private fun CalendarPreview(kind: CalendarKind) {
                 Text(label, color = c.day)
                 if (c.type == CalendarHighlight.DOT && level > 0f) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(5.dp).background(c.highlight, RoundedCornerShape(50)))
             }
+        }
+    }
+}
+
+/** A few bars and a line in the graphs' current look, for the editor's preview strip. */
+@Composable
+internal fun GraphPreviewStrip() {
+    val g = LocalAzndStyle.current.graphOf(GraphKind.BARS)
+    Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.Bottom) {
+        listOf(0.4f, 0.7f, 0.5f, 1f, 0.8f, 0.6f).forEachIndexed { i, h ->
+            Box(Modifier.weight(1f).fillMaxWidth(1f).height((40 * h).dp).background(g.line.copy(alpha = if (i == 3) 1f else g.barOpacity), RoundedCornerShape(3.dp)))
         }
     }
 }

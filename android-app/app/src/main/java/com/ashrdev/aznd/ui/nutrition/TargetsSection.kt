@@ -59,7 +59,7 @@ fun LazyListScope.targetsSection(targets: NutritionTargetsStore, query: String, 
     }
     if (matches.isEmpty()) {
         item(key = "tg-none") {
-            Text("No nutrient matches \"$q\".", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No nutrient matches \"$q\".", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     NutrientGroup.entries.forEach { group ->

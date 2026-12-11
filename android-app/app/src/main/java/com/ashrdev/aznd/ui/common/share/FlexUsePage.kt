@@ -93,7 +93,7 @@ internal fun FlexUsePage(
             if (presets.isEmpty()) {
                 Text(
                     "No presets yet. Make one in Settings > Flex.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = Space.md)
                 )
@@ -228,7 +228,7 @@ internal fun FlexNoneAssigned(
         Spacer(modifier = Modifier.height(Space.sm))
         Text(
             "No preset is assigned to ${screen.defaultsName()} yet. In Settings > Flex, open a preset's menu, choose Assign… and tick ${screen.defaultsName()}.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )

@@ -87,7 +87,7 @@ fun SavedDaysForStreakScreen(
                     if (saved == null) {
                         Text(
                             "Nothing saved on this day.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {

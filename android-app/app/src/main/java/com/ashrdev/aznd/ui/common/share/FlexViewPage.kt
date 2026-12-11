@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -182,7 +183,9 @@ internal fun FlexViewPage(
     /** Says whether the poster area is in the middle of a drag (a card, a resize, or the sheet's handle), so the editor's pager does not page then. */
     onBusy: (Boolean) -> Unit = {},
     /** Draws the Story safe zone guides over a Story poster (a guide on the screen only, never in the export). */
-    safeZones: Boolean = false
+    safeZones: Boolean = false,
+    /** Landscape: the open panel opens in a column to the right of the poster (beside the vertical tool strip) instead of under it. */
+    sideSheet: Boolean = false
 ) {
     val mode = spec.style.layoutMode
     val zonePaint = remember { flexSafeZonePaint() }
@@ -955,7 +958,7 @@ internal fun FlexViewPage(
 
     // The poster's share of the area is read in layout, so the animation moves no composition. The poster stays
     // composed until it has closed up completely.
-    val targetShare = if (!sheetOpen) FLEX_SHEET_CLOSED_SHARE else level.posterShare
+    val targetShare = if (!sheetOpen || sideSheet) FLEX_SHEET_CLOSED_SHARE else level.posterShare
     val share = remember { Animatable(targetShare) }
     var posterOn by remember { mutableStateOf(targetShare > 0.01f) }
     // While the sheet's handle is held the poster's share follows the finger (0 = sheet full, 1 = closed).
@@ -1036,7 +1039,8 @@ internal fun FlexViewPage(
             }
         }
 
-        Column(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             if (!sheetOpen) {
                 FlexWarning(spec, plan, Modifier.padding(horizontal = Space.lg).padding(top = Space.xs))
             }
@@ -1355,7 +1359,7 @@ internal fun FlexViewPage(
                 }
             }
 
-            if (sheetOpen || sheetOn) {
+            if (!sideSheet && (sheetOpen || sheetOn)) {
                 // The panel: the app's top-rounded tray shape on the Cards fill, fading in as it opens (the poster's share is read on the graphics
                 // layer, so this costs no recomposition) with the app's pull handle at its top.
                 val style = LocalAzndStyle.current
@@ -1401,6 +1405,26 @@ internal fun FlexViewPage(
                     }
                 }
             }
+        }
+        if (sideSheet) {
+            // Landscape: the panel is a column to the poster's right, left of the tool strip.
+            val style = LocalAzndStyle.current
+            val sideShape = MaterialTheme.shapes.large.copy(topEnd = androidx.compose.foundation.shape.ZeroCornerSize, bottomEnd = androidx.compose.foundation.shape.ZeroCornerSize)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = sheetOpen,
+                enter = androidx.compose.animation.slideInHorizontally(FlexChrome.panelSpring()) { it } + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.slideOutHorizontally { it } + androidx.compose.animation.fadeOut()
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxHeight().width(360.dp),
+                    shape = sideShape,
+                    color = style.card,
+                    contentColor = style.onCard
+                ) {
+                    Box(modifier = Modifier.fillMaxSize().flexSurfaceFill(sideShape)) { sheet(placement) }
+                }
+            }
+        }
         }
     }
 }

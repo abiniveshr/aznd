@@ -135,7 +135,7 @@ fun SlidingPageTitle(
                         }
                     }
                 ) {
-                    CappedFont(1.0f) { Text(title(page), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    CappedFont(1.0f) { BarTitle(title(page)) }
                     if (sub != null) {
                         Text(
                             sub,

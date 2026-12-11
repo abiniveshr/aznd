@@ -101,7 +101,7 @@ internal fun FlexSavedPage(bottom: Dp, refreshKey: Int, onEditAgain: ((FlexSaved
             Spacer(modifier = Modifier.height(Space.md))
             Text(
                 "Cards you share or save show up here",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )

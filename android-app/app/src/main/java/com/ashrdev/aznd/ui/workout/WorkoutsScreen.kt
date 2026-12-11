@@ -426,7 +426,7 @@ private fun SplitPage(bottomPadding: Dp) {
             Text("Workout split", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Plan which workout goes on which day. Coming soon. A workout's stats are now on its own screen: open it and swipe right.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )

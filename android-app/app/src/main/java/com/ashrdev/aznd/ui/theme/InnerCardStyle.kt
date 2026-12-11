@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.theme
 
+import com.ashrdev.aznd.ui.decor.decorated
 import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -7,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -145,8 +147,9 @@ fun InnerCard(
     val canBlur = style.blurDp > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     Box(
         modifier = modifier
+            .decorated(com.ashrdev.aznd.ui.decor.DecorTypes.INNER)
             .clip(shape)
-            .then(if (style.borderDp > 0f) Modifier.border(style.borderDp.dp, az.outline, shape) else Modifier)
+            .then(if (style.borderDp > 0f) Modifier.border(style.borderDp.dp, az.shapes[ShapeElement.INNER]?.borderColor?.let { androidx.compose.ui.graphics.Color(it) } ?: az.outline, shape) else Modifier)
     ) {
         // 1. Frosted: the outer card's fill again, blurred.
         if (canBlur) {
@@ -188,6 +191,17 @@ fun InnerCard(
                     .background(veil.copy(alpha = abs(style.brightness) * 0.6f), shape)
             )
         }
-        content()
+        // Extra room so content clears a strongly rounded corner (0 at ordinary radii): see cornerExtraPad.
+        // The theme's own extra padding and text size for inner cards (the shared per-element overrides).
+        val ov = az.shapes[ShapeElement.INNER]
+        val extra = cornerExtraPad(style.cornerFor(az.cardCorner), basePad = 12.dp, maxPad = 24.dp) + (ov?.padding?.dp ?: 0.dp)
+        val scale = ov?.textScale
+        val body: @Composable () -> Unit = { if (extra > 0.dp) Box(Modifier.padding(extra)) { content() } else content() }
+        if (scale != null && scale != 1f) {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * scale)
+            ) { body() }
+        } else body()
     }
 }

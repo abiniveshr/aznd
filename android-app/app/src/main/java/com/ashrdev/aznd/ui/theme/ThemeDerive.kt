@@ -22,8 +22,9 @@ object ThemeDerive {
     )
 
     fun mapFill(fill: FillStyle, transform: (Int) -> Int): FillStyle = fill.copy(
-        gradient = fill.gradient.copy(stops = fill.gradient.stops.map { GradientStop(it.position, transform(it.color)) }),
-        patterns = fill.patterns.map { it.copy(tint = transform(it.tint)) }
+        gradient = fill.gradient.copy(stops = fill.gradient.stops.map { GradientStop(it.position, (transform(it.color) and 0xFFFFFF) or (it.color and (0xFF shl 24))) }),
+        patterns = fill.patterns.map { it.copy(tint = transform(it.tint)) },
+        layers = fill.layers.map { l -> l.copy(gradient = l.gradient.copy(stops = l.gradient.stops.map { GradientStop(it.position, (transform(it.color) and 0xFFFFFF) or (it.color and (0xFF shl 24))) })) }
     )
 
     fun dark(def: ThemeDef, base: Int, shade: ContrastShade): Palette = when (def.kind) {
@@ -105,6 +106,11 @@ object ThemeDerive {
         borderTaper = s.borderTaper,
         innerCard = s.innerCard,
         elements = s.elements,
+        shapes = s.shapes,
+        cardCorner = s.cardCorner,
+        buttonCorner = s.buttonCorner,
+        textScale = s.textScale,
+        density = s.density,
         templateShade = s.templateShade
     )
 
@@ -124,6 +130,11 @@ object ThemeDerive {
         borderTaper = look.borderTaper,
         innerCard = look.innerCard,
         elements = look.elements,
+        shapes = look.shapes,
+        cardCorner = look.cardCorner,
+        buttonCorner = look.buttonCorner,
+        textScale = look.textScale,
+        density = look.density,
         templateShade = look.templateShade
     )
 

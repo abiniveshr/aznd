@@ -39,6 +39,7 @@ import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.theme.LocalAzndStyle
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.cornerExtraPad
+import com.ashrdev.aznd.ui.theme.cornerOf
 
 /**
  * A dropdown menu on the theme: the Cards/menus fill (colour, gradient or pattern), the card corner radius, the card border and
@@ -47,8 +48,8 @@ import com.ashrdev.aznd.ui.theme.cornerExtraPad
 @Composable
 fun ThemedMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val style = LocalAzndStyle.current
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(style.cardCorner.dp)
-    val extra = cornerExtraPad(style.cardCorner.dp)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(style.cornerOf(com.ashrdev.aznd.ui.theme.ShapeElement.DIALOG).dp)
+    val extra = cornerExtraPad(style.cornerOf(com.ashrdev.aznd.ui.theme.ShapeElement.DIALOG).dp)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -94,7 +95,7 @@ fun <T> ChoiceDropdown(
 
 /**
  * The multi-select variant: checkboxes with an "All" item on top, the menu stays open while ticking, at least one stays ticked.
- * The field reads "All calendars" or "Year, Month".
+ * The field reads "All calendars" or "Year, Month". With [soloFromAll], tapping an item while everything is ticked picks just that one.
  */
 @Composable
 fun <T> MultiChoiceDropdown(
@@ -105,7 +106,8 @@ fun <T> MultiChoiceDropdown(
     onChange: (Set<T>) -> Unit,
     modifier: Modifier = Modifier,
     allText: String = "All",
-    info: String? = null
+    info: String? = null,
+    soloFromAll: Boolean = false
 ) {
     var expanded by remember { mutableStateOf(false) }
     val all = selected.size == options.size
@@ -127,7 +129,7 @@ fun <T> MultiChoiceDropdown(
                         text = { Text(optionText(o)) },
                         leadingIcon = { Checkbox(checked = o in selected, onCheckedChange = null) },
                         onClick = {
-                            val next = if (o in selected) selected - o else selected + o
+                            val next = if (soloFromAll && all) setOf(o) else if (o in selected) selected - o else selected + o
                             if (next.isNotEmpty()) onChange(next)
                         }
                     )

@@ -44,7 +44,7 @@ fun ExerciseMusclesPage(item: Exercise, bottomPadding: Dp) {
         item(key = "type") {
             Text(
                 "Type: ${item.type.formLabel()}",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -55,7 +55,7 @@ fun ExerciseMusclesPage(item: Exercise, bottomPadding: Dp) {
             item(key = "secondary-none") {
                 Text(
                     "None listed for this exercise.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

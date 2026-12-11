@@ -68,7 +68,7 @@ fun ExerciseTutorialPage(exercise: Exercise, bottomPadding: Dp) {
         Box(Modifier.fillMaxSize().padding(Space.xl), contentAlignment = Alignment.Center) {
             Text(
                 "No tutorial for this exercise yet.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

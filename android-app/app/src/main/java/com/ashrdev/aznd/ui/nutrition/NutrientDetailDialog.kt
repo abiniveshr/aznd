@@ -157,7 +157,7 @@ internal fun NutrientDetailDialog(
                 if (contributions.isEmpty()) {
                     Text(
                         "No entry has a value for ${nutrient.name} on this day.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
                 } else {

@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.home
 
+import com.ashrdev.aznd.ui.decor.decorated
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.pager.PagerState
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.BottomBarShell
+import com.ashrdev.aznd.ui.common.isRailLayout
 import com.ashrdev.aznd.ui.common.SubPageBar
 import com.ashrdev.aznd.ui.common.SubPageTabs
 
@@ -47,7 +49,7 @@ fun HomeBottomBar(
     BottomBarShell(
         tray = tray,
         onOpenSettings = onOpenSettings,
-        modifier = modifier,
+        modifier = if (isRailLayout()) modifier else modifier.decorated(com.ashrdev.aznd.ui.decor.DecorTypes.BOTTOM_BAR),
         onShare = onShare,
         row1 = { SubPageTabs(bar) }
     )

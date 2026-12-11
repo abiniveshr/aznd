@@ -68,7 +68,9 @@ data class AzndStyle(
     /** Cards inside cards: see [InnerCardStyle]. */
     val innerCard: InnerCardStyle = InnerCardStyle(),
     /** Calendar and graph looks: see [ElementStyles]. */
-    val elements: ElementStyles = ElementStyles()
+    val elements: ElementStyles = ElementStyles(),
+    /** Per-element shape settings (corner, opacity, text size, padding ...). */
+    val shapes: ShapeOverrides = emptyMap()
 ) {
     /** The base colour of [element] with its fill. */
     fun fill(element: ThemeColor): ResolvedFill {
@@ -137,7 +139,8 @@ private fun buildColorScheme(p: Palette, dark: Boolean, on: SurfaceTexts): Color
  * The style [settings] give in light or dark, without wallpaper colours. [AzndTheme] uses it, and Flex uses
  * it to copy a theme (the live one, or a preset's) onto a card.
  */
-fun azndStyleOf(settings: ThemeSettings, dark: Boolean): AzndStyle {
+fun azndStyleOf(base: ThemeSettings, dark: Boolean): AzndStyle {
+    val settings = base.withOverridesApplied()
     val palette = if (dark) settings.dark else settings.light
     val flat = palette.effective()
     val on = surfaceTextsOf(palette)
@@ -176,7 +179,18 @@ fun azndStyleOf(settings: ThemeSettings, dark: Boolean): AzndStyle {
         dark = dark,
         fills = ThemeColor.entries.filter { it.fillable }.associateWith { palette.fillOf(it) },
         innerCard = settings.innerCard,
-        elements = settings.elements
+        elements = settings.elements,
+        shapes = settings.shapes
+    ).withTextOverrides()
+}
+
+/** The style with any element's own text colour (the editor's per-element override) in place of the colour chosen for its fill. */
+private fun AzndStyle.withTextOverrides(): AzndStyle {
+    if (shapes.isEmpty()) return this
+    fun c(e: ShapeElement, fallback: Color) = shapes[e]?.textColor?.let { Color(it) } ?: fallback
+    return copy(
+        onCard = c(ShapeElement.CARD, onCard), onHighlight = c(ShapeElement.HIGHLIGHT, onHighlight), onButton = c(ShapeElement.BUTTON, onButton),
+        onTopBar = c(ShapeElement.TOP_BAR, onTopBar), onBottomBar = c(ShapeElement.BOTTOM_BAR, onBottomBar)
     )
 }
 
@@ -188,7 +202,8 @@ fun AzndTheme(content: @Composable () -> Unit) {
 
 /** The theme for [settings] (the committed ones for the app; the Appearance preview passes the draft). */
 @Composable
-fun AzndTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
+fun AzndTheme(themeSettings: ThemeSettings, content: @Composable () -> Unit) {
+    val settings = remember(themeSettings) { themeSettings.withOverridesApplied().copy(shapes = themeSettings.shapes) }
     val dark = when (settings.mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
@@ -247,18 +262,46 @@ fun AzndTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
             // Wallpaper colours replace the palette entirely, so its fills are off too.
             fills = if (useDynamic) emptyMap() else ThemeColor.entries.filter { it.fillable }.associateWith { palette.fillOf(it) },
             innerCard = settings.innerCard,
-            elements = settings.elements
-        )
+            elements = settings.elements,
+            shapes = settings.shapes
+        ).withTextOverrides()
     }
     val shapes = remember(settings.cardCorner) { shapesFor(settings.cardCorner) }
     val fontFamily = remember(settings.appFont, context) { AppFonts.familyOf(settings.appFont, context) }
     val typography = remember(fontFamily, settings.textScale) { azndTypography(fontFamily, settings.textScale) }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        shapes = shapes,
-        typography = typography
+    // App-wide UI scale on top of the system's: every dp and sp grows by it, and the system font scale is held to a range the
+    // layouts are known to survive (see appDensity).
+    val system = androidx.compose.ui.platform.LocalDensity.current
+    val density = remember(system.density, system.fontScale, settings.uiScale) { appDensity(system, settings.uiScale) }
+    CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides density,
+        com.ashrdev.aznd.ui.common.LocalUiScale provides settings.uiScale.coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)
     ) {
-        CompositionLocalProvider(LocalAzndStyle provides style, content = content)
+        MaterialTheme(
+            colorScheme = colorScheme,
+            shapes = shapes,
+            typography = typography
+        ) {
+            CompositionLocalProvider(LocalAzndStyle provides style, content = content)
+        }
     }
+}
+
+/** Smallest system font scale the app follows. */
+const val MIN_SYSTEM_FONT_SCALE = 0.85f
+
+/**
+ * Most the text may grow against the window: system font scale times app UI scale. Past it the layouts (sized for the phone's
+ * width) start to wrap words, so the system font scale yields (e.g. at 130% UI the system font counts up to about 115%).
+ */
+const val MAX_TEXT_GROWTH = 1.5f
+
+/** The density the app draws in: the system's, times the app [uiScale] (clamped), with the system font scale held so text growth stays within [MAX_TEXT_GROWTH]. */
+fun appDensity(system: androidx.compose.ui.unit.Density, uiScale: Float): androidx.compose.ui.unit.Density {
+    val ui = uiScale.coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)
+    return androidx.compose.ui.unit.Density(
+        system.density * ui,
+        system.fontScale.coerceIn(MIN_SYSTEM_FONT_SCALE, maxOf(MIN_SYSTEM_FONT_SCALE, MAX_TEXT_GROWTH / ui))
+    )
 }

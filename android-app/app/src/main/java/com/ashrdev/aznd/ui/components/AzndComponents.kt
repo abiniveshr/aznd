@@ -24,8 +24,6 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
-import androidx.compose.material3.TopAppBarColors
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -42,9 +40,13 @@ import com.ashrdev.aznd.ui.theme.LocalAzndStyle
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeColor
 import com.ashrdev.aznd.ui.theme.azndFill
+import com.ashrdev.aznd.ui.theme.withOpacity
 import com.ashrdev.aznd.ui.theme.drawTaperLine
 import com.ashrdev.aznd.ui.theme.taperEdge
 import androidx.compose.ui.draw.drawBehind
+import com.ashrdev.aznd.ui.decor.DecorTypes
+import com.ashrdev.aznd.ui.decor.decorated
+import com.ashrdev.aznd.ui.decor.hasDecorBehind
 
 // Drop-in replacements for the Material3 components of the same name. Every screen imports these
 // (not androidx.compose.material3.Card etc.) so the Appearance settings apply everywhere: border widths,
@@ -53,10 +55,13 @@ import androidx.compose.ui.draw.drawBehind
 /** A border of [width] in [color], or none when the width is 0. */
 private fun borderOf(width: Dp, color: Color): BorderStroke? = if (width > 0.dp) BorderStroke(width, color) else null
 
-private fun AzndStyle.edge(width: Dp, line: Boolean): BorderStroke? = if (line) null else borderOf(width, outline)
+/** The border colour of [el]: its own override from the theme editor, else the theme's outline. */
+private fun AzndStyle.borderColorOf(el: com.ashrdev.aznd.ui.theme.ShapeElement): Color = shapes[el]?.borderColor?.let { Color(it) } ?: outline
 
-private fun AzndStyle.underline(width: Dp, line: Boolean, inset: Dp): Modifier =
-    if (line && width > 0.dp) Modifier.taperEdge(borderTaper, outline, width, top = false, inset = inset) else Modifier
+private fun AzndStyle.edge(width: Dp, line: Boolean, el: com.ashrdev.aznd.ui.theme.ShapeElement): BorderStroke? = if (line) null else borderOf(width, borderColorOf(el))
+
+private fun AzndStyle.underline(width: Dp, line: Boolean, inset: Dp, el: com.ashrdev.aznd.ui.theme.ShapeElement): Modifier =
+    if (line && width > 0.dp) Modifier.taperEdge(borderTaper, borderColorOf(el), width, top = false, inset = inset) else Modifier
 
 /**
  * A card. With no [colors] it takes the theme's Cards fill (or, with [highlight], the Highlight cards fill).
@@ -71,19 +76,36 @@ fun Card(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val style = LocalAzndStyle.current
-    val border = style.edge(style.cardBorder, style.cardBorderLine)
-    val line = style.underline(style.cardBorder, style.cardBorderLine, style.cardCorner.dp)
-    val fill = style.fill(if (highlight) ThemeColor.HIGHLIGHT else ThemeColor.CARD)
+    val el = if (highlight) com.ashrdev.aznd.ui.theme.ShapeElement.HIGHLIGHT else com.ashrdev.aznd.ui.theme.ShapeElement.CARD
+    val ov = style.shapes[el] ?: style.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.CARD].takeIf { highlight }
+    val borderWidth = ov?.border?.dp ?: style.cardBorder
+    val borderLine = ov?.borderLine ?: style.cardBorderLine
+    val border = style.edge(borderWidth, borderLine, el)
+    val corner = ov?.corner ?: style.cardCorner
+    val line = style.underline(borderWidth, borderLine, corner.dp, el)
+    val fill = style.fill(if (highlight) ThemeColor.HIGHLIGHT else ThemeColor.CARD).withOpacity(ov?.opacity)
     // Strongly rounded corners cut into the content: give it the extra room they need (0 at ordinary radii).
-    val extra = com.ashrdev.aznd.ui.theme.cornerExtraPad(style.cardCorner.dp)
+    val extra = com.ashrdev.aznd.ui.theme.cornerExtraPad(corner.dp) + (ov?.padding?.dp ?: 0.dp)
+    val textScale = ov?.textScale
     val body: @Composable ColumnScope.() -> Unit = {
-        if (extra > 0.dp) Column(Modifier.padding(extra)) { content() } else content()
+        val inner: @Composable () -> Unit = {
+            if (extra > 0.dp) Column(Modifier.padding(extra)) { content() } else content()
+        }
+        if (textScale != null && textScale != 1f) {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * textScale)
+            ) { inner() }
+        } else inner()
     }
-    if (colors == null && !fill.isPlain) {
+    val decorType = if (highlight) DecorTypes.HIGHLIGHT else DecorTypes.CARD
+    // Decorations behind the content need the card's own fill painted under them, so the see-through path is used.
+    val decorBehind = colors == null && hasDecorBehind(decorType)
+    if (colors == null && (!fill.isPlain || ov?.opacity != null || decorBehind)) {
         // The card itself is see-through; the fill is painted behind it.
-        val shape = CardDefaults.shape
+        val shape = if (ov?.corner != null) androidx.compose.foundation.shape.RoundedCornerShape(corner.dp) else CardDefaults.shape
         androidx.compose.material3.Card(
-            modifier = modifier.azndFill(fill, shape).then(line),
+            modifier = modifier.decorated(decorType, corner.dp).azndFill(fill, shape).decorated(decorType, corner.dp, behind = true).then(line),
             shape = shape,
             colors = CardDefaults.cardColors(
                 containerColor = Color.Transparent,
@@ -94,7 +116,8 @@ fun Card(
         )
     } else {
         androidx.compose.material3.Card(
-            modifier = modifier.then(line),
+            modifier = modifier.decorated(decorType, corner.dp).then(line),
+            shape = if (ov?.corner != null) androidx.compose.foundation.shape.RoundedCornerShape(corner.dp) else CardDefaults.shape,
             colors = colors ?: if (highlight) {
                 CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             } else {
@@ -119,11 +142,12 @@ fun Button(
     androidx.compose.material3.Button(
         onClick = onClick,
         modifier = (if (custom) modifier.azndFill(fill, style.buttonShape) else modifier)
-            .then(style.underline(style.filledButtonBorder, style.filledButtonBorderLine, style.buttonCorner.dp)),
+            .then(style.underline(style.filledButtonBorder, style.filledButtonBorderLine, style.buttonCorner.dp, com.ashrdev.aznd.ui.theme.ShapeElement.BUTTON))
+            .decorated(DecorTypes.BUTTON, style.buttonCorner.dp),
         enabled = enabled,
         shape = style.buttonShape,
         colors = if (custom) ButtonDefaults.buttonColors(containerColor = Color.Transparent) else ButtonDefaults.buttonColors(),
-        border = style.edge(style.filledButtonBorder, style.filledButtonBorderLine),
+        border = style.edge(style.filledButtonBorder, style.filledButtonBorderLine, com.ashrdev.aznd.ui.theme.ShapeElement.BUTTON),
         content = content
     )
 }
@@ -141,11 +165,12 @@ fun FilledTonalButton(
     androidx.compose.material3.FilledTonalButton(
         onClick = onClick,
         modifier = (if (custom) modifier.azndFill(fill, style.buttonShape) else modifier)
-            .then(style.underline(style.filledButtonBorder, style.filledButtonBorderLine, style.buttonCorner.dp)),
+            .then(style.underline(style.filledButtonBorder, style.filledButtonBorderLine, style.buttonCorner.dp, com.ashrdev.aznd.ui.theme.ShapeElement.BUTTON))
+            .decorated(DecorTypes.BUTTON, style.buttonCorner.dp),
         enabled = enabled,
         shape = style.buttonShape,
         colors = if (custom) ButtonDefaults.filledTonalButtonColors(containerColor = Color.Transparent) else ButtonDefaults.filledTonalButtonColors(),
-        border = style.edge(style.filledButtonBorder, style.filledButtonBorderLine),
+        border = style.edge(style.filledButtonBorder, style.filledButtonBorderLine, com.ashrdev.aznd.ui.theme.ShapeElement.BUTTON),
         content = content
     )
 }
@@ -160,10 +185,11 @@ fun OutlinedButton(
     val style = LocalAzndStyle.current
     androidx.compose.material3.OutlinedButton(
         onClick = onClick,
-        modifier = modifier.then(style.underline(style.outlinedButtonBorder, style.outlinedButtonBorderLine, style.buttonCorner.dp)),
+        modifier = modifier.then(style.underline(style.outlinedButtonBorder, style.outlinedButtonBorderLine, style.buttonCorner.dp, com.ashrdev.aznd.ui.theme.ShapeElement.BUTTON))
+            .decorated(DecorTypes.BUTTON, style.buttonCorner.dp),
         enabled = enabled,
         shape = style.buttonShape,
-        border = style.edge(style.outlinedButtonBorder, style.outlinedButtonBorderLine),
+        border = style.edge(style.outlinedButtonBorder, style.outlinedButtonBorderLine, com.ashrdev.aznd.ui.theme.ShapeElement.BUTTON),
         content = content
     )
 }
@@ -196,7 +222,7 @@ fun OutlinedTextField(
     val width = style.fieldBorder
     val cardFill = style.fill(ThemeColor.CARD)
     // Capped so the label and text (16 dp in) never meet a strongly rounded corner.
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape((style.cardCorner * 0.67f).coerceAtMost(20f).dp)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(((style.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.FIELD]?.corner ?: style.cardCorner) * 0.67f).coerceAtMost(20f).dp)
 
     val underline = style.fieldBorderLine && width > 0.dp
     // Material's own field hides the label inside an empty box, so a display value needs the hand-built one.
@@ -205,7 +231,7 @@ fun OutlinedTextField(
         CustomOutlinedField(
             value = value,
             onValueChange = onValueChange,
-            modifier = modifier.then(style.underline(width, underline, (style.cardCorner * 0.33f).dp)),
+            modifier = modifier.then(style.underline(width, underline, (style.cardCorner * 0.33f).dp, com.ashrdev.aznd.ui.theme.ShapeElement.FIELD)),
             label = label,
             singleLine = singleLine,
             keyboardOptions = keyboardOptions,
@@ -333,52 +359,6 @@ private fun CustomOutlinedField(
             )
         }
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TopAppBar(
-    title: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    navigationIcon: @Composable () -> Unit = {},
-    actions: @Composable RowScope.() -> Unit = {},
-    colors: TopAppBarColors? = null
-) {
-    val style = LocalAzndStyle.current
-    val fill = style.fill(ThemeColor.TOP_BAR)
-    val custom = colors == null && !fill.isPlain
-    Column(modifier) {
-        androidx.compose.material3.TopAppBar(
-            title = title,
-            // The fill covers the whole bar, including the strip under the status bar.
-            modifier = if (custom) Modifier.azndFill(fill) else Modifier,
-            navigationIcon = navigationIcon,
-            actions = actions,
-            colors = colors ?: TopAppBarDefaults.topAppBarColors(
-                containerColor = if (custom) Color.Transparent else style.topBar,
-                titleContentColor = style.onTopBar,
-                navigationIconContentColor = style.onTopBar,
-                actionIconContentColor = style.onTopBar
-            )
-        )
-        if (style.topBarBorder > 0.dp) {
-            if (style.topBarBorderLine) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(style.topBarBorder)
-                        .drawBehind { drawTaperLine(style.borderTaper, style.outline, 0f, 0f, size.width, size.height) }
-                )
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(style.topBarBorder)
-                        .background(style.outline)
-                )
-            }
-        }
-    }
 }
 
 /**

@@ -48,7 +48,7 @@ class PatternLayer(val scaleX: Float, val scaleY: Float, val rotate: Float, val 
 object PatternMath {
 
     /** Bump when the pattern maths changes so old bakes are rebuilt (see [PatternBake]). */
-    const val GENERATOR_VERSION: Int = 1
+    const val GENERATOR_VERSION: Int = 2
 
     /**
      * How [kind] is laid on a surface (see the file comment): the small organic patterns three times, each copy turned
@@ -99,7 +99,7 @@ object PatternMath {
      * would cost up to 6 % in size), honeycomb over its 42 x 36 cell and waves over one wave (192 x 24).
      */
     fun period(kind: PatternKind): IntArray? = when (kind) {
-        PatternKind.CARBON -> intArrayOf(16, 16)
+        PatternKind.CARBON -> intArrayOf(40, 40)
         PatternKind.DOTS -> intArrayOf(12, 12)
         PatternKind.LINES -> intArrayOf(16, 16)
         PatternKind.GRID -> intArrayOf(24, 24)
@@ -381,7 +381,7 @@ object PatternMath {
     private fun clouds(seed: Int, tint: Int): PatternPixels {
         val n = 256
         val f = fbmField(n, 4, 6, seed + 101, gain = 0.55f)
-        return PatternPixels(n, n, IntArray(n * n) { signed(tanh(f[it] * 0.55f), tint) })
+        return PatternPixels(n, n, IntArray(n * n) { signed(tanh(f[it] * 0.7f), tint) })
     }
 
     /**
@@ -508,10 +508,25 @@ object PatternMath {
             }
         }
         standardise(v)
+        // Real brushing is banded: some passes of the belt cut deeper than their neighbours. A smooth, wrapping random
+        // curve down the rows (a few px, ~10 px and ~40 px wide) lifts and lowers whole stretches of rows a little.
+        val bands = FloatArray(h)
+        for ((period, amp, k) in listOf(Triple(64, 0.30f, 1), Triple(24, 0.25f, 2), Triple(8, 0.2f, 3))) {
+            val grid = FloatArray(period) { hash01(it, k, seed + 91) * 2f - 1f }
+            val step = h / period.toFloat()
+            for (y in 0 until h) {
+                val q = y / step
+                val q0 = floor(q).toInt()
+                val f = smooth(0f, 1f, q - q0)
+                bands[y] += amp * (grid[q0 % period] * (1f - f) + grid[(q0 + 1) % period] * f)
+            }
+        }
+        for (y in 0 until h) for (x in 0 until w) v[y * w + x] += bands[y]
+        standardise(v)
         // Soft clip through a table (|tanh| in 256 steps of alpha) instead of a tanh per pixel.
         val steps = 1024
         val clip = IntArray(steps + 1) { (tanh(it * (4f / steps)) * 255f).roundToInt() }
-        val gain = 0.23f
+        val gain = 0.30f
         return PatternPixels(w, h, IntArray(w * h) {
             val x = v[it]
             val a = clip[min(steps, (abs(x) * gain * (steps / 4f)).toInt())]
@@ -530,20 +545,62 @@ object PatternMath {
         return out
     }
 
-    /** Carbon fibre: a 2x2 twill of rounded strands. */
+    /**
+     * Carbon fibre: a real 2x2 twill. Warp tows (running down) and weft tows (running across) of 8 px; a tow lies on top
+     * over two cells and under the next two, the over/under pattern stepping one cell sideways per row, which is what
+     * draws the diagonal ribs. Each tow is lit as a rounded cylinder with an anisotropic highlight: a narrow bright band
+     * along the tow whose place across it depends on the tow's direction (warp catches the light on its left, weft on
+     * its right), so the two directions shine differently and the weave reads as a checkered shimmer. Tows dip and darken
+     * where they go under, a hairline of resin dark runs between them, and fine fibre streaks run along each tow. The
+     * result is signed (white = highlight, black = shade), so the fill's intensity scales gloss and depth together.
+     */
     private fun carbon(): PatternPixels {
-        val c = 16
-        val half = c / 2
-        val px = IntArray(c * c)
-        for (y in 0 until c) for (x in 0 until c) {
-            val even = ((x / half) + (y / half)) % 2 == 0
-            val t = if (even) ((y % half) + 0.5f) / half else ((x % half) + 0.5f) / half
-            val shade = 1f - abs(t - 0.5f) * 2f
-            var s = (shade - 0.45f) * 2f
-            if (!even) s *= 0.8f
-            px[y * c + x] = signed(s.coerceIn(-1f, 1f))
+        val t = 10
+        val n = 4 * t
+        val px = IntArray(n * n)
+        val ss = 3
+        for (y in 0 until n) for (x in 0 until n) {
+            var acc = 0f
+            for (sy in 0 until ss) for (sx in 0 until ss) {
+                acc += carbonAt(x + (sx + 0.5f) / ss, y + (sy + 0.5f) / ss, t)
+            }
+            px[y * n + x] = signed((acc / (ss * ss)).coerceIn(-1f, 1f))
         }
-        return PatternPixels(c, c, px)
+        return PatternPixels(n, n, px)
+    }
+
+    private fun carbonAt(fx: Float, fy: Float, t: Int): Float {
+        val i = (fx / t).toInt()
+        val j = (fy / t).toInt()
+        val ux = fx / t - i // across a warp tow
+        val uy = fy / t - j // across a weft tow
+        val phase = (i + j) and 3
+        val warpTop = phase < 2
+        val across = if (warpTop) ux else uy
+        val along = if (warpTop) uy else ux
+        // A tow lies on top over a run of two cells: p runs 0..1 along the whole run, and it tucks under at both ends.
+        val p = ((if (warpTop) phase else phase - 2) + along) / 2f
+        // Rounded cross-section.
+        val c = 2f * across - 1f
+        val height = sqrt((1f - c * c).coerceAtLeast(0f))
+        // Anisotropic highlight band: warp tows shine on their left, weft on their right, with different strength.
+        val centre = if (warpTop) 0.32f else 0.68f
+        val d = (across - centre) / 0.2f
+        // The band fades toward the tucks and swells mid-run, as a tow bulges over the crossing ones.
+        val bulge = 0.78f + 0.22f * sin(PI.toFloat() * p)
+        val spec = exp(-d * d) * (if (warpTop) 1f else 0.6f) * bulge
+        val diffuse = -c * 0.3f
+        val edge = min(p, 1f - p)
+        val dip = 1f - smooth(0f, 0.2f, edge)
+        // Resin: a hairline gap between tows and darker edges.
+        val gap = 1f - smooth(0.0f, 0.16f, min(across, 1f - across))
+        // Fibre streaks along the tow, one value per streak column, stable per tow.
+        val streakKey = if (warpTop) (fx * 2.7f).toInt() else (fy * 2.7f).toInt()
+        val streak = (hash01(streakKey, if (warpTop) 1 else 2, 5) - 0.5f) * 0.3f
+        val body = 0.1f + 0.55f * height + diffuse
+        var v = (body - 0.42f) * 0.8f + spec * 0.9f - 0.7f * dip + streak * (0.35f + 0.65f * height)
+        v = v * (1f - 0.7f * gap) - 0.6f * gap
+        return v
     }
 
     private fun dots(tint: Int): PatternPixels {
@@ -552,18 +609,23 @@ object PatternMath {
         val px = IntArray(n * n)
         for (y in 0 until n) for (x in 0 until n) {
             val d = sqrt((x + 0.5f - n / 2f).let { it * it } + (y + 0.5f - n / 2f).let { it * it })
-            px[y * n + x] = argb((r + 0.5f - d).coerceIn(0f, 1f), tint)
+            val edge = (r + 0.5f - d).coerceIn(0f, 1f)
+            val dome = 0.55f + 0.45f * (1f - (d / r).coerceIn(0f, 1f).let { it * it })
+            px[y * n + x] = argb(edge * dome, tint)
         }
         return PatternPixels(n, n, px)
     }
 
     private fun lines(tint: Int): PatternPixels {
         val n = 16
-        val width = 3f
         val px = IntArray(n * n)
         for (y in 0 until n) for (x in 0 until n) {
+            // A bold diagonal stripe with a thin one half a period away: the look of a woven pinstripe.
             val d = abs(((x + y) % n) - n / 2f)
-            px[y * n + x] = argb((width / 2f + 0.5f - d).coerceIn(0f, 1f), tint)
+            val dThin = abs(((x + y + n / 2) % n) - n / 2f)
+            val bold = (1.8f + 0.5f - d).coerceIn(0f, 1f)
+            val thin = 0.45f * (0.5f + 0.5f - dThin).coerceIn(0f, 1f)
+            px[y * n + x] = argb(max(bold, thin), tint)
         }
         return PatternPixels(n, n, px)
     }
@@ -571,7 +633,12 @@ object PatternMath {
     private fun grid(tint: Int): PatternPixels {
         val n = 24
         val px = IntArray(n * n)
-        for (y in 0 until n) for (x in 0 until n) px[y * n + x] = if (x == 0 || y == 0) argb(1f, tint) else 0
+        // Graph paper: a firm line every 24 px, faint ones every 6.
+        for (y in 0 until n) for (x in 0 until n) {
+            val major = if (x == 0 || y == 0) 1f else 0f
+            val minor = if (x % 6 == 0 || y % 6 == 0) 0.28f else 0f
+            px[y * n + x] = argb(max(major, minor), tint)
+        }
         return PatternPixels(n, n, px)
     }
 

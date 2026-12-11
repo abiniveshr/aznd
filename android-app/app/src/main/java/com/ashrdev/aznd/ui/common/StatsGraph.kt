@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.common
 
+import com.ashrdev.aznd.ui.decor.decorated
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -225,7 +226,7 @@ fun StatsGraph(
             }
         }
     }
-    if (bordered) Card(modifier = modifier.fillMaxWidth()) { body() } else body()
+    if (bordered) Card(modifier = modifier.fillMaxWidth().decorated(com.ashrdev.aznd.ui.decor.DecorTypes.GRAPH)) { body() } else body()
 }
 
 private const val COMPARE_KEY = "\u0000compare"
@@ -253,7 +254,7 @@ internal fun EmptyGraph(message: String, modifier: Modifier = Modifier) {
         }
         Text(
             message,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

@@ -55,7 +55,8 @@ fun ExercisePicker(
             value = selected?.name.orEmpty(),
             onValueChange = {},
             label = { Text(label) },
-            singleLine = true,
+            // Tight (large text or a narrow window): the name may take a second line instead of being cut.
+            singleLine = !com.ashrdev.aznd.ui.common.isTight(),
             modifier = Modifier.fillMaxWidth()
         )
         // transparent overlay: swallows the tap so the field never takes focus / opens the keyboard

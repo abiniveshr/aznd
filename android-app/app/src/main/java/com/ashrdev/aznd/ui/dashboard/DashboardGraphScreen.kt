@@ -55,7 +55,7 @@ fun DashboardGraphScreen(
             shown.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
                 Text(
                     "Nothing logged yet to graph.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

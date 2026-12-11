@@ -509,6 +509,7 @@ internal fun posterStyleToJson(f: FlexPosterStyle, withHistory: Boolean): JSONOb
         .put("insetBottom", f.insetBottom)
         .put("updatedAt", f.updatedAt)
         .put("theme", f.theme?.let { styleToJson(it.copy(posterStyleId = null)) } ?: JSONObject.NULL)
+        .put("decorId", f.decorId ?: JSONObject.NULL)
     if (withHistory) {
         val history = JSONArray()
         f.history.forEach { history.put(posterStyleToJson(it, withHistory = false)) }
@@ -551,6 +552,7 @@ internal fun posterStyleFromJson(o: JSONObject, withHistory: Boolean): FlexPoste
         updatedAt = o.optLong("updatedAt", 0L),
         tileRoles = tiles,
         history = history.take(FLEX_POSTER_STYLE_HISTORY),
-        theme = o.optJSONObject("theme")?.let { t -> runCatching { styleFromJson(t) }.getOrNull() }
+        theme = o.optJSONObject("theme")?.let { t -> runCatching { styleFromJson(t) }.getOrNull() },
+        decorId = o.optStr("decorId")?.takeIf { it.isNotEmpty() }
     )
 }

@@ -342,7 +342,9 @@ data class FlexPosterStyle(
     val updatedAt: Long = 0L,
     val tileRoles: Map<FlexBlockType, Map<FlexTextRole, FlexRoleStyle>> = emptyMap(),
     val history: List<FlexPosterStyle> = emptyList(),
-    val theme: FlexStyle? = null
+    val theme: FlexStyle? = null,
+    /** The shared Decor ([com.ashrdev.aznd.ui.decor.Decor]) drawn on posters of this style, by id; null: none. */
+    val decorId: String? = null
 ) {
     /** True for a built-in poster style (not deletable, resettable). */
     val isShipped: Boolean get() = shippedKey != null
@@ -607,7 +609,7 @@ object FlexPosterStyles {
                 FlexTextRole.DATE to tag("<time>{text}</time>"),
                 FlexTextRole.STAT_LABEL to FlexRoleStyle(case = FlexCase.LOWER),
                 FlexTextRole.STAT_VALUE to FlexRoleStyle(textColor = FlexColorRule.Theme(FlexThemeColor.ACCENT)),
-                FlexTextRole.LIST_TITLE to tag("<li>{text}</li>"),
+                FlexTextRole.LIST_TITLE to tag("<li>{text}", size = 0.5f),
                 FlexTextRole.LIST_DETAIL to FlexRoleStyle(),
                 FlexTextRole.BODY to tag("<p>{text}</p>", size = 0.4f, corners = true),
                 FlexTextRole.CHART_LABEL to FlexRoleStyle(case = FlexCase.LOWER),
@@ -620,6 +622,34 @@ object FlexPosterStyles {
                 line("html_end", "</html>", y = 12f, h = 32f, sizePx = 22f, align = FlexAlign.END, color = tagBlue, pinBottom = true)
             ),
             theme = htmlTheme
+        )
+    }
+
+    /**
+     * Christmas: a deep green sheet (#0F2A1D), cream text (#F6F1E7, 13:1) and a gold accent (#F2C14E, 9.5:1), tiles as filled
+     * evergreen panels (#17402C) with a thin gold frame. Serif title and numbers, kickers and dates in capitals. The decorations
+     * (string lights, snow on the tiles, flakes, a tree and a star) are the shared Christmas Decor, so editing that decor changes this.
+     */
+    private fun christmas(): FlexPosterStyle {
+        val upper = FlexRoleStyle(case = FlexCase.UPPER)
+        val theme = FlexStyle(
+            bgMode = FlexBgMode.SOLID, bgA = 0xFF0F2A1D.toInt(), bgB = 0xFF0F2A1D.toInt(), bgGradient = null, bgPatterns = emptyList(),
+            textColor = 0xFFF6F1E7.toInt(), accent = 0xFFF2C14E.toInt(),
+            panel = FlexPanel.FILLED, panelColor = 0xFF17402C.toInt(), panelAlpha = 1f, panelRadius = 30,
+            panelBorderWidth = 2, panelBorderColor = 0xFFB8892B.toInt(), panelBorderKind = BorderKind.OUTLINE, panelBorderDash = 0,
+            cardRadius = 0, borderWidth = 0, borderColor = 0xFFF2C14E.toInt()
+        )
+        return FlexPosterStyle(
+            id = shippedId("christmas"), name = "Christmas", shippedKey = "christmas", font = FlexFont.SANS,
+            roles = mapOf(
+                FlexTextRole.KICKER to FlexRoleStyle(case = FlexCase.UPPER, textColor = accentRule),
+                FlexTextRole.TITLE to FlexRoleStyle(font = FlexFont.DM_SERIF),
+                FlexTextRole.DATE to upper,
+                FlexTextRole.STAT_LABEL to upper,
+                FlexTextRole.STAT_VALUE to FlexRoleStyle(font = FlexFont.DM_SERIF, textColor = accentRule)
+            ),
+            elements = emptyList(), insetTop = 56, insetBottom = 110,
+            theme = theme, decorId = com.ashrdev.aznd.ui.decor.DecorBuiltIns.CHRISTMAS_ID
         )
     }
 
@@ -643,7 +673,7 @@ object FlexPosterStyles {
                 FlexTextRole.STAT_LABEL to FlexRoleStyle(case = FlexCase.LOWER),
                 FlexTextRole.STAT_VALUE to FlexRoleStyle(),
                 FlexTextRole.LIST_TITLE to prompt("> {text}"),
-                FlexTextRole.LIST_DETAIL to prompt("- {text}"),
+                FlexTextRole.LIST_DETAIL to FlexRoleStyle(),
                 FlexTextRole.BODY to prompt("\" {text}"),
                 FlexTextRole.CHART_LABEL to prompt("# {text}", FlexCase.LOWER),
                 FlexTextRole.CALENDAR_LABEL to prompt("$ cal {text}", FlexCase.LOWER),
@@ -671,7 +701,7 @@ object FlexPosterStyles {
     }
 
     /** The built-in poster styles, in the order they are listed. */
-    val shipped: List<FlexPosterStyle> by lazy { listOf(editorial(), swiss(), receipt(), scoreboard(), terminal(), html()) }
+    val shipped: List<FlexPosterStyle> by lazy { listOf(editorial(), swiss(), receipt(), scoreboard(), terminal(), html(), christmas()) }
 
     /** The built-in with this [shippedKey] as it ships. */
     fun shippedByKey(key: String): FlexPosterStyle? = shipped.firstOrNull { it.shippedKey == key }

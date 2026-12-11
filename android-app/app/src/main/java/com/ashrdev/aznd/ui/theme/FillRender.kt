@@ -63,7 +63,10 @@ object FillRender {
         val cx = rect.left + w * g.centerX
         val cy = rect.top + h * g.centerY
         return when (g.kind) {
-            GradientKind.LINEAR -> {
+            GradientKind.LINEAR -> if (g.hasPoints) {
+                val e = g.linearEnds(w, h)
+                LinearGradient(rect.left + w * e[0], rect.top + h * e[1], rect.left + w * e[2], rect.top + h * e[3], colors, positions, Shader.TileMode.CLAMP)
+            } else {
                 val rad = Math.toRadians(g.angle.toDouble())
                 val dx = cos(rad).toFloat()
                 val dy = sin(rad).toFloat()
@@ -162,20 +165,39 @@ object FillRender {
         canvas.drawRoundRect(rect, radius, radius, paint)
         paint.shader = null
 
-        // Patterns go on one over the other, first in the list lowest.
-        val active = style.activePatterns
-        if (active.isEmpty()) return
+        // Patterns and gradient layers go on one over the other, first in the stack lowest.
+        val stack = style.stack()
+        if (stack.isEmpty()) return
         val over = paints.over
-        for (p in active) {
-            for (layer in movablePatternLayers(p, density)) {
-                if (style.patternAnchor == FillAnchor.ELEMENT) layer.anchorAt(rect.left, rect.top) else layer.anchorAt(fieldX, fieldY)
-                over.reset()
-                over.isAntiAlias = true
-                over.isFilterBitmap = true
-                over.shader = layer.shader
-                over.alpha = (p.intensity.coerceIn(0f, 1f) * layer.share * a).roundToInt()
-                canvas.drawRoundRect(rect, radius, radius, over)
-                over.shader = null
+        val spanField = style.gradientAnchor == FillAnchor.SCREEN && fieldW > 0f && fieldH > 0f
+        for (item in stack) {
+            when (item) {
+                is FillItem.Grad -> {
+                    val layer = item.layer
+                    if (!layer.isActive) continue
+                    over.reset()
+                    over.isAntiAlias = true
+                    over.shader = gradientShader(layer.gradient, if (spanField) RectF(fieldX, fieldY, fieldX + fieldW, fieldY + fieldH) else rect)
+                    over.alpha = (layer.opacity.coerceIn(0f, 1f) * a).roundToInt()
+                    applyBlend(over, layer.blend)
+                    canvas.drawRoundRect(rect, radius, radius, over)
+                    over.shader = null
+                }
+
+                is FillItem.Pat -> {
+                    val p = item.spec
+                    if (!p.isActive) continue
+                    for (layer in movablePatternLayers(p, density)) {
+                        if (style.patternAnchor == FillAnchor.ELEMENT) layer.anchorAt(rect.left, rect.top) else layer.anchorAt(fieldX, fieldY)
+                        over.reset()
+                        over.isAntiAlias = true
+                        over.isFilterBitmap = true
+                        over.shader = layer.shader
+                        over.alpha = (p.intensity.coerceIn(0f, 1f) * layer.share * a).roundToInt()
+                        canvas.drawRoundRect(rect, radius, radius, over)
+                        over.shader = null
+                    }
+                }
             }
         }
     }
@@ -264,17 +286,20 @@ fun Modifier.azndFill(fill: ResolvedFill?, shape: Shape = RectangleShape, previe
     val base = fill.base
     val active = if (mode == PatternMode.OFF) emptyList() else style.activePatterns
     val hasPatterns = active.isNotEmpty()
+    val hasLayers = style.activeLayers.isNotEmpty()
     val id = if (hasPatterns && mode == PatternMode.BAKED) ScreenBakes.idOf(fill) else null
     val gradient = style.base == FillBase.GRADIENT
-    if (!gradient && !hasPatterns) return this.background(base, shape)
-    val screenGradient = gradient && style.gradientAnchor == FillAnchor.SCREEN
+    if (!gradient && !hasPatterns && !hasLayers) return this.background(base, shape)
+    val screenGradient = (gradient || hasLayers) && style.gradientAnchor == FillAnchor.SCREEN
     val screenPattern = hasPatterns && style.patternAnchor == FillAnchor.SCREEN
     if (!hasPatterns && !screenGradient) {
         return this.drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
-            val baseBrush: Brush = gradientBrush(style.gradient)
+            val baseBrush: Brush = if (gradient) gradientBrush(style.gradient) else SolidColor(base)
+            val extra = style.activeLayers.map { Triple(gradientBrush(it.gradient), it.opacity.coerceIn(0f, 1f), it.blend.compose()) }
             onDrawBehind {
                 drawOutline(outline, baseBrush)
+                for ((brush, opacity, blend) in extra) drawOutline(outline, brush, alpha = opacity, blendMode = blend)
             }
         }
     }
@@ -296,7 +321,7 @@ fun Modifier.azndFill(fill: ResolvedFill?, shape: Shape = RectangleShape, previe
             val bakeSize = if (id != null) ScreenBakes.size else null
             val bake = if (id != null && bakeSize != null) ScreenBakes.bakeFor(id, bakeSize) else null
             val bakeOnly = bake != null && id != null && (id.solid != null || id.gradient != null)
-            val fieldBrush = if (useField && !bakeOnly) FieldGradientBrush(style.gradient, field.width.toFloat(), field.height.toFloat()) else null
+            val fieldBrush = if (useField && !bakeOnly && gradient) FieldGradientBrush(style.gradient, field.width.toFloat(), field.height.toFloat()) else null
             val baseBrush: Brush = when {
                 !gradient -> SolidColor(base)
                 fieldBrush != null -> fieldBrush
@@ -310,8 +335,27 @@ fun Modifier.azndFill(fill: ResolvedFill?, shape: Shape = RectangleShape, previe
             } else {
                 null
             }
-            val live = hasPatterns && bake == null && (mode == PatternMode.LIVE || (id != null && !ScreenBakes.isRequired(id)))
-            val overlays = if (live) active.flatMap { p -> patternOverlays(p, density) } else emptyList()
+            val live = hasPatterns && bake == null && (mode == PatternMode.LIVE || id == null || !ScreenBakes.isRequired(id))
+            // Everything above the base, in order, when it is drawn live (a bake holds it otherwise).
+            val steps: List<LiveStep> = if (bake == null && (live || !hasPatterns)) {
+                style.stack().mapNotNull { item ->
+                    when (item) {
+                        is FillItem.Grad -> {
+                            val l = item.layer
+                            if (!l.isActive) {
+                                null
+                            } else {
+                                val fb = if (useField) FieldGradientBrush(l.gradient, field.width.toFloat(), field.height.toFloat()) else null
+                                LiveStep.Layer(fb ?: gradientBrush(l.gradient), fb, l.opacity.coerceIn(0f, 1f), l.blend.compose())
+                            }
+                        }
+
+                        is FillItem.Pat -> if (item.spec.isActive && live) LiveStep.Pattern(patternOverlays(item.spec, density)) else null
+                    }
+                }
+            } else {
+                emptyList()
+            }
             val bakeMatrix = Matrix()
             onDrawBehind {
                 val origin = if (watch) corner.value else Offset.Zero
@@ -328,13 +372,28 @@ fun Modifier.azndFill(fill: ResolvedFill?, shape: Shape = RectangleShape, previe
                     bakeShader.setLocalMatrix(bakeMatrix)
                     drawOutline(outline, bakeBrush)
                 }
-                for (overlay in overlays) {
-                    if (screenPattern) overlay.layer.anchorAt(-origin.x, -origin.y) else overlay.layer.anchorAt(0f, 0f)
-                    drawOutline(outline, overlay.brush, alpha = overlay.alpha)
+                for (step in steps) {
+                    when (step) {
+                        is LiveStep.Layer -> {
+                            step.field?.moveTo(origin.x, origin.y)
+                            drawOutline(outline, step.brush, alpha = step.opacity, blendMode = step.blend)
+                        }
+
+                        is LiveStep.Pattern -> for (overlay in step.overlays) {
+                            if (screenPattern) overlay.layer.anchorAt(-origin.x, -origin.y) else overlay.layer.anchorAt(0f, 0f)
+                            drawOutline(outline, overlay.brush, alpha = overlay.alpha)
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/** One thing drawn over the base of a live fill: a gradient layer, or the overlays of one pattern. */
+private sealed interface LiveStep {
+    class Layer(val brush: Brush, val field: FieldGradientBrush?, val opacity: Float, val blend: androidx.compose.ui.graphics.BlendMode) : LiveStep
+    class Pattern(val overlays: List<PatternOverlay>) : LiveStep
 }
 
 /** [azndFill] for one of the theme's surfaces (background, cards, top bar ...), taken from the current theme. */

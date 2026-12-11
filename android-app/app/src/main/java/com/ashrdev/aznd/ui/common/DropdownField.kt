@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,7 +36,13 @@ fun <T> DropdownField(
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().then(buttonModifier)) {
-            Text(
+            if (isLargeText() && label.isNotBlank()) {
+                // Large text: the label sits small above the value, so neither is cut and the value is not broken mid-way.
+                androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                    SupportingText(label)
+                    FitValueText(valueText, LocalTextStyle.current, MaterialTheme.typography.bodySmall)
+                }
+            } else Text(
                 if (label.isBlank()) valueText else "$label: $valueText",
                 modifier = Modifier.weight(1f),
                 maxLines = if (isLargeText()) 2 else 1,

@@ -2666,9 +2666,11 @@ object FlexPainter {
         drawBackground(ctx, w, h)
         plan.backdrop?.let { drawBackdrop(ctx, spec, content, plan, w, h) }
         if (runtime != null && runtime.below.isNotEmpty()) drawElements(ctx, runtime, runtime.below, spec, content, plan, poses)
+        if (runtime?.decor != null) FlexDecorBridge.draw(canvas, runtime.decor, false, spec, plan, poses, FlexDecorBridge.env(ctx.theme(), FlexFonts.face(runtime.font ?: st.font, false)))
         drawContent(ctx, spec, content, plan, poses, w, h)
         drawBorder(ctx, w, h, plan)
         if (runtime != null && runtime.above.isNotEmpty()) drawElements(ctx, runtime, runtime.above, spec, content, plan, poses)
+        if (runtime?.decor != null) FlexDecorBridge.draw(canvas, runtime.decor, true, spec, plan, poses, FlexDecorBridge.env(ctx.theme(), FlexFonts.face(runtime.font ?: st.font, false)))
 
         if (rounded) {
             val r = st.cardRadius.toFloat()

@@ -267,13 +267,7 @@ private fun PresetList(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(vertical = Space.sm)) {
                         Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            presetSummary(p, page),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        com.ashrdev.aznd.ui.common.MetaLine(*presetSummary(p, page))
                     }
                     IconButton(onClick = { onEdit(p.id) }) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit ${p.name}")
@@ -317,12 +311,12 @@ private fun PresetList(
     }
 }
 
-private fun presetSummary(p: DashPreset, page: Int): String {
+private fun presetSummary(p: DashPreset, page: Int): Array<String> {
     val count = p.widgets.size
     val widgets = if (count == 1) "1 widget" else "$count widgets"
     val tiling = if (p.layout != null) "arranged by hand" else "auto-arranged"
     val where = if (page >= 0) "page ${page + 1}" else "not shown"
-    return "$widgets · $tiling · $where"
+    return arrayOf(widgets, tiling, where)
 }
 
 // ---- Pages page ----
@@ -432,7 +426,7 @@ private fun PresetPickerDialog(
                 if (choices.isEmpty()) {
                     Text(
                         "Every preset is already a page.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

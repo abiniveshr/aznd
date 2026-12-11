@@ -134,7 +134,7 @@ internal fun FlexAddPage(
             item(key = "none") {
                 Text(
                     "No card can be added here yet: there is no data for any card this poster can show.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = Space.xl, horizontal = Space.xs)
                 )

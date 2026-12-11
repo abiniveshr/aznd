@@ -615,13 +615,13 @@ private fun LoggerCard(
                     horizontalArrangement = Arrangement.spacedBy(Space.md),
                     verticalArrangement = Arrangement.spacedBy(Space.xs)
                 ) {
-                    OutlinedButton(onClick = { actions.onAddSet(first.id) }, modifier = Modifier.weight(1f).widthIn(min = 132.dp)) {
+                    OutlinedButton(onClick = { actions.onAddSet(first.id) }, modifier = Modifier.weight(1f).widthIn(min = if (com.ashrdev.aznd.ui.common.isLargeText()) 220.dp else 132.dp)) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(Space.sm))
                         Text("Add set", maxLines = 2, textAlign = TextAlign.Center)
                     }
                     // Quieter than Add set: a destructive action that is rarely wanted.
-                    TextButton(onClick = onDeleteExercise, modifier = Modifier.weight(1f).widthIn(min = 132.dp).heightIn(min = TouchTarget)) {
+                    TextButton(onClick = onDeleteExercise, modifier = Modifier.weight(1f).widthIn(min = if (com.ashrdev.aznd.ui.common.isLargeText()) 220.dp else 132.dp).heightIn(min = TouchTarget)) {
                         Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Spacer(modifier = Modifier.width(Space.sm))
                         Text("Delete exercise", maxLines = 2, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error)

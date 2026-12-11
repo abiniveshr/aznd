@@ -39,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.ashrdev.aznd.ui.common.share.ChipChoice
 import com.ashrdev.aznd.ui.common.share.LabeledSlider
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
@@ -55,13 +54,10 @@ import com.ashrdev.aznd.ui.theme.readableOn
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private const val GradientAnchorInfo =
-    "Stationary: one gradient laid over the whole screen; the element shows the part under it, so it stays still while the element moves or scrolls. " +
-        "Mobile: it starts at the element's own corner and moves with it."
-
-private const val PatternAnchorInfo =
-    "Stationary: one pattern laid over the whole screen; the element shows the part under it, so it stays still while the element moves or scrolls. " +
-        "Mobile: it starts at the element's own corner and moves with it."
+private const val AnchorInfo =
+    "Spans the screen: one continuous fill behind everything on the screen; each element is a window onto it, " +
+        "so it stays still while an element moves or scrolls. " +
+        "Per element: every element gets its own copy, starting at its own corner and moving with it."
 
 private enum class FillPage { MAIN, COLOUR, PATTERNS }
 
@@ -90,6 +86,7 @@ fun FillEditDialog(
     val resolved = ResolvedFill(Color(shownColor), if (fillable) shownFill else FillStyle.Plain)
     var picking by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(FillPage.MAIN) }
+    var editingGradients by remember { mutableStateOf(false) }
     val colourSummary = when {
         !fillable -> hexOf(shownColor)
         fill.base == FillBase.GRADIENT -> "${fill.gradient.kind.label} gradient, ${fill.gradient.cleanStops().size} colours"
@@ -144,19 +141,20 @@ fun FillEditDialog(
                             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(Space.md)
                         ) {
-                            if (fillable && fill.base == FillBase.GRADIENT) {
-                                AnchorRow("Gradient", fill.gradientAnchor, GradientAnchorInfo) {
+                            if (fillable && (fill.base == FillBase.GRADIENT || fill.layers.isNotEmpty())) {
+                                ChoiceDropdown("Gradient placement", FillAnchor.entries, fill.gradientAnchor, { it.label }, {
                                     onChange(baseColor, fill.copy(gradientAnchor = it))
-                                }
+                                }, info = AnchorInfo)
                             }
                             if (fillable && fill.patterns.isNotEmpty()) {
-                                AnchorRow("Patterns", fill.patternAnchor, PatternAnchorInfo) {
+                                ChoiceDropdown("Pattern placement", FillAnchor.entries, fill.patternAnchor, { it.label }, {
                                     onChange(baseColor, fill.copy(patternAnchor = it))
-                                }
+                                }, info = AnchorInfo)
                             }
                             PageRow("Colour", colourSummary, "Edit colour") { page = FillPage.COLOUR }
                             if (fillable) {
                                 PageRow("Patterns", patternSummary(fill.patterns), "Edit patterns") { page = FillPage.PATTERNS }
+                                if (!grayscale) PageRow("Gradients", gradientsSummary(fill), "Edit gradients") { editingGradients = true }
                             }
                         }
                         FillPage.COLOUR -> Column(
@@ -217,6 +215,10 @@ fun FillEditDialog(
         }
     }
 
+    if (editingGradients) {
+        GradientEditorDialog(title = title, baseColor = baseColor, fill = fill, onChange = onChange, onDismiss = { editingGradients = false })
+    }
+
     if (picking) {
         AdvancedColorPickerDialog(
             title = title,
@@ -247,13 +249,11 @@ private fun PageRow(label: String, summary: String, action: String, onClick: () 
     }
 }
 
-@Composable
-private fun AnchorRow(label: String, selected: FillAnchor, info: String, onSelect: (FillAnchor) -> Unit) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            InfoButton(text = info, title = label)
-        }
-        ChipChoice(FillAnchor.entries, selected, { it.label }, onSelect)
+private fun gradientsSummary(fill: FillStyle): String {
+    val count = (if (fill.base == FillBase.GRADIENT) 1 else 0) + fill.layers.size
+    return when {
+        count == 0 -> "None"
+        fill.layers.isEmpty() -> "1 gradient (the base)"
+        else -> "$count gradients, ${fill.layers.count { it.visible }} shown"
     }
 }

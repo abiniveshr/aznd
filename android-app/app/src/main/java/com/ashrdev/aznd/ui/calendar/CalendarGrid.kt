@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.calendar
 
+import com.ashrdev.aznd.ui.decor.decorated
 import androidx.compose.ui.graphics.Brush
 import com.ashrdev.aznd.ui.theme.CalendarHighlight
 import com.ashrdev.aznd.ui.theme.CalendarKind
@@ -131,7 +132,8 @@ internal fun CalendarGrid(
     val measurer = rememberTextMeasurer()
     val typography = MaterialTheme.typography
     // The calendar is drawn on a fixed grid (16 dp month labels, square cells): its text ignores the system font scale.
-    val unscale = 1f / LocalDensity.current.fontScale.coerceAtLeast(1f)
+    // (The grid is sized from the window's width, so the app UI scale is taken out of its text too.)
+    val unscale = 1f / (LocalDensity.current.fontScale.coerceAtLeast(1f) * com.ashrdev.aznd.ui.common.LocalUiScale.current.coerceAtLeast(1f))
     val labelStyle = remember(typography, unscale) { typography.labelSmall.copy(fontSize = (10f * unscale).sp) }
     val monthLabels = remember(measurer, labelStyle, view.year) {
         (1..12).map { measurer.measure(MonthKey(view.year, it).shortName(), style = labelStyle, softWrap = false, maxLines = 1) }
@@ -154,7 +156,7 @@ internal fun CalendarGrid(
     }
     LaunchedEffect(view) { hover.clear() }
 
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(gridHeight)) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(gridHeight).then(Modifier.decorated(com.ashrdev.aznd.ui.decor.DecorTypes.CALENDAR))) {
         val cell = cellSizeFor(view, maxWidth, gridHeight)
         val cellGap = (cell * 0.06f).coerceIn(1.dp, 3.dp)
         val bandHeight = MonthLabelHeight + cell * 7

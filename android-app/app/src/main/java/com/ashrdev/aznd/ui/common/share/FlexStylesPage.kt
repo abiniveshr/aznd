@@ -3,46 +3,22 @@ package com.ashrdev.aznd.ui.common.share
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,15 +26,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.ashrdev.aznd.ui.components.AlertDialog
-import com.ashrdev.aznd.ui.components.Card
-import com.ashrdev.aznd.ui.components.OutlinedButton
-import com.ashrdev.aznd.ui.components.OutlinedTextField
 import com.ashrdev.aznd.ui.theme.Space
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -243,257 +213,5 @@ internal fun FlexStyleChip(label: String, posterStyle: FlexPosterStyle?, selecte
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.width(60.dp)
         )
-    }
-}
-
-
-/**
- * The Styles page (poster styles, FlexPosterStyle): the built-in styles and the person's own, each with a picture of a sample poster in it, its name, a
- * "Built in" tag and a one-line summary. Plain (no style) is not listed. Tapping a row opens the editor ([onEdit]); the row's
- * menu has Edit, Duplicate, Rename, Reset (built-in only) and Delete (own only). [refreshKey] changes when a style was saved, [onChanged] says the stored
- * styles changed here (duplicate, rename, reset, delete).
- */
-@Composable
-internal fun FlexStylesPage(bottom: Dp, refreshKey: Int, onEdit: (FlexPosterStyle) -> Unit, onChanged: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val store = remember { FlexPosterStyleStore(context) }
-    var posterStyles by remember { mutableStateOf<List<FlexPosterStyle>?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var retry by remember { mutableIntStateOf(0) }
-    var renaming by remember { mutableStateOf<FlexPosterStyle?>(null) }
-    var deleting by remember { mutableStateOf<FlexPosterStyle?>(null) }
-    var resetting by remember { mutableStateOf<FlexPosterStyle?>(null) }
-
-    LaunchedEffect(refreshKey, retry) {
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching {
-                store.ensureShipped()
-                store.all()
-            }.getOrNull()
-        }
-        if (loaded == null) {
-            failed = true
-        } else {
-            failed = false
-            posterStyles = loaded
-        }
-    }
-
-    val list = posterStyles
-    if (list == null || list.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) {
-            if (failed || list != null) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                    Text("Couldn't load styles", style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = { retry++ }) { Text("Try again") }
-                }
-            }
-        }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottom),
-            verticalArrangement = Arrangement.spacedBy(Space.lg)
-        ) {
-            items(list, key = { it.id }) { posterStyle ->
-                StyleRow(
-                    posterStyle = posterStyle,
-                    onOpen = { onEdit(posterStyle) },
-                    onDuplicate = {
-                        scope.launch {
-                            val copy = withContext(Dispatchers.IO) { runCatching { store.duplicate(posterStyle.id) }.getOrNull() }
-                            onChanged()
-                            Toast.makeText(
-                                context,
-                                if (copy != null) "Copied as ${copy.name}" else "Couldn't copy the style",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    },
-                    onRename = { renaming = posterStyle },
-                    onReset = { resetting = posterStyle },
-                    onDelete = { deleting = posterStyle }
-                )
-            }
-        }
-    }
-
-    renaming?.let { target ->
-        var text by remember(target.id) { mutableStateOf(target.name) }
-        val blank = text.isBlank()
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("Rename style") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        label = { Text("Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (blank) {
-                        Text("A style needs a name", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !blank,
-                    onClick = {
-                        val name = text.trim()
-                        renaming = null
-                        scope.launch {
-                            withContext(Dispatchers.IO) { runCatching { store.save(target.copy(name = name)) } }
-                            onChanged()
-                        }
-                    }
-                ) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } }
-        )
-    }
-    deleting?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete \"${target.name}\"?") },
-            text = { Text("The style and its pictures are removed. Posters that use it go back to Plain.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleting = null
-                    scope.launch {
-                        withContext(Dispatchers.IO) { runCatching { store.delete(target.id) } }
-                        onChanged()
-                    }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } }
-        )
-    }
-    resetting?.let { target ->
-        AlertDialog(
-            onDismissRequest = { resetting = null },
-            title = { Text("Reset \"${target.name}\"?") },
-            text = { Text("The style goes back to the design it came with. Your changes to it are lost.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    resetting = null
-                    scope.launch {
-                        val done = withContext(Dispatchers.IO) { runCatching { store.reset(target.id) }.getOrNull() }
-                        onChanged()
-                        Toast.makeText(
-                            context,
-                            if (done != null) "Style reset" else "Couldn't reset the style",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }) { Text("Reset", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { resetting = null }) { Text("Keep") } }
-        )
-    }
-}
-
-/** "Space Mono · Own theme · 10 text styles · 4 decorations". */
-private fun posterStyleSummary(posterStyle: FlexPosterStyle): String {
-    val styles = posterStyle.roles.size
-    val decorations = posterStyle.elements.size
-    return listOf(
-        posterStyle.font?.label ?: "Plain's font",
-        if (posterStyle.theme != null) "Own theme" else "Poster's colours",
-        if (styles == 1) "1 text style" else "$styles text styles",
-        if (decorations == 1) "1 decoration" else "$decorations decorations"
-    ).joinToString(" · ")
-}
-
-@Composable
-private fun StyleRow(
-    posterStyle: FlexPosterStyle,
-    onOpen: () -> Unit,
-    onDuplicate: () -> Unit,
-    onRename: () -> Unit,
-    onReset: () -> Unit,
-    onDelete: () -> Unit
-) {
-    var menu by remember { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(Space.lg),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FlexStyleThumb(
-                posterStyle,
-                FlexStyleThumbs.LIST_SHORT,
-                Modifier.size(width = 84.dp, height = 96.dp)
-            )
-            Spacer(modifier = Modifier.width(Space.md))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(posterStyle.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (posterStyle.isShipped) {
-                    Spacer(modifier = Modifier.height(Space.xs))
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ) {
-                        Text(
-                            "Built in",
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = Space.sm, vertical = Space.xs)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(Space.xs))
-                Text(
-                    posterStyleSummary(posterStyle),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More")
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Edit") }, onClick = {
-                        menu = false
-                        onOpen()
-                    })
-                    DropdownMenuItem(text = { Text("Duplicate") }, onClick = {
-                        menu = false
-                        onDuplicate()
-                    })
-                    DropdownMenuItem(text = { Text("Rename") }, onClick = {
-                        menu = false
-                        onRename()
-                    })
-                    if (posterStyle.isShipped) {
-                        val original = posterStyle.shippedKey?.let { FlexPosterStyles.shippedByKey(it) }
-                        val changed = original == null || !original.sameDesign(posterStyle)
-                        DropdownMenuItem(
-                            text = { Text(if (changed) "Reset to original" else "Reset (already original)") },
-                            enabled = changed,
-                            onClick = {
-                                menu = false
-                                onReset()
-                            }
-                        )
-                    } else {
-                        DropdownMenuItem(
-                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                            onClick = {
-                                menu = false
-                                onDelete()
-                            }
-                        )
-                    }
-                }
-            }
-        }
     }
 }

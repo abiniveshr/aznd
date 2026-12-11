@@ -154,7 +154,7 @@ internal fun TopSourcesSection(
         if (ranked.isEmpty()) {
             Text(
                 "No entry has any of this yet.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = Space.xs)
             )

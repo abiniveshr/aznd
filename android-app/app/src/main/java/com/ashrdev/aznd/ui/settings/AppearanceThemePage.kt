@@ -43,6 +43,7 @@ import com.ashrdev.aznd.ui.theme.ContrastShade
 import com.ashrdev.aznd.ui.theme.HighContrast
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeKind
+import com.ashrdev.aznd.ui.theme.ThemeDef
 import com.ashrdev.aznd.ui.theme.ThemeLibrary
 import com.ashrdev.aznd.ui.theme.ThemeMode
 import com.ashrdev.aznd.ui.theme.ThemeStore
@@ -50,13 +51,18 @@ import com.ashrdev.aznd.ui.theme.toHexString
 
 private const val NEW_THEME_TARGET = "+new"
 
+/**
+ * Appearance, left page: the theme chooser, then every element with the theme's colours, patterns and gradients (decor hidden
+ * unless [showDecor]). [onEdit] opens the theme editor, at an element when given one.
+ */
 @Composable
-fun AppearanceThemePage(bottomPadding: Dp, onCreated: () -> Unit) {
+fun AppearanceThemePage(bottomPadding: Dp, showDecor: Boolean, onEdit: (EditorTarget) -> Unit) {
     val themes by ThemeLibrary.themes.collectAsState()
     val working by ThemeLibrary.working.collectAsState()
     val dirty by ThemeLibrary.dirty.collectAsState()
     val settings by ThemeStore.draft.collectAsState()
     var creating by remember { mutableStateOf(false) }
+    var duplicateFor by remember { mutableStateOf<EditorTarget?>(null) }
     var askBefore by remember { mutableStateOf<String?>(null) }
     var heldBase by remember { mutableStateOf<Int?>(null) }
     var pickBaseFor by remember { mutableStateOf<String?>(null) }
@@ -85,19 +91,23 @@ fun AppearanceThemePage(bottomPadding: Dp, onCreated: () -> Unit) {
     val base = remember(working.id, settings.baseColor) { opaque(ThemeLibrary.baseOf(working.id)) }
     val shade = remember(working.id, settings.shade) { ThemeLibrary.shadeOf(working.id) }
 
-    if (creating) {
-        ThemeNameDialog(
-            title = "New theme",
-            initial = nextThemeName(themes),
-            onDismiss = { creating = false },
-            onConfirm = { name ->
-                creating = false
-                ThemeLibrary.create(name)
-                ThemeStore.commitNow()
-                onCreated()
-            }
-        )
+    if (creating) NewThemeDialog(themes.filter { it.kind != ThemeKind.WALLPAPER }, working.id, onDismiss = { creating = false }) { presetId, name ->
+        creating = false
+        ThemeLibrary.select(presetId)
+        ThemeLibrary.saveAsNew(name)
+        ThemeStore.commitNow()
+        onEdit(EditorTarget())
     }
+    duplicateFor?.let { at ->
+        ThemeNameDialog("Duplicate and edit", "${working.name} copy", { duplicateFor = null }) { name ->
+            duplicateFor = null
+            ThemeLibrary.saveAsNew(name)
+            ThemeStore.commitNow()
+            onEdit(at)
+        }
+    }
+    // A preset is read-only: editing it first makes a named copy.
+    fun edit(at: EditorTarget) { if (working.builtIn) duplicateFor = at else onEdit(at) }
 
     askBefore?.let { target ->
         AlertDialog(
@@ -194,92 +204,40 @@ fun AppearanceThemePage(bottomPadding: Dp, onCreated: () -> Unit) {
             }) }
         }
 
-        Column(
-            modifier = Modifier.padding(horizontal = Space.lg),
-            verticalArrangement = Arrangement.spacedBy(Space.lg)
-        ) {
-            if (followsBase) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable { pickActive = true }
-                        .padding(vertical = Space.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color(base))
-                            .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)
-                    )
-                    Column(modifier = Modifier.weight(1f).padding(start = Space.lg)) {
-                        Text("Base colour")
-                        Text(Color(base).toHexString(), style = MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton(onClick = { pickActive = true }) { Text("Change") }
-                }
+        Column(Modifier.padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text(working.name, style = MaterialTheme.typography.titleMedium)
+            if (working.kind == ThemeKind.WALLPAPER) {
+                Text("Colours come from your wallpaper; pick another theme to edit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                com.ashrdev.aznd.ui.components.Button(
+                    onClick = { edit(EditorTarget()) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (working.builtIn) "Duplicate and edit" else "Edit") }
             }
-
-            if (working.kind == ThemeKind.MONO) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        DropdownField(
-                            label = "Shades by",
-                            options = ContrastShade.mono,
-                            selected = shade,
-                            optionLabel = { it.label },
-                            onSelect = { ThemeLibrary.setShade(it) }
-                        )
-                    }
-                    InfoButton(
-                        if (shade == ContrastShade.ALPHA) "Highlights and outlines are the base colour at less opacity over black."
-                        else "Highlights and outlines are the base colour with less saturation.",
-                        title = "Shades by"
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    listOf(1f, HighContrast.OUTLINE, HighContrast.HIGHLIGHT).forEach { k ->
-                        Box(
-                            modifier = Modifier
-                                .size(width = 40.dp, height = 24.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(HighContrast.shade(base, shade, k))
-                        )
-                    }
-                }
-            }
-
-            if (working.kind == ThemeKind.TEMPLATE && working.variable) {
-                val mode = working.look.templateShade
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        DropdownField(
-                            label = "Shades by",
-                            options = ContrastShade.entries.toList(),
-                            selected = mode,
-                            optionLabel = { it.label },
-                            onSelect = { picked -> ThemeLibrary.editLook { it.copy(templateShade = picked) } }
-                        )
-                    }
-                    InfoButton(
-                        when (mode) {
-                            ContrastShade.TONE -> "Each colour keeps the brightness, saturation and hue offset it was designed with, turned to the base colour."
-                            ContrastShade.ALPHA -> "Each colour is the base colour at less opacity over black (or white, when lighter than the base), at the brightness it was designed with."
-                            ContrastShade.SATURATION -> "Each colour is the base hue at the brightness it was designed with, greyer the further that is from the base's brightness."
-                        } + " Applies to colours that follow the base colour, their gradients and pattern colours.",
-                        title = "Shades by"
-                    )
-                }
-            }
-
-            SectionTitle("Theme mode")
-            SegmentedChoice(
-                options = listOf("System", "Light", "Dark"),
-                selected = settings.mode.ordinal,
-                onSelect = { i -> ThemeStore.update { it.copy(mode = ThemeMode.entries[i]) } }
-            )
+        }
+        Column(Modifier.padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
+            SectionTitle("Elements")
+            ThemeElementPreviews(showDecor, onEdit = if (working.kind == ThemeKind.WALLPAPER) null else ({ edit(it) }))
         }
     }
+}
+
+/** New theme: pick the preset it starts from and name it. */
+@Composable
+private fun NewThemeDialog(presets: List<ThemeDef>, current: String, onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) {
+    var from by remember { mutableStateOf(presets.firstOrNull { it.id == current } ?: presets.first()) }
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New theme") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                com.ashrdev.aznd.ui.common.ChoiceDropdown("Start from", presets, from, { it.name }, { from = it; if (name.isBlank()) name = "" },
+                    info = "The new theme begins as a copy of this one; edit it freely afterwards.")
+                com.ashrdev.aznd.ui.components.OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton({ onConfirm(from.id, name.ifBlank { "${from.name} copy" }) }) { Text("Create") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } }
+    )
 }

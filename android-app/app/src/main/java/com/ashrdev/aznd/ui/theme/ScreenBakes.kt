@@ -49,7 +49,10 @@ import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-data class BakeId(val patterns: List<PatternSpec>, val solid: Int?, val gradient: GradientSpec?)
+/** A gradient layer inside a bake, with the number of the bake's (active) patterns that lie below it. */
+data class BakeLayer(val layer: GradientLayer, val slot: Int)
+
+data class BakeId(val patterns: List<PatternSpec>, val solid: Int?, val gradient: GradientSpec?, val layers: List<BakeLayer> = emptyList())
 
 data class BakeSize(val width: Int, val height: Int, val density: Float)
 
@@ -122,8 +125,17 @@ object ScreenBakes {
         val style = fill.style
         val active = style.activePatterns
         if (active.isEmpty()) return null
-        if (style.base == FillBase.SOLID) return BakeId(active, fill.base.toArgb(), null)
-        if (style.gradientAnchor == FillAnchor.SCREEN && style.patternAnchor == FillAnchor.SCREEN) return BakeId(active, null, style.gradient)
+        // Gradient layers are baked in only when they and the patterns both span the screen; otherwise the fill is drawn live.
+        val layers = ArrayList<BakeLayer>()
+        var below = 0
+        for (item in style.stack()) when (item) {
+            is FillItem.Pat -> if (item.spec.isActive) below++
+            is FillItem.Grad -> if (item.layer.isActive) layers += BakeLayer(item.layer, below)
+        }
+        val screen = style.gradientAnchor == FillAnchor.SCREEN && style.patternAnchor == FillAnchor.SCREEN
+        if (layers.isNotEmpty() && !screen) return null
+        if (style.base == FillBase.SOLID) return BakeId(active, fill.base.toArgb(), null, layers)
+        if (screen) return BakeId(active, null, style.gradient, layers)
         return BakeId(active, null, null)
     }
 
@@ -339,7 +351,19 @@ object ScreenBakes {
                 canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
                 paint.shader = null
             }
-            for (p in id.patterns) {
+            fun drawLayers(slot: Int) {
+                for (bl in id.layers) {
+                    if (bl.slot != slot) continue
+                    val lp = Paint()
+                    lp.isAntiAlias = true
+                    lp.shader = FillRender.gradientShader(bl.layer.gradient, RectF(0f, 0f, w.toFloat(), h.toFloat()))
+                    lp.alpha = (bl.layer.opacity.coerceIn(0f, 1f) * 255f).roundToInt()
+                    applyBlend(lp, bl.layer.blend)
+                    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), lp)
+                }
+            }
+            drawLayers(0)
+            for ((pi, p) in id.patterns.withIndex()) {
                 if (p.kind == PatternKind.NONE) continue
                 for (layer in PatternMath.placed(p.kind, p.scale, key.size.density)) {
                     val tile = PatternTiles.tile(p.kind, p.tint, p.seed + layer.seedShift) ?: continue
@@ -352,7 +376,10 @@ object ScreenBakes {
                     paint.alpha = ((p.intensity * layer.alpha).coerceIn(0f, 1f) * 255f).roundToInt()
                     canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
                 }
+                paint.shader = null
+                drawLayers(pi + 1)
             }
+            // A layer on top of the last pattern is slot patterns.size; patterns that are NONE never counted.
             paint.shader = null
         } catch (t: Throwable) {
             bitmap.recycle()
@@ -363,7 +390,8 @@ object ScreenBakes {
 
     private fun canonical(id: BakeId, size: BakeSize): String =
         "v${PatternMath.GENERATOR_VERSION}|${size.width}x${size.height}|${size.density}|" + id.patterns.toJsonArray().toString() +
-            "|" + (id.solid?.toString() ?: "-") + "|" + (id.gradient?.toJson()?.toString() ?: "-")
+            "|" + (id.solid?.toString() ?: "-") + "|" + (id.gradient?.toJson()?.toString() ?: "-") +
+            (if (id.layers.isEmpty()) "" else "|" + id.layers.joinToString(";") { it.slot.toString() + it.layer.toJson().toString() })
 
     private fun nameOf(id: BakeId, size: BakeSize): String {
         val bytes = MessageDigest.getInstance("SHA-1").digest(canonical(id, size).toByteArray(Charsets.UTF_8))

@@ -630,7 +630,7 @@ private fun EditPage(
         if (preset.widgets.isEmpty()) {
             Text(
                 "${preset.name} is empty. Add widgets on Tuning, or carry a tile here from the page above or below.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.Center).padding(Space.xxl)

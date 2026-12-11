@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -287,7 +288,7 @@ private fun StatsGrid(stats: HistoryStats, onOpenWeeklyGraph: () -> Unit) {
 }
 
 /**
- * The 2x2 grid of fixed-height stat tiles shared by the history pages. Each slot receives the
+ * The 2x2 grid of stat tiles (at least [HistoryTileHeight] tall, growing with the text, a row's two tiles the same height) shared by the history pages. Each slot receives the
  * modifier that sizes its tile (equal width, [HistoryTileHeight]); apply it to a StatTile.
  */
 @Composable
@@ -299,18 +300,18 @@ internal fun HistoryTileGrid(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(HistoryTileGap)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(HistoryTileGap)
         ) {
-            topLeft(Modifier.weight(1f).height(HistoryTileHeight))
-            topRight(Modifier.weight(1f).height(HistoryTileHeight))
+            topLeft(Modifier.weight(1f).fillMaxHeight().heightIn(min = HistoryTileHeight))
+            topRight(Modifier.weight(1f).fillMaxHeight().heightIn(min = HistoryTileHeight))
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(HistoryTileGap)
         ) {
-            bottomLeft(Modifier.weight(1f).height(HistoryTileHeight))
-            bottomRight(Modifier.weight(1f).height(HistoryTileHeight))
+            bottomLeft(Modifier.weight(1f).fillMaxHeight().heightIn(min = HistoryTileHeight))
+            bottomRight(Modifier.weight(1f).fillMaxHeight().heightIn(min = HistoryTileHeight))
         }
     }
 }

@@ -303,7 +303,7 @@ internal fun FlexShareSheet(
                 } else if (previewFailed) {
                     Text(
                         "Couldn't draw the preview. Sharing may still work; try it, or go back and change the poster.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )

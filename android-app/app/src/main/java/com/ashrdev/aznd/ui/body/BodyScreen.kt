@@ -257,7 +257,7 @@ private fun LazyListScope.measurementSection(
         item(key = "m-empty-${site.name}") {
             Text(
                 "No ${site.label.lowercase()} entries yet.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

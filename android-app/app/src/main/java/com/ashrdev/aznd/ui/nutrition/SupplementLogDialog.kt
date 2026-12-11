@@ -46,7 +46,7 @@ internal fun SupplementLogDialog(
         if (supplements.isEmpty()) {
             Text(
                 "You have no supplements yet. Add the products you take, then log a dose here with one tap.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(onClick = onAddSupplement, modifier = Modifier.fillMaxWidth()) { Text("Add a supplement") }

@@ -59,7 +59,7 @@ fun LazyListScope.supplementsSection(
     item(key = "sup-add") { AddSupplementButton(onSave) }
     if (supplements.isEmpty()) {
         item(key = "sup-empty") {
-            Text("No supplements yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No supplements yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     items(supplements, key = { "s${it.id}" }) { s ->

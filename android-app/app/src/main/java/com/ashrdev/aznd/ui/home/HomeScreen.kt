@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.home
 
+import com.ashrdev.aznd.ui.decor.decorated
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -119,9 +120,11 @@ fun HomeScreen(
         )
     }
     val rail = isRailLayout()
-    Box(modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND)) {
+    Box(
+        modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND)
+    ) {
     Scaffold(
-        modifier = Modifier.fillMaxSize().padding(end = railWidth()),
+        modifier = Modifier.fillMaxSize().padding(end = railWidth()).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN, behind = true).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {

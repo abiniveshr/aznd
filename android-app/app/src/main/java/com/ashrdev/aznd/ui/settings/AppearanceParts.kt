@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -34,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.ashrdev.aznd.ui.theme.ThemeLibrary
 import com.ashrdev.aznd.ui.common.InfoButton
 import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Card
@@ -51,35 +55,6 @@ import com.ashrdev.aznd.ui.common.rememberChevronRotation
 @Composable
 internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium)
-}
-
-@Composable
-internal fun AppearanceSection(title: String, info: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    var open by rememberSaveable(title) { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { open = !open }
-                .padding(horizontal = Space.lg, vertical = Space.lg),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (info != null) InfoButton(info, title = title)
-            Icon(
-                Icons.Default.ExpandMore,
-                contentDescription = if (open) "Collapse $title" else "Expand $title",
-                modifier = Modifier.rotate(rememberChevronRotation(open))
-            )
-        }
-        ExpandableContent(expanded = open) {
-            Column(
-                modifier = Modifier.padding(start = Space.lg, end = Space.lg, bottom = Space.lg),
-                verticalArrangement = Arrangement.spacedBy(Space.lg),
-                content = content
-            )
-        }
-    }
 }
 
 /**
@@ -125,50 +100,72 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.semantics { contentDescription = label })
     }
 }
 
+/**
+ * The one slider of every theme setting: [label] with the value shown beside it. The slider is named [label] (for screen readers and
+ * the harness), changes apply while dragging, and a whole drag is one undo step.
+ */
 @Composable
-internal fun SliderRow(label: String, value: Int, range: IntRange, unit: String = " dp", onChange: (Int) -> Unit) {
+internal fun LabeledValueSlider(
+    label: String, shown: String, value: Float, range: ClosedFloatingPointRange<Float>, info: String? = null,
+    mixed: Boolean = false, onReset: (() -> Unit)? = null, onChange: (Float) -> Unit
+) {
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(label)
-            Text("$value$unit", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f))
+            if (info != null) InfoButton(info, title = label)
+            Text(if (mixed) "Mixed" else shown, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
+            if (onReset != null) ResetIcon(label, onReset)
         }
         Slider(
-            value = value.toFloat(),
-            onValueChange = { onChange(it.roundToInt()) },
-            valueRange = range.first.toFloat()..range.last.toFloat()
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = { v -> ThemeLibrary.coalescing("slider:$label") { onChange(v.coerceIn(range.start, range.endInclusive)) } },
+            modifier = Modifier.semantics { contentDescription = label },
+            valueRange = range
         )
     }
 }
 
+/** The small reset icon beside a control that differs from the theme-wide value; it puts the control back to what it inherits. */
+@Composable
+internal fun ResetIcon(label: String, onReset: () -> Unit) {
+    androidx.compose.material3.IconButton(onClick = onReset, modifier = Modifier.size(36.dp)) {
+        Icon(androidx.compose.material.icons.Icons.Default.Refresh, contentDescription = "Reset $label", modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+internal fun SliderRow(
+    label: String, value: Int, range: IntRange, unit: String = " dp", info: String? = null,
+    mixed: Boolean = false, onReset: (() -> Unit)? = null, onChange: (Int) -> Unit
+) = LabeledValueSlider(label, "$value$unit", value.toFloat(), range.first.toFloat()..range.last.toFloat(), info, mixed, onReset) { onChange(it.roundToInt()) }
+
+/** A fraction shown as a whole percent ([signed]: with + or -), snapped to whole percents. */
+@Composable
+internal fun PercentSlider(
+    label: String, value: Float, range: ClosedFloatingPointRange<Float>, signed: Boolean = false,
+    mixed: Boolean = false, onReset: (() -> Unit)? = null, onChange: (Float) -> Unit
+) {
+    val pct = (value * 100f).roundToInt()
+    LabeledValueSlider(label, if (signed && pct > 0) "+$pct%" else "$pct%", value, range, null, mixed, onReset) { v -> onChange(((v * 100f).roundToInt() / 100f).coerceIn(range.start, range.endInclusive)) }
+}
+
+/** A border width, 0 (off) to [MAX_BORDER_DP] in 0.5 dp steps, with the "Line only" chip. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BorderSlider(label: String, value: Float, line: Boolean, onLine: (Boolean) -> Unit, onChange: (Float) -> Unit) {
+internal fun BorderSlider(
+    label: String, value: Float, line: Boolean?, onLine: (Boolean) -> Unit,
+    mixed: Boolean = false, onReset: (() -> Unit)? = null, onChange: (Float) -> Unit
+) {
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(label, modifier = Modifier.weight(1f))
+        if (line != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
             FilterChip(selected = line, onClick = { onLine(!line) }, label = { Text("Line only") })
-            Spacer(modifier = Modifier.width(Space.md))
-            Text(
-                if (value <= 0f) "Off" else String.format(Locale.US, "%.1f dp", value),
-                style = MaterialTheme.typography.bodySmall
-            )
         }
-        Slider(
-            value = value.coerceIn(0f, MAX_BORDER_DP),
-            onValueChange = { onChange((it * 2f).roundToInt() / 2f) },
-            valueRange = 0f..MAX_BORDER_DP,
-            steps = (MAX_BORDER_DP * 2).toInt() - 1
-        )
+        LabeledValueSlider(label, if (value <= 0f) "Off" else String.format(Locale.US, "%.1f dp", value), value, 0f..MAX_BORDER_DP, null, mixed, onReset) { onChange((it * 2f).roundToInt() / 2f) }
     }
 }
 
@@ -184,19 +181,8 @@ internal fun appShowsDark(): Boolean {
 
 internal fun opaque(argb: Int): Int = argb or (0xFF shl 24)
 
-private val numberedName = Regex("^My theme (\\d+)$")
-
-internal fun nextThemeName(themes: List<ThemeDef>): String {
-    val used = themes.filter { !it.builtIn }
-        .mapNotNull { numberedName.find(it.name)?.groupValues?.get(1)?.toIntOrNull() }
-        .toSet()
-    var n = 1
-    while (n in used) n++
-    return "My theme $n"
-}
-
 @Composable
-internal fun ThemeNameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun ThemeNameDialog(title: String, initial: String, onDismiss: () -> Unit, label: String = "Theme name", onConfirm: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -205,7 +191,7 @@ internal fun ThemeNameDialog(title: String, initial: String, onDismiss: () -> Un
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Theme name") },
+                label = { Text(label) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

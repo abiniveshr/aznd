@@ -13,15 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.SaveAs
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -31,12 +26,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +48,8 @@ import com.ashrdev.aznd.ui.components.Button
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.components.OutlinedTextField
+import com.ashrdev.aznd.ui.decor.Decor
+import com.ashrdev.aznd.ui.decor.LocalDecorOverride
 import com.ashrdev.aznd.ui.theme.AzndTheme
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeKind
@@ -60,14 +59,14 @@ import com.ashrdev.aznd.ui.theme.ThemeStore
 import kotlinx.coroutines.launch
 
 private val AppearancePages = listOf(
-    BarPage("Shape", Icons.Default.Category),
     BarPage("Theme", Icons.Default.Style),
-    BarPage("Colours", Icons.Default.Palette)
+    BarPage("Preview", Icons.Default.Visibility),
+    BarPage("Decor", Icons.Default.AutoAwesome)
 )
 
-private const val PAGE_SHAPE = 0
-private const val PAGE_THEME = 1
-private const val PAGE_COLOURS = 2
+private const val PAGE_THEME = 0
+private const val PAGE_PREVIEW = 1
+private const val PAGE_DECOR = 2
 
 private enum class ThemeDialog { SAVE_AS, RENAME, RESET, DELETE, IMPORT_UNSAVED }
 
@@ -86,29 +85,17 @@ fun AppearanceScreen(
     val appDark = appShowsDark()
     var menuOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<ThemeDialog?>(null) }
-    val pagerState = rememberPagerState(initialPage = PAGE_THEME) { AppearancePages.size }
+    val pagerState = rememberPagerState(initialPage = PAGE_PREVIEW) { AppearancePages.size }
     val subPages = rememberSubPageBar(pagerState, AppearancePages)
+    var editor by remember { mutableStateOf<EditorTarget?>(null) }
+    var globalOpen by remember { mutableStateOf(false) }
+    var showDecorOnTheme by rememberSaveable { mutableStateOf(false) }
+    var showThemeOnDecor by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(Unit) { onDispose { ThemeStore.commitNow() } }
 
     val previewSettings = remember(settings, appDark) {
         settings.copy(mode = if (appDark) ThemeMode.DARK else ThemeMode.LIGHT)
-    }
-
-    val bubbleActions = remember(working.kind) {
-        buildList {
-            add(FlexMenuAction(Icons.Default.Save, "Save") {
-                ThemeLibrary.save()
-                ThemeStore.commitNow()
-            })
-            add(FlexMenuAction(Icons.AutoMirrored.Filled.Undo, "Discard") {
-                ThemeLibrary.discard()
-                ThemeStore.commitNow()
-            })
-            if (working.kind == ThemeKind.TEMPLATE) {
-                add(FlexMenuAction(Icons.Default.SaveAs, "Save as new") { dialog = ThemeDialog.SAVE_AS })
-            }
-        }
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -216,162 +203,117 @@ fun AppearanceScreen(
         null -> {}
     }
 
-    val goToColours = remember(pagerState, scope) {
-        { scope.launch { pagerState.animateScrollToPage(PAGE_COLOURS) }; Unit }
+    editor?.let { t ->
+        ThemeEditorScreen(t, onClose = { editor = null }, onHome = onHome, onOpenSettings = onOpenSettings)
+        return
+    }
+    if (globalOpen) {
+        AppearanceGlobalScreen(onClose = { globalOpen = false }, onHome = onHome, onOpenSettings = onOpenSettings)
+        return
     }
 
-    ScreenScaffold(
-        title = "Appearance",
-        onBack = onBack,
-        onHome = onHome,
-        onOpenSettings = onOpenSettings,
-        settingsEnabled = false,
-        subPages = subPages,
-        topBarActions = {
-            if (pending) {
-                IconButton(onClick = { ThemeStore.commitNow() }) {
-                    Icon(Icons.Default.Check, contentDescription = "Apply")
+    // The Theme page shows the theme alone: its bars and cards drop the decor too, unless "Show decor" is on.
+    val hideDecor = pagerState.currentPage == PAGE_THEME && !showDecorOnTheme
+    CompositionLocalProvider(LocalDecorOverride provides if (hideDecor) Decor.None else null) {
+        ScreenScaffold(
+            title = "Appearance",
+            onBack = onBack,
+            onHome = onHome,
+            onOpenSettings = onOpenSettings,
+            settingsEnabled = false,
+            subPages = subPages,
+            topBarActions = {
+                if (pending) {
+                    IconButton(onClick = { ThemeStore.commitNow() }) {
+                        Icon(Icons.Default.Check, contentDescription = "Apply")
+                    }
                 }
-            }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Manage theme")
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    val userTheme = !working.builtIn
-                    if (working.kind == ThemeKind.TEMPLATE) {
-                        DropdownMenuItem(
-                            text = { Text("Save as new theme…") },
-                            onClick = {
-                                menuOpen = false
-                                dialog = ThemeDialog.SAVE_AS
-                            }
-                        )
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "More")
                     }
-                    if (userTheme) {
-                        DropdownMenuItem(
-                            text = { Text("Rename theme…") },
-                            onClick = {
-                                menuOpen = false
-                                dialog = ThemeDialog.RENAME
-                            }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        val page = pagerState.currentPage
+                        if (page == PAGE_THEME) DropdownMenuItem(
+                            text = { Text("Show decor") },
+                            trailingIcon = { if (showDecorOnTheme) Icon(Icons.Default.Check, contentDescription = "On") },
+                            onClick = { showDecorOnTheme = !showDecorOnTheme; menuOpen = false }
                         )
-                    }
-                    if (working.builtIn && ThemeLibrary.isModified(working.id)) {
-                        DropdownMenuItem(
-                            text = { Text("Reset theme") },
-                            onClick = {
-                                menuOpen = false
-                                dialog = ThemeDialog.RESET
-                            }
+                        if (page == PAGE_DECOR) DropdownMenuItem(
+                            text = { Text("Show theme") },
+                            trailingIcon = { if (showThemeOnDecor) Icon(Icons.Default.Check, contentDescription = "On") },
+                            onClick = { showThemeOnDecor = !showThemeOnDecor; menuOpen = false }
                         )
-                    }
-                    if (userTheme) {
-                        DropdownMenuItem(
-                            text = { Text("Delete theme") },
-                            onClick = {
-                                menuOpen = false
-                                dialog = ThemeDialog.DELETE
+                        if (page == PAGE_THEME) {
+                            val userTheme = !working.builtIn
+                            if (working.kind == ThemeKind.TEMPLATE) {
+                                DropdownMenuItem(
+                                    text = { Text("Save as new theme…") },
+                                    onClick = {
+                                        menuOpen = false
+                                        dialog = ThemeDialog.SAVE_AS
+                                    }
+                                )
                             }
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text("Export theme") },
-                        onClick = {
-                            menuOpen = false
-                            val safe = working.name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().replace(' ', '-')
-                            exportLauncher.launch("${safe.ifEmpty { "aznd-theme" }}.json")
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Import theme") },
-                        onClick = {
-                            menuOpen = false
-                            if (dirty) dialog = ThemeDialog.IMPORT_UNSAVED
-                            else importLauncher.launch(arrayOf("*/*"))
-                        }
-                    )
-                }
-            }
-        }
-    ) { padding ->
-        val bottom = padding.calculateBottomPadding()
-        Column(modifier = Modifier.fillMaxSize()) {
-            AzndTheme(previewSettings) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = Space.lg)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(Space.lg),
-                        verticalArrangement = Arrangement.spacedBy(Space.sm)
-                    ) {
-                        com.ashrdev.aznd.ui.common.CappedFont(1.15f) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Space.sm),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Preview",
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                            if (userTheme) {
+                                DropdownMenuItem(
+                                    text = { Text("Rename theme…") },
+                                    onClick = {
+                                        menuOpen = false
+                                        dialog = ThemeDialog.RENAME
+                                    }
+                                )
+                            }
+                            if (working.builtIn && ThemeLibrary.isModified(working.id)) {
+                                DropdownMenuItem(
+                                    text = { Text("Reset theme") },
+                                    onClick = {
+                                        menuOpen = false
+                                        dialog = ThemeDialog.RESET
+                                    }
+                                )
+                            }
+                            if (userTheme) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete theme") },
+                                    onClick = {
+                                        menuOpen = false
+                                        dialog = ThemeDialog.DELETE
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Export theme") },
+                                onClick = {
+                                    menuOpen = false
+                                    val safe = working.name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().replace(' ', '-')
+                                    exportLauncher.launch("${safe.ifEmpty { "aznd-theme" }}.json")
+                                }
                             )
-                            Card(highlight = true) {
-                                Text(
-                                    "Highlight",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.padding(horizontal = Space.md, vertical = Space.sm)
-                                )
-                            }
-                            IconButton(onClick = {
-                                ThemeStore.update { it.copy(mode = if (appDark) ThemeMode.LIGHT else ThemeMode.DARK) }
-                                ThemeStore.commitNow()
-                            }) {
-                                Icon(
-                                    if (appDark) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    contentDescription = if (appDark) "Switch to light mode" else "Switch to dark mode"
-                                )
-                            }
+                            DropdownMenuItem(
+                                text = { Text("Import theme") },
+                                onClick = {
+                                    menuOpen = false
+                                    if (dirty) dialog = ThemeDialog.IMPORT_UNSAVED
+                                    else importLauncher.launch(arrayOf("*/*"))
+                                }
+                            )
                         }
-                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            Button(onClick = {}) { Text("Button", maxLines = 1) }
-                            OutlinedButton(onClick = {}) { Text("Outlined", maxLines = 1) }
-                        }
-                        OutlinedTextField(
-                            value = "Text field",
-                            onValueChange = {},
-                            label = { Text("Label") },
-                            modifier = Modifier.fillMaxWidth()
+                        DropdownMenuItem(
+                            text = { Text("Global settings") },
+                            onClick = { menuOpen = false; globalOpen = true }
                         )
                     }
-}
                 }
             }
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize()
-                ) { page ->
-                    when (page) {
-                        PAGE_SHAPE -> AppearanceShapePage(bottomPadding = bottom)
-                        PAGE_THEME -> AppearanceThemePage(bottomPadding = bottom, onCreated = goToColours)
-                        else -> AppearanceColoursPage(bottomPadding = bottom)
-                    }
+        ) { padding ->
+            val bottom = padding.calculateBottomPadding()
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                when (page) {
+                    PAGE_THEME -> AppearanceThemePage(bottomPadding = bottom, showDecor = showDecorOnTheme, onEdit = { editor = it })
+                    PAGE_PREVIEW -> AppearancePreviewPage(bottomPadding = bottom)
+                    else -> AppearanceDecorPage(bottomPadding = bottom, showTheme = showThemeOnDecor, onEdit = { type -> editor = EditorTarget(decor = true, decorType = type) })
                 }
-                FlexFloatingMenu(
-                    actions = bubbleActions,
-                    hidden = !dirty,
-                    label = "Theme changes",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(Space.xs)
-                )
             }
         }
     }

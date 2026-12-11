@@ -328,7 +328,7 @@ fun LabeledSlider(
                 Text(label, style = MaterialTheme.typography.bodyMedium)
                 Text(
                     valueText,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.onSizeChanged { valueWidth = it.width }
                 )

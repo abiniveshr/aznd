@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -118,6 +119,7 @@ import com.ashrdev.aznd.ui.common.FillEditor
 import com.ashrdev.aznd.ui.common.ReorderableItem
 import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.ScreenScaffold
+import com.ashrdev.aznd.ui.common.isRailLayout
 import com.ashrdev.aznd.ui.common.tiling.TileTree
 import com.ashrdev.aznd.ui.common.rememberSubPageBar
 import com.ashrdev.aznd.ui.common.dragReorderHandle
@@ -982,11 +984,26 @@ internal fun FlexPresetEditor(
                 if (quickNow) {
                     moreButton()
                 } else {
-                    IconButton(enabled = ready && history.canUndo, onClick = { undo() }) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
-                    }
-                    IconButton(enabled = ready && history.canRedo, onClick = { redo() }) {
-                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
+                    if (com.ashrdev.aznd.ui.common.isCompactBar()) {
+                        // Too narrow for four icons beside the title: undo, redo (and Discard) share one menu button.
+                        var historyMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(enabled = ready && (history.canUndo || history.canRedo), onClick = { historyMenu = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo and redo")
+                            }
+                            DropdownMenu(expanded = historyMenu, onDismissRequest = { historyMenu = false }) {
+                                DropdownMenuItem(text = { Text("Undo") }, enabled = history.canUndo, onClick = { historyMenu = false; undo() })
+                                DropdownMenuItem(text = { Text("Redo") }, enabled = history.canRedo, onClick = { historyMenu = false; redo() })
+                                if (!use) DropdownMenuItem(text = { Text("Discard changes") }, onClick = { historyMenu = false; requestClose() })
+                            }
+                        }
+                    } else {
+                        IconButton(enabled = ready && history.canUndo, onClick = { undo() }) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                        }
+                        IconButton(enabled = ready && history.canRedo, onClick = { redo() }) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
+                        }
                     }
                     if (use) {
                         IconButton(enabled = ready && !aligning && !veil.up, onClick = { startShare() }) {
@@ -994,7 +1011,7 @@ internal fun FlexPresetEditor(
                         }
                         moreButton()
                     } else {
-                        IconButton(onClick = { requestClose() }) {
+                        if (!com.ashrdev.aznd.ui.common.isCompactBar()) IconButton(onClick = { requestClose() }) {
                             Icon(Icons.Default.Close, contentDescription = "Discard")
                         }
                         // A stored preset is saved once something changed; a new one can always be saved (it is not stored yet).
@@ -1038,6 +1055,8 @@ internal fun FlexPresetEditor(
                 }
             } else {
                 val bottom = padding.calculateBottomPadding()
+                // Landscape: the strip stands on the right edge and the panel opens to its left.
+                val sideLayout = isRailLayout()
                 // The selected card: what its data choice is (Use screen), and its tools.
                 val cardBlock = openCard?.let { id -> sp.blocks.firstOrNull { it.id == id } }
                 val choiceBlock = openCard?.let { id ->
@@ -1148,6 +1167,7 @@ internal fun FlexPresetEditor(
                         when (page) {
                             // Look: the poster shown on top (pinch only) and the poster's tools in the strip under it.
                             PAGE_LOOK -> Column(modifier = Modifier.fillMaxSize()) {
+                                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 FlexViewPage(
                                     spec = sp,
                                     content = ct,
@@ -1202,13 +1222,21 @@ internal fun FlexPresetEditor(
                                     onResizeLayout = {},
                                     onFreeBox = { _, _, _, _, _, _ -> },
                                     onLayer = { _, _ -> },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
                                     veiled = veil.up,
                                     readOnly = true,
                                     onBusy = { pagerBusy = it },
-                                    safeZones = use && safeZones
+                                    safeZones = use && safeZones,
+                                    sideSheet = sideLayout
                                 )
-                                FlexToolStrip(
+                                    if (sideLayout) FlexToolStrip(
+                                        tools = FlexTool.posterTools,
+                                        active = lookTool,
+                                        onTool = { tool -> lookTool = if (lookTool == tool) null else tool },
+                                        vertical = true
+                                    )
+                                }
+                                if (!sideLayout) FlexToolStrip(
                                     tools = FlexTool.posterTools,
                                     active = lookTool,
                                     onTool = { tool ->
@@ -1219,6 +1247,16 @@ internal fun FlexPresetEditor(
                             }
                             // Poster: the live poster; a selected card brings its tools (and their panel) in the strip under it.
                             PAGE_POSTER -> Column(modifier = Modifier.fillMaxSize()) {
+                                // No card selected: no strip, the poster has the room (the Look page is a swipe away).
+                                // It is held while it hides, so it slides down and fades with its tools still drawn.
+                                val liveStrip = cardBlock?.takeIf { !peek }?.let { c ->
+                                    PosterStrip(
+                                        tools, if (container != null) c.insideName() else c.type.label, flexTypeIcon(c.type),
+                                        container?.let { "In " + it.type.label }, container?.id
+                                    )
+                                }
+                                val strip = rememberHeld(liveStrip)
+                                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 FlexViewPage(
                                     spec = sp,
                                     content = ct,
@@ -1352,7 +1390,7 @@ internal fun FlexPresetEditor(
                                             sp.copy(blocks = if (front) rest + b else listOf(b) + rest)
                                         }
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
                                     veiled = veil.up,
                                     // Assigned preset's editor: photo cards are slots (the shared item's photos), there is nothing to pick.
                                     // Use screen: the + of an empty card chooses its data; its delete button takes the card off this poster.
@@ -1366,17 +1404,24 @@ internal fun FlexPresetEditor(
                                     }),
                                     onRemoveEmpty = if (use) ({ id: Int -> removeEmpty(setOf(id)); Unit }) else null,
                                     onBusy = { pagerBusy = it },
-                                    safeZones = use && safeZones
+                                    safeZones = use && safeZones,
+                                    sideSheet = sideLayout
                                 )
-                                // No card selected: no strip, the poster has the room (the Look page is a swipe away).
-                                // It is held while it hides, so it slides down and fades with its tools still drawn.
-                                val liveStrip = cardBlock?.takeIf { !peek }?.let { c ->
-                                    PosterStrip(
-                                        tools, if (container != null) c.insideName() else c.type.label, flexTypeIcon(c.type),
-                                        container?.let { "In " + it.type.label }, container?.id
-                                    )
+                                    if (sideLayout) {
+                                if (strip != null) FlexToolStrip(
+                                    vertical = true,
+                                    tools = strip.tools,
+                                    active = if (liveStrip != null) activeTool else null,
+                                    onTool = { pickTool(it) },
+                                    cardName = strip.cardName,
+                                    cardIcon = strip.cardIcon,
+                                    crumb = strip.crumb,
+                                    onCrumb = strip.containerId?.let { id -> { select(id) } },
+                                    visible = liveStrip != null
+                                )
+                                    }
                                 }
-                                val strip = rememberHeld(liveStrip)
+                                if (!sideLayout) {
                                 if (strip != null) FlexToolStrip(
                                     tools = strip.tools,
                                     active = if (liveStrip != null) activeTool else null,
@@ -1387,6 +1432,7 @@ internal fun FlexPresetEditor(
                                     onCrumb = strip.containerId?.let { id -> { select(id) } },
                                     visible = liveStrip != null
                                 )
+                                }
                                 Spacer(modifier = Modifier.height(bottom))
                             }
                             // Cards: the list, with Add at its head; picking a card goes to the Poster page with it selected.

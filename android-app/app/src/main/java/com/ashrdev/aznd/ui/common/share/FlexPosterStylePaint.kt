@@ -403,7 +403,8 @@ internal class PosterStyleRuntime(val posterStyle: FlexPosterStyle, val stamp: L
     fun reservedBottom(type: FlexBlockType): Float = tileBottom[type.ordinal]
     val below: Array<FlexElement> = posterStyle.elements.filter { it.layer == FlexLayer.BELOW_TILES }.toTypedArray()
     val above: Array<FlexElement> = posterStyle.elements.filter { it.layer == FlexLayer.ABOVE_TILES }.toTypedArray()
-    val hasElements: Boolean = below.isNotEmpty() || above.isNotEmpty()
+    val decor: com.ashrdev.aznd.ui.decor.Decor? = FlexDecorBridge.decorOf(posterStyle.decorId)
+    val hasElements: Boolean = below.isNotEmpty() || above.isNotEmpty() || decor != null
 
     private val base = arrayOfNulls<Compiled>(ROLES.size).also { arr ->
         for ((role, style) in posterStyle.roles) arr[role.ordinal] = compile(style)
@@ -503,7 +504,7 @@ internal object FlexPosterStyleRuntime {
         if (hit != null) return if (hit === MISSING) null else hit as PosterStyleRuntime
         val ctx = FlexFonts.appContext ?: return null
         val found = runCatching { FlexPosterStyleStore(ctx).get(id) }.getOrNull() ?: FlexPosterStyles.shippedById(id)
-        val rt = found?.let { PosterStyleRuntime(it, it.updatedAt * 31L + it.hashCode()) }
+        val rt = found?.let { PosterStyleRuntime(it, it.updatedAt * 31L + it.hashCode() + (FlexDecorBridge.decorOf(it.decorId)?.hashCode() ?: 0)) }
         cache[id] = rt ?: MISSING
         return rt
     }

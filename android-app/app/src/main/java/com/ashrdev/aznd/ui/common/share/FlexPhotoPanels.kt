@@ -275,7 +275,7 @@ internal fun FlexOnPhotoCards(
     val cards = spec.cardsOnPhoto(photo.id)
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
         if (cards.isEmpty()) {
-            Text("No cards on this photo.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No cards on this photo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         cards.forEach { card ->
             val name = spec.cardName(card)

@@ -52,14 +52,15 @@ fun NutritionViewSwitch(view: NutritionView, onChange: (NutritionView) -> Unit, 
             val selected = v == view
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    // Wider segments for longer labels, so four words share the track without being cut at large text.
+                    .weight(v.label.length + 4f)
                     .fillMaxHeight()
                     .clip(CircleShape)
                     .background(if (selected) cs.primaryContainer else cs.surfaceContainerHighest)
                     .selectable(selected = selected, onClick = { onChange(v) }, role = Role.RadioButton),
                 contentAlignment = Alignment.Center
             ) {
-                com.ashrdev.aznd.ui.common.CappedFont(1.15f) {
+                com.ashrdev.aznd.ui.common.CappedFont(if (com.ashrdev.aznd.ui.common.isTight()) 1.0f else 1.15f) {
                     Text(
                         v.label,
                         style = MaterialTheme.typography.labelLarge,

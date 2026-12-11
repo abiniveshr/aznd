@@ -37,7 +37,7 @@ fun DisciplinePage(bottomPadding: Dp) {
         Text("Discipline level", style = MaterialTheme.typography.titleLarge)
         Text(
             "Coming soon.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )

@@ -135,7 +135,7 @@ private fun LogSection(
 private fun Note(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = Space.xs)
     )
@@ -661,7 +661,7 @@ internal fun CaffeineTimingSection(meals: List<FoodEntry>, amounts: Map<Long, Ma
             list.lastOrNull()?.let { (e, _) ->
                 Text(
                     "Last caffeine at ${timeLabel(e.eatenAt)}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = Space.xs)
                 )

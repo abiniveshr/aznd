@@ -8,6 +8,7 @@ import android.text.format.DateUtils
 import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -196,7 +197,7 @@ internal fun FlexPresetsPage(
                                 "No preset is assigned to ${filter.screen?.defaultsName().orEmpty()}. Open a preset's menu and choose Assign…"
                             else -> "No presets match this filter"
                         },
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
@@ -359,6 +360,7 @@ private fun PresetRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val detail = presetDetail(preset)
+    val tight = com.ashrdev.aznd.ui.common.isTight()
     Card(modifier = Modifier
         .fillMaxWidth()
         .clickable(onClick = onOpen)
@@ -366,27 +368,21 @@ private fun PresetRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(Space.lg),
+                .padding(if (tight) Space.md else Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CardThumbnail(
                 preset,
-                modifier = Modifier.size(width = 84.dp, height = 96.dp)
+                modifier = if (tight) Modifier.size(width = 60.dp, height = 68.dp) else Modifier.size(width = 84.dp, height = 96.dp)
             )
             Spacer(modifier = Modifier.width(Space.md))
             Column(modifier = Modifier.weight(1f)) {
-                Text(preset.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(preset.name, style = MaterialTheme.typography.titleMedium, maxLines = if (tight) 2 else 1, overflow = TextOverflow.Ellipsis)
                 if (preset.menus.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(Space.xs))
                     MenuBadge(preset)
                 }
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                com.ashrdev.aznd.ui.common.SupportingText(detail, maxLines = 2)
             }
             Box {
                 IconButton(onClick = { menu = true }) {
@@ -446,7 +442,14 @@ internal fun CardThumbnail(
         }
         failed = value == null
     }
-    Box(modifier = modifier.clip(MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
+    // While the poster is still being drawn (renders run one at a time, so the last rows wait) the slot shows a tinted
+    // placeholder; an indeterminate spinner alone reads as a blank box.
+    Box(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center
+    ) {
         val bmp = bitmap
         if (bmp != null) {
             Image(

@@ -107,6 +107,10 @@ private fun BrightnessSlider(color: Int, onChange: (Int) -> Unit) {
     }
 }
 
+private const val PlacementInfo =
+    "Spans the screen: one continuous fill behind everything on the screen; each element is a window onto it. " +
+        "Per element: every element gets its own copy, starting at its own corner."
+
 enum class FillSection { ALL, COLOUR, PATTERNS }
 
 /** Another element of the theme the editor can copy from: its name, its base colour and its fill. */
@@ -336,9 +340,9 @@ fun FillEditor(
             }
         }
         if (showAnchors && patterns.isNotEmpty()) {
-            ChipChoice(FillAnchor.entries, fill.patternAnchor, { it.label }) { picked ->
+            ChoiceDropdown("Pattern placement", FillAnchor.entries, fill.patternAnchor, { it.label }, { picked ->
                 emit(f = fill.copy(patternAnchor = picked))
-            }
+            }, info = PlacementInfo)
         }
     }
 
@@ -378,9 +382,9 @@ fun FillEditor(
                     onPreset = { p -> gradient { cur -> GradientSpec.of(p.kind, p.angle, *p.colors).copy(centerX = cur.centerX, centerY = cur.centerY, radius = cur.radius) } }
                 )
                 if (showAnchors) {
-                    ChipChoice(FillAnchor.entries, fill.gradientAnchor, { it.label }) { picked ->
+                    ChoiceDropdown("Gradient placement", FillAnchor.entries, fill.gradientAnchor, { it.label }, { picked ->
                         emit(f = fill.copy(gradientAnchor = picked))
-                    }
+                    }, info = PlacementInfo)
                 }
             }
         }

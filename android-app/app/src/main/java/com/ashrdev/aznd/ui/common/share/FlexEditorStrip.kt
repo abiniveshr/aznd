@@ -30,6 +30,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
@@ -143,7 +144,9 @@ internal fun FlexToolStrip(
     crumb: String? = null,
     onCrumb: (() -> Unit)? = null,
     /** False while the strip leaves (nothing is selected any more): it slides down and fades, then takes no room. */
-    visible: Boolean = true
+    visible: Boolean = true,
+    /** Landscape: a column standing on the right edge instead of a row along the bottom. */
+    vertical: Boolean = false
 ) {
     val appear = remember { Animatable(0f) }
     var gone by remember { mutableStateOf(!visible) }
@@ -156,11 +159,12 @@ internal fun FlexToolStrip(
     val style = LocalAzndStyle.current
     Surface(
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (vertical) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
             .graphicsLayer {
                 // The strip rises into place when it shows (a card was selected) and sinks back when it hides.
                 alpha = appear.value
-                translationY = (1f - appear.value) * 16.dp.toPx()
+                if (vertical) translationX = (1f - appear.value) * 16.dp.toPx()
+                else translationY = (1f - appear.value) * 16.dp.toPx()
             },
         color = style.card,
         contentColor = style.onCard
@@ -177,14 +181,7 @@ internal fun FlexToolStrip(
             label = "flexStrip"
         ) { shown ->
             val scroll = rememberScrollState()
-            Row(
-                modifier = Modifier
-                    .flexFadingEdges(scroll)
-                    .horizontalScroll(scroll)
-                    .padding(horizontal = Space.sm, vertical = Space.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.xs)
-            ) {
+            val items: @Composable () -> Unit = {
                 if (shown.crumb != null && onCrumb != null) {
                     Row(
                         modifier = Modifier
@@ -223,12 +220,29 @@ internal fun FlexToolStrip(
                     Box(
                         modifier = Modifier
                             .padding(horizontal = Space.xs)
-                            .width(1.dp)
-                            .height(Space.xl)
+                            .then(if (vertical) Modifier.width(Space.xl).height(1.dp) else Modifier.width(1.dp).height(Space.xl))
                             .background(MaterialTheme.colorScheme.outlineVariant)
                     )
                 }
                 shown.tools.forEach { tool -> StripButton(tool, active = tool == active) { onTool(tool) } }
+            }
+            if (vertical) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(scroll)
+                        .padding(horizontal = Space.xs, vertical = Space.sm),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.xs)
+                ) { items() }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .flexFadingEdges(scroll)
+                        .horizontalScroll(scroll)
+                        .padding(horizontal = Space.sm, vertical = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs)
+                ) { items() }
             }
         }
     }

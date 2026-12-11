@@ -146,6 +146,7 @@ private fun ExerciseCard(
     val exercise = card.exerciseId?.let { byId[it] }
     var collapsed by rememberSaveable(first.id) { mutableStateOf(false) }
     val chevron = rememberChevronRotation(!collapsed)
+    val tight = com.ashrdev.aznd.ui.common.isTight()
     Card(modifier = Modifier.fillMaxWidth().then(dragModifier)) {
         Column(modifier = Modifier.padding(Space.lg)) {
             Row(
@@ -154,12 +155,13 @@ private fun ExerciseCard(
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)
             ) {
                 if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath)
-                ExercisePicker(
+                // Tight (large text or a narrow window): the name field gets the full width on its own line under the badge and the buttons.
+                if (!tight) ExercisePicker(
                     selected = exercise,
                     exercises = all,
                     onPick = { actions.onPickCardExercise(first.id, it.id) },
                     modifier = Modifier.weight(1f)
-                )
+                ) else Spacer(Modifier.weight(1f))
                 if (card.exerciseId != null) {
                     Icon(
                         Icons.Default.ExpandMore,
@@ -183,6 +185,12 @@ private fun ExerciseCard(
                     }
                 }
             }
+            if (tight) ExercisePicker(
+                selected = exercise,
+                exercises = all,
+                onPick = { actions.onPickCardExercise(first.id, it.id) },
+                modifier = Modifier.fillMaxWidth().padding(top = Space.sm)
+            )
             if (card.exerciseId != null) {
                 ExpandableContent(expanded = collapsed) {
                     Text(

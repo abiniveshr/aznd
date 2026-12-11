@@ -206,7 +206,7 @@ fun ExerciseStatsView(data: ExerciseStatsData, modifier: Modifier = Modifier, ti
     if (data.points.isEmpty()) {
         Text(
             "No logged sets for this exercise yet.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = modifier.padding(Space.lg)
         )

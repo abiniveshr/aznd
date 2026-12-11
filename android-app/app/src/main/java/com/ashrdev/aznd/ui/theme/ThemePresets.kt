@@ -53,6 +53,27 @@ object ThemePresets {
 
     private fun Palette.with(vararg f: Pair<ThemeColor, FillStyle>) = copy(fills = f.toMap())
 
+    /** Gradient layers on top of everything of a fill (above its patterns), spanning the screen so the light runs on from one surface to the next. */
+    private fun FillStyle.over(vararg l: GradientLayer) =
+        copy(layers = l.map { it.copy(slot = patterns.size) }, gradientAnchor = FillAnchor.SCREEN)
+
+    private fun glossy(g: GradientSpec, opacity: Float, blend: FillBlend) = GradientLayer(g, opacity, blend)
+
+    /** A clear-coat reflection: one soft diagonal band of light across the screen. */
+    private val clearCoat = glossy(
+        stops(GradientKind.LINEAR, 58, 0f to 0x00FFFFFF, 0.22f to 0x00FFFFFF, 0.36f to 0x30FFFFFF, 0.5f to 0x00FFFFFF, 0.78f to 0x10FFFFFF, 1f to 0x00FFFFFF),
+        1f, FillBlend.SCREEN
+    )
+
+    /** Light across brushed metal: a broad bright band and a darker one beside it, overlaid so the grain shows through. */
+    private val metalBand = glossy(
+        stops(GradientKind.LINEAR, 12, 0f to 0x00808080, 0.2f to 0x66FFFFFF, 0.36f to 0x00808080, 0.58f to 0x55000000, 0.8f to 0x44FFFFFF, 1f to 0x00808080),
+        0.9f, FillBlend.OVERLAY
+    )
+
+    /** A soft darkening toward the screen's edges: depth under glossy or printed surfaces. */
+    private val vignette = glossy(GradientSpec.radial(0x00000000, 0x00000000, 0x77000000, centerX = 0.5f, centerY = 0.45f, radius = 1.25f), 1f, FillBlend.MULTIPLY)
+
     private val redDark = palette(
         background = 0xFF0B0A0B, card = 0xFF171416, topBar = 0xFF110F10, bottomBar = 0xFF131112,
         text = 0xFFF3ECEC, button = 0xFFE0242F, highlight = 0xFF3B1216, outline = 0xFFA6484F
@@ -60,10 +81,10 @@ object ThemePresets {
     private val redButton = falloff(0xFFEC3A44, 0xFFCE1C28)
 
     private val redDarkTextured = redDark.with(
-        ThemeColor.BACKGROUND to fill(screenLight(0xFF200A0D, 0xFF0B0A0B), pat(PatternKind.NOISE, 0.07f)),
-        ThemeColor.CARD to solid(pat(PatternKind.CARBON, 0.04f), pat(PatternKind.NOISE, 0.03f)),
-        ThemeColor.TOP_BAR to solid(pat(PatternKind.CARBON, 0.035f)),
-        ThemeColor.BOTTOM_BAR to solid(pat(PatternKind.CARBON, 0.035f)),
+        ThemeColor.BACKGROUND to fill(screenLight(0xFF200A0D, 0xFF0B0A0B), pat(PatternKind.CARBON, 0.14f), pat(PatternKind.NOISE, 0.04f)).over(clearCoat, vignette),
+        ThemeColor.CARD to solid(pat(PatternKind.CARBON, 0.2f), pat(PatternKind.NOISE, 0.03f)).over(clearCoat),
+        ThemeColor.TOP_BAR to solid(pat(PatternKind.CARBON, 0.2f)).over(clearCoat),
+        ThemeColor.BOTTOM_BAR to solid(pat(PatternKind.CARBON, 0.2f)).over(clearCoat),
         ThemeColor.BUTTON to fill(redButton, pat(PatternKind.NOISE, 0.06f)),
         ThemeColor.HIGHLIGHT to fill(glow(0xFF48151A, 0xFF3B1216, 0xFF330F13), pat(PatternKind.NOISE, 0.05f))
     )
@@ -117,10 +138,17 @@ object ThemePresets {
                 ThemeColor.TOP_BAR, ThemeColor.BOTTOM_BAR -> bar
                 else -> card
             }
-            f.copy(patterns = f.patterns + pat(PatternKind.BRUSHED, amount, seed = 3))
+            f.copy(patterns = f.patterns + pat(PatternKind.BRUSHED, amount, seed = 3) + pat(PatternKind.NOISE, 0.025f, seed = 5))
         }
     )
-    private val titaniumDarkTextured = titaniumDarkFills.brushedBy(card = 0.065f, bar = 0.065f, background = 0.06f, button = 0.08f)
+
+    /** The anisotropic light band over the brushed surfaces that span the screen (buttons are small enough to keep their own gradient). */
+    private fun Palette.lit(): Palette = copy(
+        fills = fills.mapValues { (k, f) ->
+            if (k == ThemeColor.BUTTON || k == ThemeColor.HIGHLIGHT) f else f.over(metalBand)
+        }
+    )
+    private val titaniumDarkTextured = titaniumDarkFills.brushedBy(card = 0.14f, bar = 0.14f, background = 0.12f, button = 0.16f).lit()
 
     private val template = ThemeLook(
         cardBorder = 0.6f, topBarBorder = 0.6f, bottomBarBorder = 0.6f,

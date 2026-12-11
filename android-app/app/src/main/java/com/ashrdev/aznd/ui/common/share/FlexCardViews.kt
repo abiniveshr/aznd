@@ -858,7 +858,7 @@ internal fun LookBackgroundSection(
         } else {
             val hasPhoto = st.photoUri != null || hasDefaultPhoto
             if (!hasPhoto) {
-                Text("No photo yet. Choose one to use as the background.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No photo yet. Choose one to use as the background.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onPickPhoto) {

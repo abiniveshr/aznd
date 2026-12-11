@@ -303,7 +303,7 @@ internal fun FreestyleExerciseStatsPage(
 private fun EmptyText(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(Space.xl)
     )

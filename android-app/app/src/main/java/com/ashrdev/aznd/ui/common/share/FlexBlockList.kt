@@ -232,7 +232,7 @@ internal fun BlockListPanel(
             item(key = "empty") {
                 Text(
                     "No cards yet. Tap Add a card above to put one on the poster.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = Space.xl, horizontal = Space.lg)
                 )
@@ -429,6 +429,8 @@ private fun BlockRow(
         else -> null
     }
     val summary = flexCardSummary(block, type, spec)
+    // Tight (large text or a narrow window): the type icon goes and the handle shrinks, so the name and summary keep their room.
+    val tight = com.ashrdev.aznd.ui.common.isTight()
     Card(modifier = Modifier.fillMaxWidth(), highlight = selected) {
       Column {
         Row(
@@ -440,8 +442,8 @@ private fun BlockRow(
                 contentDescription = "Drag to reorder",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = handleModifier
-                    .size(48.dp)
-                    .padding(12.dp)
+                    .size(if (tight) 36.dp else 48.dp)
+                    .padding(if (tight) 6.dp else 12.dp)
             )
             Row(
                 modifier = Modifier
@@ -451,7 +453,7 @@ private fun BlockRow(
                     .padding(vertical = Space.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
+                if (!tight) Box(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
@@ -465,13 +467,13 @@ private fun BlockRow(
                         modifier = Modifier.size(24.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(Space.md))
+                if (!tight) Spacer(modifier = Modifier.width(Space.md))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             type.label,
                             style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
+                            maxLines = if (tight) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
                             color = if (block.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f, fill = false)
@@ -490,7 +492,7 @@ private fun BlockRow(
                             summary,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = if (tight) 2 else 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

@@ -33,6 +33,11 @@ data class ThemeLook(
     val borderTaper: TaperLine,
     val innerCard: InnerCardStyle = InnerCardStyle(),
     val elements: ElementStyles = ElementStyles(),
+    val shapes: ShapeOverrides = emptyMap(),
+    val cardCorner: Int = 12,
+    val buttonCorner: Int = 50,
+    val textScale: Float = 1f,
+    val density: UiDensity = UiDensity.REGULAR,
     /** How the theme makes its shades from the base colour, when it follows one. */
     val templateShade: ContrastShade = ContrastShade.TONE
 )
@@ -199,7 +204,30 @@ object ThemeLibrary {
         ThemeStore.update { ThemeDerive.apply(it, def, base, shade) }
     }
 
+    private val history = ArrayDeque<ThemeDef>()
+    private val _canUndo = MutableStateFlow(false)
+    /** True while the editor has a change it can take back. */
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+
+    /** Forgets the edit history (the editor calls it when it opens). */
+    fun clearHistory() { history.clear(); _canUndo.value = false }
+
+    /** Takes back the last edit. */
+    fun undo() {
+        val prev = history.removeLastOrNull() ?: return
+        _canUndo.value = history.isNotEmpty()
+        _working.value = prev
+        _dirty.value = prev != saved
+        publish()
+        persist()
+    }
+
     private fun changed(next: ThemeDef) {
+        if (next != _working.value) {
+            history.addLast(_working.value)
+            if (history.size > 60) history.removeFirst()
+            _canUndo.value = true
+        }
         _working.value = next
         _dirty.value = next != saved
         publish()
@@ -542,6 +570,11 @@ object ThemeLibrary {
         put("borderTaper", borderTaper.toJson())
         put("innerCard", innerCard.toJson())
         put("elements", elements.toJson())
+        put("shapes", shapes.toJson())
+        put("cardCorner", cardCorner)
+        put("buttonCorner", buttonCorner)
+        put("textScale", textScale.toDouble())
+        put("density", density.name)
         put("templateShade", templateShade.name)
     }
 
@@ -564,6 +597,11 @@ object ThemeLibrary {
             borderTaper = if (o.has("borderTaper")) taperLineFromJson(o.optJSONObject("borderTaper")) else fb.borderTaper,
             innerCard = if (o.has("innerCard")) innerCardFromJson(o.optJSONObject("innerCard")) else fb.innerCard,
             elements = if (o.has("elements")) ElementStyles.fromJson(o.optJSONObject("elements")) else fb.elements,
+            shapes = if (o.has("shapes")) shapeOverridesFromJson(o.optJSONObject("shapes")) else fb.shapes,
+            cardCorner = o.optInt("cardCorner", fb.cardCorner).coerceIn(0, 48),
+            buttonCorner = o.optInt("buttonCorner", fb.buttonCorner).coerceIn(0, 50),
+            textScale = o.optDouble("textScale", fb.textScale.toDouble()).toFloat().coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE),
+            density = UiDensity.entries.firstOrNull { it.name == o.optString("density") } ?: fb.density,
             templateShade = ContrastShade.entries.firstOrNull { it.name == o.optString("templateShade") } ?: fb.templateShade
         )
     }

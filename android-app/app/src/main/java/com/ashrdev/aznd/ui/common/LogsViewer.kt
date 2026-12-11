@@ -117,7 +117,7 @@ fun LogsViewer(
             item(key = "range-empty") {
                 Text(
                     if (all.isEmpty()) emptyText else "Nothing logged in this range.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

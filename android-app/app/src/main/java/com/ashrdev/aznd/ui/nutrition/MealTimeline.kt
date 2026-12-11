@@ -111,7 +111,7 @@ internal fun LazyListScope.mealsCardItems(
                     Text("Nothing logged yet", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Tap + to add a meal or a supplement.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
@@ -163,6 +163,7 @@ private fun MealsHeader(
     onAddSupplement: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val tight = com.ashrdev.aznd.ui.common.isTight()
     var splitOpen by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -173,15 +174,11 @@ private fun MealsHeader(
     ) {
         Column(Modifier.weight(1f)) {
             Text("Logged meals", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                day,
-                style = MaterialTheme.typography.labelMedium,
-                color = cs.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            // Tight (large text or a narrow window): the kcal total joins the day line instead of a pill that squeezes the title.
+            if (tight && hasMeals) com.ashrdev.aznd.ui.common.MetaLine(day, "${n(kcal)} kcal")
+            else com.ashrdev.aznd.ui.common.SupportingText(day)
         }
-        if (hasMeals && !splitOpen) {
+        if (hasMeals && !splitOpen && !tight) {
             Text(
                 "${n(kcal)} kcal",
                 style = MaterialTheme.typography.labelLarge.tabular(),

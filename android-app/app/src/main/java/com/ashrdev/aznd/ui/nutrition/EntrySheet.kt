@@ -135,7 +135,7 @@ private fun DetailLine(label: String, value: String, labelColor: androidx.compos
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = if (labelColor == androidx.compose.ui.graphics.Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else labelColor,
             modifier = Modifier.weight(1f)
         )

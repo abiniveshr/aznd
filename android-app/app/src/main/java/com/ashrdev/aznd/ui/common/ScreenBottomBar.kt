@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.common
 
+import com.ashrdev.aznd.ui.decor.decorated
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.layout.Row
@@ -94,7 +95,7 @@ fun ScreenBottomBar(
     BottomBarShell(
         tray = tray,
         onOpenSettings = onOpenSettings,
-        modifier = modifier,
+        modifier = if (isRailLayout()) modifier else modifier.decorated(com.ashrdev.aznd.ui.decor.DecorTypes.BOTTOM_BAR),
         settingsEnabled = settingsEnabled,
         manageDataEnabled = manageDataEnabled,
         onHome = onHome,

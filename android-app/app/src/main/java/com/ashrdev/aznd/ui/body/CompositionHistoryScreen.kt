@@ -148,7 +148,7 @@ private fun CalendarPage(metric: CompositionMetric, entries: List<MetricEntry>?,
                 if (dayEntries.isEmpty()) {
                     Text(
                         "No ${metric.label.lowercase()} logged on this day.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
@@ -206,7 +206,7 @@ private fun GraphPage(
             entries == null -> Unit
             entries.isEmpty() -> Text(
                 "No ${metric.label.lowercase()} logged yet. Log it on Body > Composition and its graph shows up here.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             else -> {

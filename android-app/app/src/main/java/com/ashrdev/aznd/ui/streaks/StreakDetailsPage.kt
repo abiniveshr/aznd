@@ -130,7 +130,7 @@ private fun MilestoneCard(stats: StreakStats, hasMilestones: Boolean, unit: Prog
         ) {
             Text(
                 "Upcoming milestone",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (next != null && date != null) {

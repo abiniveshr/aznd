@@ -105,7 +105,7 @@ fun PerformanceScreen(
                                 value = withContext(Dispatchers.IO) { ScreenBakes.storedBytes() }
                             }
                             Text(
-                                "Stored on this phone now: ${"%.1f".format(bytes / (1024.0 * 1024.0))} MB",
+                                "Stored on this phone now: ${"%.1f".format(bytes / (1024.0 * 1024.0))}\u00A0MB",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

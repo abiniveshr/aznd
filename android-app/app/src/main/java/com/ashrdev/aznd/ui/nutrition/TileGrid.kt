@@ -89,7 +89,7 @@ internal fun <T> TileGridCard(
         }
         if (items.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(TileHeight), contentAlignment = Alignment.Center) {
-                Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(emptyText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             shown.forEach { row -> TileRow(row, tile) }

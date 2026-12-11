@@ -2,6 +2,7 @@
 
 package com.ashrdev.aznd.ui.common.share
 
+import androidx.compose.runtime.collectAsState
 import android.graphics.RectF
 import android.net.Uri
 import android.widget.Toast
@@ -132,6 +133,7 @@ internal fun StyleEdDecorationsPage(c: StyleEdCtx) {
                 FlexFoldSection("Selected decoration", styleEdTitle(el), initiallyOpen = true) { ElementProps(c, el) }
             }
         }
+        FlexFoldSection("Shared decor", com.ashrdev.aznd.ui.decor.DecorStore.byId(c.draft.decorId)?.name ?: "None") { StyleEdDecorSection(c) }
         // The first fold is the open one: the selected decoration's when there is one, else the list.
         key(el != null) {
             FlexFoldSection("Decorations", "${c.draft.elements.size} of $FLEX_POSTER_STYLE_MAX_ELEMENTS", initiallyOpen = el == null) {
@@ -144,6 +146,19 @@ internal fun StyleEdDecorationsPage(c: StyleEdCtx) {
 // ---------------------------------------------------------------------------------------------
 // Name and font, Space
 // ---------------------------------------------------------------------------------------------
+
+/** The shared Decor (see the app's Decor editor) this style's posters wear: the same engine and the same decorations as the app. */
+@Composable
+private fun StyleEdDecorSection(c: StyleEdCtx) {
+    val decors by com.ashrdev.aznd.ui.decor.DecorStore.decors.collectAsState()
+    val options = listOf<com.ashrdev.aznd.ui.decor.Decor?>(null) + decors
+    com.ashrdev.aznd.ui.common.ChoiceDropdown(
+        "Decor", options, decors.firstOrNull { it.id == c.draft.decorId }, { it?.name ?: "None" },
+        { d -> c.edit(c.latest().copy(decorId = d?.id), false, false) },
+        noneText = "None",
+        info = "A decor from Settings > Appearance > Decor. Its decorations scoped to the Flex poster (the poster itself and each card type) are drawn on posters of this style. Edit it in the Decor editor."
+    )
+}
 
 @Composable
 private fun NameFontSection(c: StyleEdCtx) {
@@ -422,7 +437,7 @@ private fun ElementsSection(c: StyleEdCtx) {
     if (elements.isEmpty()) {
         Text(
             "No decorations yet. Add a PNG, text or shape.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     } else {
@@ -486,7 +501,7 @@ private fun ElementsSection(c: StyleEdCtx) {
     if (full) {
         Text(
             "Up to $FLEX_POSTER_STYLE_MAX_ELEMENTS decorations per style.",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

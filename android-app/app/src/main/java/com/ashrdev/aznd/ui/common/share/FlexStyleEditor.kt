@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -52,7 +50,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +76,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.common.BarPage
+import com.ashrdev.aznd.ui.common.ChoiceDropdown
+import com.ashrdev.aznd.ui.common.CollapsibleCard
+import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.SubPageBar
 import com.ashrdev.aznd.ui.components.AlertDialog
@@ -116,9 +117,10 @@ import kotlin.math.roundToInt
 
 private enum class PanelMode(val level: Float) { COLLAPSED(0f), HALF(1f), FULL(2f) }
 
-private const val PAGE_THEME = 0
-private const val PAGE_TEXT = 1
-private const val PAGE_DECOS = 2
+/** The editor's pages: where [FlexStyleEditor] can open. */
+internal const val STYLE_ED_THEME = 0
+internal const val STYLE_ED_TEXT = 1
+internal const val STYLE_ED_DECOS = 2
 
 private val EditorPages = listOf(
     BarPage("Theme", Icons.Default.Palette),
@@ -145,7 +147,10 @@ private fun FlexPosterStyle.withElement(el: FlexElement): FlexPosterStyle =
 
 /**
  * The full-screen editor of one style (a FlexPosterStyle). [onClose] leaves without saving (the editor has already asked about unsaved
- * changes); [onSaved] says the poster style was stored (the caller then closes the editor).
+ * changes); [onSaved] says the poster style was stored (the caller then closes the editor). It opens on [startPage] with [startTile]
+ * selected (an Edit on one module of the Styles pages). [baseline] is the stored style the unsaved-changes check compares with
+ * (it differs from [initial] when the editor comes back from the Decor editor with the draft it left); [onDraft] hears every draft.
+ * [modeToggle] is the Theme | Decor switch drawn above the poster.
  */
 @Composable
 internal fun FlexStyleEditor(
@@ -153,14 +158,19 @@ internal fun FlexStyleEditor(
     onClose: () -> Unit,
     onSaved: () -> Unit,
     onHome: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    startPage: Int = STYLE_ED_TEXT,
+    startTile: FlexBlockType? = null,
+    baseline: FlexPosterStyle = initial,
+    onDraft: (FlexPosterStyle) -> Unit = {},
+    modeToggle: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     remember(context) { FlexFonts.attach(context) }
     val scope = rememberCoroutineScope()
 
-    val pagerState = rememberPagerState(initialPage = PAGE_TEXT) { EditorPages.size }
+    val pagerState = rememberPagerState(initialPage = startPage) { EditorPages.size }
     val themeScroll = rememberScrollState()
     val textScroll = rememberScrollState()
     val decoScroll = rememberScrollState()
@@ -169,7 +179,7 @@ internal fun FlexStyleEditor(
     /** How long the preview waits after a change before it is drawn again (a longer wait while typing). */
     val renderDelay = remember { longArrayOf(120L) }
 
-    var selTile by remember { mutableStateOf<FlexBlockType?>(null) }
+    var selTile by remember { mutableStateOf(startTile) }
     var selElementId by remember { mutableStateOf<String?>(null) }
     var selBlockId by remember { mutableStateOf<Int?>(null) }
     var panel by remember { mutableStateOf(PanelMode.HALF) }
@@ -228,7 +238,7 @@ internal fun FlexStyleEditor(
         selElementId = id
         selBlockId = block
         // A decoration's properties are on the Decorations page: go there.
-        if (pagerState.currentPage != PAGE_DECOS) scope.launch { pagerState.animateScrollToPage(PAGE_DECOS) }
+        if (pagerState.currentPage != STYLE_ED_DECOS) scope.launch { pagerState.animateScrollToPage(STYLE_ED_DECOS) }
     }
 
     // A selection opens a closed-up panel (the panel stays as it is when the selection goes).
@@ -272,7 +282,8 @@ internal fun FlexStyleEditor(
         if (made != null) frame = made
     }
 
-    val dirty = remember(draft) { !draft.sameDesign(initial) }
+    LaunchedEffect(draft) { onDraft(draft) }
+    val dirty = remember(draft) { !draft.sameDesign(baseline) }
     val nameOk = draft.name.isNotBlank()
     val canSave = dirty && nameOk && !saving
     val reason = when {
@@ -389,7 +400,7 @@ internal fun FlexStyleEditor(
                 scope.launch { pagerState.animateScrollToPage(index) }
             },
             pagerState = pagerState,
-            homePage = PAGE_TEXT
+            homePage = STYLE_ED_TEXT
         )
     }
 
@@ -407,9 +418,12 @@ internal fun FlexStyleEditor(
     ) { padding ->
         BackHandler(enabled = panel == PanelMode.FULL) { panel = PanelMode.HALF }
         BackHandler(enabled = hasSel) { clearSelection() }
+        val shortWindow = LocalConfiguration.current.screenHeightDp < 500
         val bottom = padding.calculateBottomPadding()
         val bottomPx = with(LocalDensity.current) { bottom.roundToPx() }
         Column(modifier = Modifier.fillMaxSize()) {
+            // On a short window the switch moves into the panel (first thing on every page) so the poster keeps its room.
+            if (modeToggle != null && !shortWindow) Box(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs)) { modeToggle() }
             Box(modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()) {
@@ -474,8 +488,8 @@ internal fun FlexStyleEditor(
                     title = when {
                         selElement != null -> "Decoration: " + styleEdTitle(selElement)
                         selTile != null -> "Tile: ${selTile?.label.orEmpty()}"
-                        pagerState.currentPage == PAGE_THEME -> "Theme"
-                        pagerState.currentPage == PAGE_DECOS -> "Decorations"
+                        pagerState.currentPage == STYLE_ED_THEME -> "Theme"
+                        pagerState.currentPage == STYLE_ED_DECOS -> "Decorations"
                         else -> "Text and style settings"
                     },
                     hasSelection = hasSel,
@@ -500,15 +514,16 @@ internal fun FlexStyleEditor(
                                 .fillMaxSize()
                                 .verticalScroll(
                                     when (page) {
-                                        PAGE_THEME -> themeScroll
-                                        PAGE_DECOS -> decoScroll
+                                        STYLE_ED_THEME -> themeScroll
+                                        STYLE_ED_DECOS -> decoScroll
                                         else -> textScroll
                                     }
                                 )
                         ) {
+                            if (modeToggle != null && shortWindow) Box(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, bottom = Space.sm)) { modeToggle() }
                             when (page) {
-                                PAGE_THEME -> StyleEdThemePage(ctx)
-                                PAGE_DECOS -> StyleEdDecorationsPage(ctx)
+                                STYLE_ED_THEME -> StyleEdThemePage(ctx)
+                                STYLE_ED_DECOS -> StyleEdDecorationsPage(ctx)
                                 else -> StyleEdTextPage(ctx)
                             }
                             Spacer(modifier = Modifier.height(Space.xl))
@@ -570,51 +585,33 @@ private fun EditorPreviewArea(
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = Space.lg),
+            modifier = Modifier.fillMaxWidth().padding(start = Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                items(FlexAspect.entries) { a ->
-                    FilterChip(selected = a == aspect, onClick = { onAspect(a) }, label = { Text(aspectLabel(a)) })
+            CollapsibleCard(
+                "Preview options",
+                aspectLabel(aspect) + " · " + (if (themed) "style's theme" else if (dark) "Dark" else "Light") + " · ${types.size} tiles",
+                key = "flexstyle-preview-options",
+                modifier = Modifier.weight(1f),
+                startOpen = false
+            ) {
+                ChoiceDropdown("Size", FlexAspect.entries, aspect, { aspectLabel(it) }, onAspect)
+                if (themed) {
+                    Text("Showing the style's theme", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    ChoiceDropdown("Look", listOf(true, false), dark, { if (it) "Dark" else "Light" }, onDark,
+                        info = "The sample poster's colours when the style has no theme of its own.")
                 }
+                MultiChoiceDropdown(
+                    "Tiles", FlexBlockType.entries, types, { it.label },
+                    { picked -> if (picked.isNotEmpty()) onTypes(picked) },
+                    info = "Which card types the sample poster shows."
+                )
             }
             IconButton(onClick = onExportSize) {
                 Icon(
                     if (exportSize) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
                     contentDescription = if (exportSize) "Fit to screen" else "Export size (pinch to zoom)"
-                )
-            }
-        }
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.lg),
-            horizontalArrangement = Arrangement.spacedBy(Space.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (themed) {
-                item { Text("Showing the style's theme", style = MaterialTheme.typography.labelMedium) }
-            } else {
-                item {
-                    FilterChip(selected = dark, onClick = { onDark(true) }, label = { Text("Dark") })
-                }
-                item {
-                    FilterChip(selected = !dark, onClick = { onDark(false) }, label = { Text("Light") })
-                }
-            }
-            item { Text("Tiles:", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = Space.sm)) }
-            items(FlexBlockType.entries) { t ->
-                FilterChip(
-                    selected = t in types,
-                    onClick = {
-                        if (t in types) {
-                            if (types.size > 1) onTypes(types - t)
-                        } else {
-                            onTypes(types + t)
-                        }
-                    },
-                    label = { Text(t.label) }
                 )
             }
         }

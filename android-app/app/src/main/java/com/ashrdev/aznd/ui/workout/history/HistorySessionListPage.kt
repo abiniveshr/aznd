@@ -258,7 +258,7 @@ private fun EmptyNote(text: String) {
     Box(modifier = Modifier.fillMaxSize().padding(Space.xl), contentAlignment = Alignment.TopStart) {
         Text(
             text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -386,7 +386,7 @@ private fun HistoryFilterDialog(
                             if (visible.isEmpty()) {
                                 Text(
                                     "No exercises match.",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }

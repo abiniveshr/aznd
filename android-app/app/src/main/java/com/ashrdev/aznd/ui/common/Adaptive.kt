@@ -12,9 +12,29 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun currentFontScale(): Float = LocalDensity.current.fontScale
 
+/** The app UI scale now in effect (Appearance, Global); provided by AzndTheme. */
+val LocalUiScale = androidx.compose.runtime.compositionLocalOf { 1f }
+
+/** How much bigger text is against the window than at the design size: system font scale times app UI scale. */
+@Composable
+fun textGrowth(): Float = currentFontScale() * LocalUiScale.current
+
 /** True once text is big enough that rows should reflow (two lines, stacked) instead of staying in one line. */
 @Composable
-fun isLargeText(): Boolean = currentFontScale() >= 1.3f
+fun isLargeText(): Boolean = textGrowth() >= 1.3f
+
+/** The window's width in the dp the app now draws in (shrinks as the UI scale grows). */
+@Composable
+fun windowWidthDp(): androidx.compose.ui.unit.Dp =
+    with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+
+/** True when a row with several trailing controls has little room for its text: large text or a narrow window. */
+@Composable
+fun isTight(): Boolean = isLargeText() || windowWidthDp() < 330.dp
+
+/** True when the top bar or a row has too little width for a full set of icons: narrow window or large text. */
+@Composable
+fun isCompactBar(): Boolean = isLargeText() || windowWidthDp() < 400.dp
 
 /**
  * Chrome labels (bar items, segmented tabs, field labels, pills) live in a fixed-size container and carry no data, so past [max]

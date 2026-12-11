@@ -225,7 +225,7 @@ private fun GoalSection(targets: NutritionTargetsStore, body: BodyInputs?, onSav
                 if (weightKg == null || bodyFat == null) {
                     Text(
                         "Log your bodyweight and body fat % on Body > Composition and the goal weight is estimated here.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
@@ -287,7 +287,7 @@ private fun PlaceholderCard(title: String, text: String) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -303,7 +303,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.ingredientsSection(
     item(key = "ing-form") { AddIngredientCard(onAdd) }
     if (ingredients.isEmpty()) {
         item(key = "ing-empty") {
-            Text("No ingredients yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No ingredients yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     } else {
         items(ingredients, key = { "i${it.id}" }) { ing ->

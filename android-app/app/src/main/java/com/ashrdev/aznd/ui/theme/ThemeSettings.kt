@@ -154,6 +154,10 @@ const val MAX_BORDER_DP = 8f
 const val MIN_TEXT_SCALE = 0.85f
 const val MAX_TEXT_SCALE = 1.3f
 
+/** The range of the app-wide UI scale (Appearance, Global): wide enough to matter, narrow enough that no screen breaks. */
+const val MIN_UI_SCALE = 0.85f
+const val MAX_UI_SCALE = 1.3f
+
 data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = false,
@@ -177,6 +181,8 @@ data class ThemeSettings(
     val innerCard: InnerCardStyle = InnerCardStyle(),
     /** Calendar and graph looks. */
     val elements: ElementStyles = ElementStyles(),
+    /** Per-element shape settings that differ from the theme-wide ones. */
+    val shapes: ShapeOverrides = emptyMap(),
     /** How a theme that follows a base colour makes its shades from it (Mono uses [shade]). */
     val templateShade: ContrastShade = ContrastShade.TONE,
     val light: Palette = DefaultLightPalette,
@@ -187,7 +193,9 @@ data class ThemeSettings(
     val textScale: Float = 1f,
     /** The font of the whole app: one of Flex's fonts, or null for the system default. */
     val appFont: FlexFont? = null,
-    val density: UiDensity = UiDensity.REGULAR
+    val density: UiDensity = UiDensity.REGULAR,
+    /** App-wide UI scale (dp and text together), the same for every theme. */
+    val uiScale: Float = 1f
 )
 
 fun Color.toHexString(): String = String.format(Locale.US, "#%06X", 0xFFFFFF and toArgb())
@@ -260,11 +268,13 @@ fun ThemeSettings.toJson(): String = JSONObject().apply {
     put("borderTaper", borderTaper.toJson())
     put("innerCard", innerCard.toJson())
     put("elements", elements.toJson())
+    put("shapes", shapes.toJson())
     put("templateShade", templateShade.name)
     put("light", light.toJson())
     put("dark", dark.toJson())
     appFont?.let { put("appFont", it.name) }
     put("density", density.name)
+    put("uiScale", uiScale.toDouble())
     put("themeId", themeId)
     baseColor?.let { put("baseColor", hex(it)) }
     put("shade", shade.name)
@@ -307,11 +317,13 @@ fun themeFromJson(text: String): ThemeSettings {
         borderTaper = taperLineFromJson(o.optJSONObject("borderTaper")),
         innerCard = innerCardFromJson(o.optJSONObject("innerCard")),
         elements = ElementStyles.fromJson(o.optJSONObject("elements")),
+        shapes = shapeOverridesFromJson(o.optJSONObject("shapes")),
         templateShade = ContrastShade.entries.firstOrNull { it.name == o.optString("templateShade") } ?: d.templateShade,
         light = paletteFrom(o.optJSONObject("light"), d.light),
         dark = paletteFrom(o.optJSONObject("dark"), d.dark),
         appFont = FlexFont.entries.firstOrNull { it.name == o.optString("appFont") },
         density = UiDensity.entries.firstOrNull { it.name == o.optString("density") } ?: d.density,
+        uiScale = o.optDouble("uiScale", d.uiScale.toDouble()).toFloat().coerceIn(MIN_UI_SCALE, MAX_UI_SCALE),
         themeId = o.optString("themeId", d.themeId).ifEmpty { d.themeId },
         baseColor = if (o.has("baseColor")) parseHex(o.str("baseColor"), Color.Unspecified).takeIf { it != Color.Unspecified }?.toArgb() else null,
         shade = ContrastShade.entries.firstOrNull { it.name == o.optString("shade") } ?: d.shade,
@@ -366,6 +378,7 @@ object ThemeStore {
             }
         }
         ThemeLibrary.init(context)
+        com.ashrdev.aznd.ui.decor.DecorStore.init(context)
         startupJson = null
         publishDensity(_settings.value)
         val startDark = when (_settings.value.mode) {
