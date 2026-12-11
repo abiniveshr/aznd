@@ -328,14 +328,13 @@ fun LoggerPager(
                     modifier = Modifier.weight(1f)
                 )
                 // The counter drifts and cross-fades with the swipe, like a top-bar title.
-                ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) {
-                    SlidingPageTitle(
-                        pageCount = pagerState.pageCount,
-                        position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
-                        title = { page -> if (page < cards.size) "${page + 1} / ${cards.size}" else "Add" },
-                        endAligned = true
-                    )
-                }
+                SlidingPageTitle(
+                    pageCount = pagerState.pageCount,
+                    position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                    title = { page -> if (page < cards.size) "${page + 1} / ${cards.size}" else "Add" },
+                    endAligned = true,
+                    labelStyle = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)
+                )
             }
             WorkoutProgressBar(
                 parts = parts,

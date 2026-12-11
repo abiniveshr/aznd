@@ -41,24 +41,6 @@ fun MetaLine(vararg parts: String, modifier: Modifier = Modifier, color: Color =
 }
 
 /**
- * A top bar title on one line: when it does not fit at the bar's size it drops one step (titleMedium), and only if it still does
- * not fit does it end in an ellipsis. Never wraps, so the bar keeps its height.
- */
-@Composable
-fun BarTitle(text: String, modifier: Modifier = Modifier) {
-    var small by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableStateOf(false) }
-    Text(
-        text,
-        modifier,
-        style = if (small) MaterialTheme.typography.titleMedium else androidx.compose.material3.LocalTextStyle.current,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (it.hasVisualOverflow && !small) small = true }
-    )
-}
-
-/**
  * A value that must stay whole ("9600 kg", "1,250 kcal"): one line at [style]; if it does not fit it drops to [smaller], and
  * only then ends in an ellipsis. Stops a number and its unit being torn onto two lines.
  */

@@ -100,8 +100,7 @@ private fun BoxScope.InputShield() {
 /**
  * Top-bar title for a swipeable screen: each page's title (and optional subtitle) drifts and
  * cross-fades with the swipe. Pages with the same title/subtitle as their neighbour stay still.
- * Also fine for small per-page labels elsewhere (e.g. a "2 / 5" counter): style it with
- * ProvideTextStyle, and use [endAligned] when the label sits against the right edge.
+ * Also fine for small per-page labels elsewhere (e.g. a "2 / 5" counter): give [labelStyle], and use [endAligned] when the label sits against the right edge.
  */
 @Composable
 fun SlidingPageTitle(
@@ -110,7 +109,9 @@ fun SlidingPageTitle(
     title: (Int) -> String,
     subtitle: ((Int) -> String?)? = null,
     modifier: Modifier = Modifier,
-    endAligned: Boolean = false
+    endAligned: Boolean = false,
+    // Null = the top bar's title style with its subtitle; set for a small label that is not a bar title (it has no subtitle).
+    labelStyle: androidx.compose.ui.text.TextStyle? = null
 ) {
     val pos by rememberUpdatedState(position)
     val (lo, _) = rememberStage(pageCount, position)
@@ -135,15 +136,10 @@ fun SlidingPageTitle(
                         }
                     }
                 ) {
-                    CappedFont(1.0f) { BarTitle(title(page)) }
-                    if (sub != null) {
-                        Text(
-                            sub,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (labelStyle == null) {
+                        TopBarTitle(title(page), subtitle = sub)
+                    } else {
+                        CappedFont(1.0f) { Text(title(page), style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }

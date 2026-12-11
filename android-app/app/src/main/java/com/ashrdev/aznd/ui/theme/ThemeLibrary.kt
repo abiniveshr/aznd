@@ -215,6 +215,7 @@ object ThemeLibrary {
     /** Takes back the last edit. */
     fun undo() {
         val prev = history.removeLastOrNull() ?: return
+        lastKey = null
         _canUndo.value = history.isNotEmpty()
         _working.value = prev
         _dirty.value = prev != saved
@@ -222,10 +223,26 @@ object ThemeLibrary {
         persist()
     }
 
+    private var coalesceKey: String? = null
+    private var lastKey: String? = null
+    private var lastAt = 0L
+
+    /** Runs [edit] so that its edits with the same [key] in quick succession (a slider drag) are one undo step. */
+    fun coalescing(key: String, edit: () -> Unit) {
+        coalesceKey = key
+        try { edit() } finally { coalesceKey = null }
+    }
+
     private fun changed(next: ThemeDef) {
         if (next != _working.value) {
-            history.addLast(_working.value)
-            if (history.size > 60) history.removeFirst()
+            val now = System.currentTimeMillis()
+            val key = coalesceKey
+            val merge = key != null && key == lastKey && now - lastAt < 800 && history.isNotEmpty()
+            lastKey = key; lastAt = now
+            if (!merge) {
+                history.addLast(_working.value)
+                if (history.size > 60) history.removeFirst()
+            }
             _canUndo.value = true
         }
         _working.value = next

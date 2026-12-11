@@ -68,7 +68,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -76,13 +75,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.common.BarPage
-import com.ashrdev.aznd.ui.common.ChoiceDropdown
-import com.ashrdev.aznd.ui.common.CollapsibleCard
-import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.SubPageBar
 import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Card
+import com.ashrdev.aznd.ui.common.ChoiceDropdown
+import com.ashrdev.aznd.ui.common.CollapsibleCard
+import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.theme.Space
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,10 +116,9 @@ import kotlin.math.roundToInt
 
 private enum class PanelMode(val level: Float) { COLLAPSED(0f), HALF(1f), FULL(2f) }
 
-/** The editor's pages: where [FlexStyleEditor] can open. */
-internal const val STYLE_ED_THEME = 0
-internal const val STYLE_ED_TEXT = 1
-internal const val STYLE_ED_DECOS = 2
+private const val PAGE_THEME = 0
+private const val PAGE_TEXT = 1
+private const val PAGE_DECOS = 2
 
 private val EditorPages = listOf(
     BarPage("Theme", Icons.Default.Palette),
@@ -147,10 +145,7 @@ private fun FlexPosterStyle.withElement(el: FlexElement): FlexPosterStyle =
 
 /**
  * The full-screen editor of one style (a FlexPosterStyle). [onClose] leaves without saving (the editor has already asked about unsaved
- * changes); [onSaved] says the poster style was stored (the caller then closes the editor). It opens on [startPage] with [startTile]
- * selected (an Edit on one module of the Styles pages). [baseline] is the stored style the unsaved-changes check compares with
- * (it differs from [initial] when the editor comes back from the Decor editor with the draft it left); [onDraft] hears every draft.
- * [modeToggle] is the Theme | Decor switch drawn above the poster.
+ * changes); [onSaved] says the poster style was stored (the caller then closes the editor).
  */
 @Composable
 internal fun FlexStyleEditor(
@@ -158,19 +153,14 @@ internal fun FlexStyleEditor(
     onClose: () -> Unit,
     onSaved: () -> Unit,
     onHome: () -> Unit,
-    onOpenSettings: () -> Unit,
-    startPage: Int = STYLE_ED_TEXT,
-    startTile: FlexBlockType? = null,
-    baseline: FlexPosterStyle = initial,
-    onDraft: (FlexPosterStyle) -> Unit = {},
-    modeToggle: (@Composable () -> Unit)? = null
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     remember(context) { FlexFonts.attach(context) }
     val scope = rememberCoroutineScope()
 
-    val pagerState = rememberPagerState(initialPage = startPage) { EditorPages.size }
+    val pagerState = rememberPagerState(initialPage = PAGE_TEXT) { EditorPages.size }
     val themeScroll = rememberScrollState()
     val textScroll = rememberScrollState()
     val decoScroll = rememberScrollState()
@@ -179,7 +169,7 @@ internal fun FlexStyleEditor(
     /** How long the preview waits after a change before it is drawn again (a longer wait while typing). */
     val renderDelay = remember { longArrayOf(120L) }
 
-    var selTile by remember { mutableStateOf(startTile) }
+    var selTile by remember { mutableStateOf<FlexBlockType?>(null) }
     var selElementId by remember { mutableStateOf<String?>(null) }
     var selBlockId by remember { mutableStateOf<Int?>(null) }
     var panel by remember { mutableStateOf(PanelMode.HALF) }
@@ -238,7 +228,7 @@ internal fun FlexStyleEditor(
         selElementId = id
         selBlockId = block
         // A decoration's properties are on the Decorations page: go there.
-        if (pagerState.currentPage != STYLE_ED_DECOS) scope.launch { pagerState.animateScrollToPage(STYLE_ED_DECOS) }
+        if (pagerState.currentPage != PAGE_DECOS) scope.launch { pagerState.animateScrollToPage(PAGE_DECOS) }
     }
 
     // A selection opens a closed-up panel (the panel stays as it is when the selection goes).
@@ -282,8 +272,7 @@ internal fun FlexStyleEditor(
         if (made != null) frame = made
     }
 
-    LaunchedEffect(draft) { onDraft(draft) }
-    val dirty = remember(draft) { !draft.sameDesign(baseline) }
+    val dirty = remember(draft) { !draft.sameDesign(initial) }
     val nameOk = draft.name.isNotBlank()
     val canSave = dirty && nameOk && !saving
     val reason = when {
@@ -400,7 +389,7 @@ internal fun FlexStyleEditor(
                 scope.launch { pagerState.animateScrollToPage(index) }
             },
             pagerState = pagerState,
-            homePage = STYLE_ED_TEXT
+            homePage = PAGE_TEXT
         )
     }
 
@@ -418,12 +407,9 @@ internal fun FlexStyleEditor(
     ) { padding ->
         BackHandler(enabled = panel == PanelMode.FULL) { panel = PanelMode.HALF }
         BackHandler(enabled = hasSel) { clearSelection() }
-        val shortWindow = LocalConfiguration.current.screenHeightDp < 500
         val bottom = padding.calculateBottomPadding()
         val bottomPx = with(LocalDensity.current) { bottom.roundToPx() }
         Column(modifier = Modifier.fillMaxSize()) {
-            // On a short window the switch moves into the panel (first thing on every page) so the poster keeps its room.
-            if (modeToggle != null && !shortWindow) Box(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs)) { modeToggle() }
             Box(modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()) {
@@ -488,8 +474,8 @@ internal fun FlexStyleEditor(
                     title = when {
                         selElement != null -> "Decoration: " + styleEdTitle(selElement)
                         selTile != null -> "Tile: ${selTile?.label.orEmpty()}"
-                        pagerState.currentPage == STYLE_ED_THEME -> "Theme"
-                        pagerState.currentPage == STYLE_ED_DECOS -> "Decorations"
+                        pagerState.currentPage == PAGE_THEME -> "Theme"
+                        pagerState.currentPage == PAGE_DECOS -> "Decorations"
                         else -> "Text and style settings"
                     },
                     hasSelection = hasSel,
@@ -514,16 +500,15 @@ internal fun FlexStyleEditor(
                                 .fillMaxSize()
                                 .verticalScroll(
                                     when (page) {
-                                        STYLE_ED_THEME -> themeScroll
-                                        STYLE_ED_DECOS -> decoScroll
+                                        PAGE_THEME -> themeScroll
+                                        PAGE_DECOS -> decoScroll
                                         else -> textScroll
                                     }
                                 )
                         ) {
-                            if (modeToggle != null && shortWindow) Box(Modifier.fillMaxWidth().padding(start = Space.lg, end = Space.lg, bottom = Space.sm)) { modeToggle() }
                             when (page) {
-                                STYLE_ED_THEME -> StyleEdThemePage(ctx)
-                                STYLE_ED_DECOS -> StyleEdDecorationsPage(ctx)
+                                PAGE_THEME -> StyleEdThemePage(ctx)
+                                PAGE_DECOS -> StyleEdDecorationsPage(ctx)
                                 else -> StyleEdTextPage(ctx)
                             }
                             Spacer(modifier = Modifier.height(Space.xl))
@@ -585,7 +570,9 @@ private fun EditorPreviewArea(
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Space.lg),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Space.lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CollapsibleCard(
@@ -675,26 +662,15 @@ private fun EditorPreviewArea(
             }
         }
 
-        val caption = buildString {
-            if (frame != null) {
-                append("Preview ${frame.plan.width.roundToInt()} x ${frame.plan.height.roundToInt()}")
-                if (frame.plan.hidden.isNotEmpty()) append(" · ${frame.plan.hidden.size} tiles don't fit this size")
-            }
-            if (note != null) {
-                if (isNotEmpty()) append(" · ")
-                append(note)
-            }
-        }
+        val caption = listOfNotNull(
+            frame?.let { "Preview ${it.plan.width.roundToInt()} x ${it.plan.height.roundToInt()}" },
+            frame?.plan?.hidden?.takeIf { it.isNotEmpty() }?.let { "${it.size} tiles don't fit this size" },
+            note
+        )
         if (caption.isNotEmpty()) {
-            Text(
-                caption,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.lg, vertical = Space.xs)
+            com.ashrdev.aznd.ui.common.MetaLine(
+                *caption.toTypedArray(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs)
             )
         }
     }

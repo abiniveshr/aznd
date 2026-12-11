@@ -335,8 +335,8 @@ object ThemeStore {
     private const val PREFS = "aznd_theme"
     private const val KEY = "settings"
 
-    /** How long after the last edit the theme is committed. */
-    private const val COMMIT_DELAY_MS = 250L
+    /** The app follows the draft at most this often while a control is dragged (a throttle, so it updates live). */
+    private const val COMMIT_DELAY_MS = 50L
 
     private val _settings = MutableStateFlow(ThemeSettings())
 
@@ -352,7 +352,15 @@ object ThemeStore {
 
     internal var startupJson: JSONObject? = null
     private val handler = Handler(Looper.getMainLooper())
-    private val commitTask = Runnable { if (ScreenBakes.readyFor(_draft.value)) commitNow() }
+    private var commitScheduled = false
+    private var waited = 0
+    // Commits when the patterns the draft needs are baked; if they are not yet, looks again shortly (and gives up waiting after ~2 s,
+    // the Applying screen covers what is left) so an edit is never left unapplied.
+    private val commitTask: Runnable = Runnable {
+        commitScheduled = false
+        if (ScreenBakes.readyFor(_draft.value) || waited >= 20) { waited = 0; commitNow() }
+        else { waited++; commitScheduled = true; handler.postDelayed(commitTask, 100L) }
+    }
 
     private val _pending = MutableStateFlow(false)
 
@@ -396,17 +404,16 @@ object ThemeStore {
         else handler.post { applyUiDensity(committed.density) }
     }
 
-    /** Changes the draft now and commits it [COMMIT_DELAY_MS] after the last call. */
+    /** Changes the draft now and commits it within [COMMIT_DELAY_MS] (throttled, so the app follows a drag live). */
     fun update(transform: (ThemeSettings) -> ThemeSettings) {
         _draft.value = transform(_draft.value)
         _pending.value = _draft.value != _settings.value
-        handler.removeCallbacks(commitTask)
-        handler.postDelayed(commitTask, COMMIT_DELAY_MS)
+        if (!commitScheduled) { commitScheduled = true; handler.postDelayed(commitTask, COMMIT_DELAY_MS) }
     }
 
     /** Publishes the draft as the committed theme and saves it; the Applying screen (see [ThemeHost]) covers any baking it needs. */
     fun commitNow() {
-        handler.removeCallbacks(commitTask)
+        handler.removeCallbacks(commitTask); commitScheduled = false
         val next = _draft.value
         _pending.value = false
         if (next == _settings.value) return

@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.components.Button
-import com.ashrdev.aznd.ui.components.TopAppBar
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeColor
 import com.ashrdev.aznd.ui.theme.themedFill
@@ -136,9 +135,8 @@ fun ScreenScaffold(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = {
-                  Box(modifier = if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier) {
                     if (chromePosition != null && pageTitle != null) {
                         SlidingPageTitle(
                             pageCount = chromeCount,
@@ -146,28 +144,11 @@ fun ScreenScaffold(
                             title = pageTitle,
                             subtitle = pageSubtitle
                         )
-                    } else if (subtitle == null) {
-                        // The title stops growing with the font and may use two lines, so it keeps its meaning at large text.
-                        CappedFont(1.0f) { BarTitle(title) }
                     } else {
-                        Column {
-                            CappedFont(1.0f) { BarTitle(title) }
-                            Text(
-                                subtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                  }
-                },
-                navigationIcon = {
-                    IconButton(onClick = backArrow) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        TopBarTitle(title, subtitle = subtitle, onClick = onTitleClick)
                     }
                 },
+                onBack = backArrow,
                 actions = {
                     if (chromePosition != null && pageTopBarActions != null) {
                         SlidingPageActions(

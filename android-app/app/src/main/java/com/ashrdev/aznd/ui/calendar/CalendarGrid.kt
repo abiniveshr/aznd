@@ -4,6 +4,9 @@ import com.ashrdev.aznd.ui.decor.decorated
 import androidx.compose.ui.graphics.Brush
 import com.ashrdev.aznd.ui.theme.CalendarHighlight
 import com.ashrdev.aznd.ui.theme.CalendarKind
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +36,8 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +48,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
@@ -112,12 +120,15 @@ internal fun CalendarGrid(
     decorate: (String) -> DayDecoration,
     gridHeight: Dp,
     dayTooltip: ((String) -> String)?,
+    hover: DayHoverState,
     onDayTap: (String) -> Unit,
     onDayDoubleTap: ((String) -> Unit)?,
     onPinch: (zoomIn: Boolean, near: MonthKey) -> Unit,
     modifier: Modifier = Modifier,
     pickableDays: ((String) -> Boolean)? = null,
-    chosenDay: String? = null
+    chosenDay: String? = null,
+    peekOnTap: Boolean = false,
+    onDayOpen: ((String) -> Unit)? = null
 ) {
     val colors = rememberCalendarColors(LocalCalendarKind.current ?: when (view.zoom) {
         CalendarZoom.YEAR -> CalendarKind.YEAR
@@ -131,10 +142,10 @@ internal fun CalendarGrid(
     val description = remember(view) { "Calendar, ${view.title()}" }
     val measurer = rememberTextMeasurer()
     val typography = MaterialTheme.typography
-    // The calendar is drawn on a fixed grid (16 dp month labels, square cells): its text ignores the system font scale.
-    // (The grid is sized from the window's width, so the app UI scale is taken out of its text too.)
-    val unscale = 1f / (LocalDensity.current.fontScale.coerceAtLeast(1f) * com.ashrdev.aznd.ui.common.LocalUiScale.current.coerceAtLeast(1f))
-    val labelStyle = remember(typography, unscale) { typography.labelSmall.copy(fontSize = (10f * unscale).sp) }
+    // The calendar is drawn on a fixed grid (16 dp month labels, square cells): its text ignores the system font scale, so it
+    // stays the same share of a cell at every font size. (The app UI scale is already in the density, cells and text alike.)
+    val unscale = 1f / LocalDensity.current.fontScale.coerceAtLeast(0.5f)
+    val labelStyle = remember(typography, unscale) { typography.labelSmall.copy(fontSize = (10f * unscale).sp, lineHeight = (12f * unscale).sp) }
     val monthLabels = remember(measurer, labelStyle, view.year) {
         (1..12).map { measurer.measure(MonthKey(view.year, it).shortName(), style = labelStyle, softWrap = false, maxLines = 1) }
     }
@@ -142,8 +153,9 @@ internal fun CalendarGrid(
         weekdayLetters.map { measurer.measure(it, style = labelStyle) }
     }
     val numberStyle = LocalTextStyle.current
+    val density = LocalDensity.current
+    val fontResolver = androidx.compose.ui.platform.LocalFontFamilyResolver.current
     val cornerPercent = rememberCellCornerPercent()
-    val hover = remember { DayHoverState() }
     val showHover = dayTooltip != null
     val badgePainter = remember { VectorBadgePainter() }
     val currentDecorate = rememberUpdatedState(decorate)
@@ -164,8 +176,8 @@ internal fun CalendarGrid(
         val widest = plan.weekCounts.maxOrNull() ?: view.columns
         val gridWidth = cell * widest
         val totalHeight = bandHeight * bands.size + BandGap * (bands.size - 1)
-        val numbers = remember(measurer, numberStyle, cell, unscale) {
-            DayNumberLayouts(measurer, numberStyle, (cell.value * 0.38f * unscale).coerceAtMost(14f * unscale).sp)
+        val numbers = remember(measurer, numberStyle, cell, unscale, density, fontResolver) {
+            DayNumberLayouts(measurer, numberStyle, (cell.value * 0.38f * unscale).coerceAtMost(14f * unscale).sp, density, fontResolver)
         }
 
         val geometry = remember(bands, layout, first, last, cell, bandHeight, cellGap, pickableDays) {
@@ -205,12 +217,15 @@ internal fun CalendarGrid(
                 Box(
                     modifier = Modifier
                         .size(gridWidth, totalHeight)
+                        .onGloballyPositioned { hover.gridRoot = it.positionInRoot() }
                         .dayGestures(
                             hover = hover,
                             showHover = showHover,
                             hitTest = hitTest,
                             onTap = onDayTap,
-                            onDoubleTap = onDayDoubleTap
+                            onDoubleTap = onDayDoubleTap,
+                            peekOnTap = peekOnTap,
+                            onOpen = onDayOpen
                         )
                         .pinchSteps { zoomIn, centroid, density ->
                             onPinch(zoomIn, geometry.monthNear(centroid, density))
@@ -219,7 +234,6 @@ internal fun CalendarGrid(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawDays(paint, if (showHover) hover.day else null, decorations.value)
                     }
-                    DayHoverOverlay(hover, dayTooltip)
                     if (pickableDays != null && view.zoom == CalendarZoom.MONTH) {
                         for (slot in plan.slots) {
                             val dayKey = slot.dayKey
@@ -326,17 +340,47 @@ private class GridPaint(
     val chosenDay: String?
 )
 
-/** Day numbers 1-31 measured once per style; the colour is given when drawing. */
-private class DayNumberLayouts(private val measurer: TextMeasurer, base: TextStyle, fontSize: TextUnit) {
+/**
+ * Day numbers 1-31 measured once per style, with where each number's ink really sits: a Text box is taller than its digits
+ * (ascent and descent, font padding, line height) and a digit's advance is wider than its glyph, so centring the box leaves the
+ * number a little high or to one side. [place] puts the glyphs' own bounds on the cell's centre instead, at any size or font.
+ */
+private class DayNumberLayouts(
+    private val measurer: TextMeasurer,
+    base: TextStyle,
+    fontSize: TextUnit,
+    density: Density,
+    resolver: FontFamily.Resolver
+) {
     private val styles = arrayOf(
         base.copy(fontSize = fontSize),
         base.copy(fontSize = fontSize, fontWeight = FontWeight.Bold),
         base.copy(fontSize = fontSize, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
     )
     private val cache = arrayOfNulls<TextLayoutResult>(styles.size * 32)
+    private val paints = Array(styles.size) { kind ->
+        val style = styles[kind]
+        val face = runCatching {
+            resolver.resolve(style.fontFamily, style.fontWeight ?: FontWeight.Normal, style.fontStyle ?: FontStyle.Normal, style.fontSynthesis ?: FontSynthesis.All).value as? Typeface
+        }.getOrNull()
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = with(density) { fontSize.toPx() }
+            if (face != null) typeface = face
+        }
+    }
+    // Vertical ink of the digits against the baseline (same for every number, so a row of numbers shares one baseline).
+    private val inkMid = FloatArray(styles.size) { kind ->
+        val r = Rect()
+        paints[kind].getTextBounds("0123456789", 0, 10, r)
+        (r.top + r.bottom) / 2f
+    }
+    private val inkCentreX = FloatArray(styles.size * 32) { Float.NaN }
+    private val rect = Rect()
+
+    private fun kindOf(bold: Boolean, underline: Boolean) = if (underline) 2 else if (bold) 1 else 0
 
     fun get(day: Int, bold: Boolean, underline: Boolean): TextLayoutResult {
-        val kind = if (underline) 2 else if (bold) 1 else 0
+        val kind = kindOf(bold, underline)
         val index = kind * 32 + day
         return cache[index] ?: measurer.measure(
             text = day.toString(),
@@ -345,6 +389,21 @@ private class DayNumberLayouts(private val measurer: TextMeasurer, base: TextSty
             softWrap = false,
             maxLines = 1
         ).also { cache[index] = it }
+    }
+
+    /** Where to draw [day]'s layout so its glyphs are centred on ([cx], [cy]). */
+    fun place(day: Int, bold: Boolean, underline: Boolean, cx: Float, cy: Float): Offset {
+        val kind = kindOf(bold, underline)
+        val index = kind * 32 + day
+        var mid = inkCentreX[index]
+        if (mid.isNaN()) {
+            val text = day.toString()
+            paints[kind].getTextBounds(text, 0, text.length, rect)
+            mid = (rect.left + rect.right) / 2f
+            inkCentreX[index] = mid
+        }
+        val layout = get(day, bold, underline)
+        return Offset(cx - mid, cy - inkMid[kind] - layout.firstBaseline)
     }
 }
 
@@ -523,10 +582,11 @@ private fun DrawScope.drawDays(g: GridPaint, hovered: String?, decorations: List
                 isPickable -> colors.onPrimaryContainer
                 else -> decoration.textColor ?: if (hasFill && paintsFill) colors.fillTextColor(decoration.fill) else colors.dayText
             }.fade(fade)
-            drawTextIn(
-                g.numbers.get(slot.dayOfMonth, isToday || showSelected || isChosen, isToday),
-                if (reachable) textColor else textColor.copy(alpha = 0.4f),
-                left, top, inner, inner, centerX = true, centerY = true
+            val bold = isToday || showSelected || isChosen
+            drawText(
+                g.numbers.get(slot.dayOfMonth, bold, isToday),
+                color = if (reachable) textColor else textColor.copy(alpha = 0.4f),
+                topLeft = g.numbers.place(slot.dayOfMonth, bold, isToday, left + inner / 2f, top + inner / 2f)
             )
         }
 

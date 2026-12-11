@@ -230,7 +230,7 @@ fun <T> ChipChoice(options: List<T>, selected: T, label: (T) -> String, enabled:
 }
 
 /** How often a slider hands its value on while it is dragged (each value re-lays out the poster, so not every tick). */
-private const val SLIDER_STEP_MS = 120L
+private const val SLIDER_STEP_MS = 40L
 
 /** A number as a slider field shows it: whole numbers without a decimal point, otherwise at most two decimals. */
 internal fun flexPlainField(v: Float): String {

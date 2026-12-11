@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -92,7 +94,11 @@ fun ZoomCalendar(
     val goPrevious: () -> Unit = { if (previous != null) state.visibleMonth = previous }
     val goNext: () -> Unit = { if (next != null) state.visibleMonth = next }
 
-    Column(modifier = modifier) {
+    // The day peek is drawn over the whole calendar (header included), so it has room above the first row.
+    val hover = remember { DayHoverState() }
+    val openDay = onDayDoubleClick ?: onDayClick
+    Box(modifier = modifier.onGloballyPositioned { hover.hostRoot = it.positionInRoot() }) {
+    Column {
         CalendarHeader(
             title = view.title(),
             shortTitle = if (view.zoom == CalendarZoom.MONTH) "${view.firstMonth().shortName()} ${view.year}" else view.title(),
@@ -160,6 +166,9 @@ fun ZoomCalendar(
                     decorate = decorate,
                     gridHeight = gridHeight,
                     dayTooltip = dayTooltip,
+                    hover = hover,
+                    peekOnTap = onDayDoubleClick != null,
+                    onDayOpen = openDay,
                     pickableDays = pickableDays,
                     chosenDay = chosenDay,
                     onDayTap = { dayKey ->
@@ -187,6 +196,8 @@ fun ZoomCalendar(
                 )
             }
         }
+    }
+    if (dayTooltip != null) DayPeek(hover, dayTooltip, openDay, Modifier.matchParentSize())
     }
 }
 

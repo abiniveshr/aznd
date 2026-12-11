@@ -99,6 +99,12 @@ internal fun ThemeElementPreviews(showDecor: Boolean, onEdit: ((EditorTarget) ->
                         Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             Text("Card title", style = MaterialTheme.typography.titleMedium)
                             Text("Body text with some supporting copy.", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                ElementCard("Inner cards", edit(EditorTarget(1, ShapeElement.INNER))) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             InnerCard(open = false, Modifier.fillMaxWidth()) { Text("Inner card", Modifier.padding(Space.sm)) }
                             InnerCard(open = true, Modifier.fillMaxWidth()) { Text("Inner card (open)", Modifier.padding(Space.sm)) }
                         }

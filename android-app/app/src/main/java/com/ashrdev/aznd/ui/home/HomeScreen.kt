@@ -36,7 +36,7 @@ import com.ashrdev.aznd.ui.common.rememberTrayState
 import com.ashrdev.aznd.ui.common.settleTo
 import com.ashrdev.aznd.ui.common.share.FlexPreset
 import com.ashrdev.aznd.ui.common.share.route
-import com.ashrdev.aznd.ui.components.TopAppBar
+import com.ashrdev.aznd.ui.common.AppTopBar
 import com.ashrdev.aznd.ui.navigation.Destination
 import com.ashrdev.aznd.ui.theme.ThemeColor
 import com.ashrdev.aznd.ui.theme.themedFill
@@ -128,7 +128,7 @@ fun HomeScreen(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 // Title and the Dashboard-only Tune button follow the swipe instead of popping at 50 %.
                 title = {
                     SlidingPageTitle(

@@ -88,6 +88,8 @@ fun AppearanceScreen(
     val pagerState = rememberPagerState(initialPage = PAGE_PREVIEW) { AppearancePages.size }
     val subPages = rememberSubPageBar(pagerState, AppearancePages)
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
+    /** The decor editor, when open: the element type it opens on ("" = none). */
+    var decorEditor by remember { mutableStateOf<String?>(null) }
     var globalOpen by remember { mutableStateOf(false) }
     var showDecorOnTheme by rememberSaveable { mutableStateOf(false) }
     var showThemeOnDecor by rememberSaveable { mutableStateOf(false) }
@@ -207,6 +209,10 @@ fun AppearanceScreen(
         ThemeEditorScreen(t, onClose = { editor = null }, onHome = onHome, onOpenSettings = onOpenSettings)
         return
     }
+    decorEditor?.let { type ->
+        com.ashrdev.aznd.ui.decor.DecorEditorScreen(onClose = { decorEditor = null }, onHome = onHome, onOpenSettings = onOpenSettings, type = type.ifEmpty { null })
+        return
+    }
     if (globalOpen) {
         AppearanceGlobalScreen(onClose = { globalOpen = false }, onHome = onHome, onOpenSettings = onOpenSettings)
         return
@@ -312,7 +318,7 @@ fun AppearanceScreen(
                 when (page) {
                     PAGE_THEME -> AppearanceThemePage(bottomPadding = bottom, showDecor = showDecorOnTheme, onEdit = { editor = it })
                     PAGE_PREVIEW -> AppearancePreviewPage(bottomPadding = bottom)
-                    else -> AppearanceDecorPage(bottomPadding = bottom, showTheme = showThemeOnDecor, onEdit = { type -> editor = EditorTarget(decor = true, decorType = type) })
+                    else -> AppearanceDecorPage(bottomPadding = bottom, showTheme = showThemeOnDecor, onEdit = { type -> decorEditor = type ?: "" })
                 }
             }
         }
