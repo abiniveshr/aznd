@@ -42,8 +42,18 @@ fun DecorElementSample(type: String, modifier: Modifier = Modifier) {
     when (type) {
         DecorTypes.CARD -> Card(modifier.fillMaxWidth()) { SampleText("Card", "Workout summary") }
         DecorTypes.HIGHLIGHT -> Card(modifier.fillMaxWidth(), highlight = true) { SampleText("Highlight card", "Today's focus") }
-        DecorTypes.INNER -> Card(modifier.fillMaxWidth()) {
-            Box(Modifier.padding(Space.lg)) { InnerCard(open = true, Modifier.fillMaxWidth()) { Box(Modifier.padding(Space.lg)) { Text("Inner card") } } }
+        // The card around the inner card wears no decor (that would be the Card element's), only the inner card itself does.
+        DecorTypes.INNER -> {
+            val page = LocalDecorOverride.current
+            CompositionLocalProvider(LocalDecorOverride provides Decor.None) {
+                Card(modifier.fillMaxWidth()) {
+                    Box(Modifier.padding(Space.lg)) {
+                        CompositionLocalProvider(LocalDecorOverride provides page) {
+                            InnerCard(open = true, Modifier.fillMaxWidth()) { Box(Modifier.padding(Space.lg)) { Text("Inner card") } }
+                        }
+                    }
+                }
+            }
         }
         DecorTypes.BUTTON -> Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.CenterVertically) {
             Button({}, Modifier.weight(1f)) { Text("Start", maxLines = 1) }

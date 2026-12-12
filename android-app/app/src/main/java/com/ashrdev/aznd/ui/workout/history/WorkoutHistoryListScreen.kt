@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.workout.history
 
+import com.ashrdev.aznd.ui.common.ThemedMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -198,7 +199,7 @@ private fun HistoryRow(
                 IconButton(onClick = { menuExpanded = true }) {
                     Icon(Icons.Default.MoreVert, contentDescription = "History options")
                 }
-                DropdownMenu(
+                ThemedMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {

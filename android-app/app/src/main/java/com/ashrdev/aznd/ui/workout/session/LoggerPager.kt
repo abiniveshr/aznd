@@ -1,10 +1,10 @@
 package com.ashrdev.aznd.ui.workout.session
 
+import com.ashrdev.aznd.ui.common.ThemedMenu
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.FlowRow
 import com.ashrdev.aznd.ui.common.CappedFont
 import com.ashrdev.aznd.ui.common.currentFontScale
 import com.ashrdev.aznd.ui.common.isLargeText
@@ -18,6 +18,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.ashrdev.aznd.ui.components.Button
@@ -82,7 +83,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.outlined.Circle
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -169,8 +169,6 @@ import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.workout.ConnectorInfo
 import com.ashrdev.aznd.ui.workout.SetTagMenuItems
 import com.ashrdev.aznd.ui.workout.connectorInfo
-import com.ashrdev.aznd.ui.workout.exercise.ExercisePicker
-import com.ashrdev.aznd.ui.workout.exercise.MuscleBadge
 import com.ashrdev.aznd.ui.workout.treeConnector
 import com.ashrdev.aznd.ui.common.ExpandMotion
 import com.ashrdev.aznd.ui.common.ExpandableContent
@@ -489,13 +487,16 @@ private fun LoggerCard(
     // The card takes the whole page: the exercise on top, the sets scrolling in the middle, Add set and Delete
     // exercise pinned to the card's bottom.
     Card(modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        val big = com.ashrdev.aznd.ui.common.isLargeText()
+        Column(modifier = Modifier.fillMaxSize().padding(if (big) Space.md else Space.lg), verticalArrangement = Arrangement.spacedBy(if (big) Space.sm else Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 com.ashrdev.aznd.ui.workout.exercise.ExerciseHeaderPicker(
                     selected = exercise,
                     exercises = env.exercises,
                     onPick = { actions.onPickCardExercise(first.id, it) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    showMuscles = !big,
+                    showSwap = !big
                 )
                 if (card.exerciseId == null) {
                     IconButton(onClick = { actions.onDelete(first.id) }) {
@@ -608,22 +609,23 @@ private fun LoggerCard(
                     }
                 }
                 }
-                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Space.md),
-                    verticalArrangement = Arrangement.spacedBy(Space.xs)
-                ) {
-                    OutlinedButton(onClick = { actions.onAddSet(first.id) }, modifier = Modifier.weight(1f).widthIn(min = if (com.ashrdev.aznd.ui.common.isLargeText()) 220.dp else 132.dp)) {
+                // Add set, with the rarely wanted Delete exercise tucked behind a menu.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    OutlinedButton(onClick = { actions.onAddSet(first.id) }, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(Space.sm))
-                        Text("Add set", maxLines = 2, textAlign = TextAlign.Center)
+                        Text("Add set", maxLines = 1)
                     }
-                    // Quieter than Add set: a destructive action that is rarely wanted.
-                    TextButton(onClick = onDeleteExercise, modifier = Modifier.weight(1f).widthIn(min = if (com.ashrdev.aznd.ui.common.isLargeText()) 220.dp else 132.dp).heightIn(min = TouchTarget)) {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.width(Space.sm))
-                        Text("Delete exercise", maxLines = 2, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error)
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Exercise options") }
+                        com.ashrdev.aznd.ui.common.ThemedMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Delete exercise", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { menu = false; onDeleteExercise() }
+                            )
+                        }
                     }
                 }
             }
@@ -705,39 +707,20 @@ private fun OpenSetContent(
 ) {
     if (row.kind == SetKind.SUPERSET) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath, size = 28.dp)
-            ExercisePicker(
+            com.ashrdev.aznd.ui.workout.exercise.ExerciseHeaderPicker(
                 selected = exercise,
                 exercises = env.exercises,
                 onPick = { actions.onPickRowExercise(row.id, it) },
                 modifier = Modifier.weight(1f),
-                label = "Superset exercise"
+                badgeSize = 28.dp,
+                showMuscles = false
             )
         }
-    }
-    SetHeader(row, completion, label)
-    if (exercise != null) {
-        LoggerFields(row, exercise, projection, previous, suggestion, focus, env, actions)
     }
     val prev = if (exercise != null) previous?.let { formatPreviousSet(exercise.type, it, env.showRpe) } else null
-    if (previous != null && prev != null) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = TouchTarget)
-                .clickable(onClickLabel = "Use previous values", role = Role.Button) {
-                    actions.onFillPrevious(row.id, previous)
-                },
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Text(
-                text = "Previous: $prev",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+    SetHeader(row, completion, label, previous = if (previous != null && prev != null) prev else null, onUsePrevious = { previous?.let { actions.onFillPrevious(row.id, it) } })
+    if (exercise != null) {
+        LoggerFields(row, exercise, projection, previous, suggestion, focus, env, actions)
     }
     // Bottom row: camera (small, left), Done (the rest of the width), and the set's tools behind a small square
     // on the right that drops out a chin under the row.
@@ -1181,7 +1164,7 @@ private fun LoggerFields(
     val fields = listOf(layout.big) + layout.second
     // At a large font the boxes wrap onto a second line instead of squeezing the numbers: as many per line as keep [minBox] of
     // room for their digits (Material's own field insists on 280 dp, so a FlowRow cannot decide this).
-    val minBox = (68 + 67 * (currentFontScale() - 1f)).coerceAtLeast(60f).dp
+    val minBox = (68 + 40 * (currentFontScale() - 1f)).coerceAtLeast(60f).dp
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = Space.sm
         val perLine = ((maxWidth + gap) / (minBox + gap)).toInt().coerceIn(1, fields.size)
@@ -1268,13 +1251,29 @@ private fun LogInput(
 
 /** The open set's caption: status circle, label, and "Top set" under it when flagged. */
 @Composable
-private fun SetHeader(row: SetRow, completion: SetCompletion, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun SetHeader(row: SetRow, completion: SetCompletion, label: String, previous: String? = null, onUsePrevious: () -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = TouchTarget)) {
         CompletionIcon(completion)
         Spacer(modifier = Modifier.width(Space.sm))
         Column(modifier = Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             topSetSubtext(row)?.let { TopSetSubtext(it) }
+        }
+        // The last time's numbers, tucked into the caption row: a tap fills them in.
+        if (previous != null) {
+            Text(
+                text = "Prev: $previous",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .weight(1.6f)
+                    .heightIn(min = TouchTarget)
+                    .clickable(onClickLabel = "Use previous values", role = Role.Button, onClick = onUsePrevious)
+                    .wrapContentHeight(Alignment.CenterVertically)
+            )
         }
     }
 }
@@ -1397,7 +1396,7 @@ private fun RowScope.ChinMenuButton(
     var open by remember { mutableStateOf(false) }
     Box(modifier = Modifier.weight(1f)) {
         ChinItem(icon, label, tint, Modifier.fillMaxWidth()) { open = true }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ThemedMenu(expanded = open, onDismissRequest = { open = false }) {
             items { open = false }
         }
     }
@@ -1468,7 +1467,7 @@ private fun SetTile(open: Boolean, modifier: Modifier = Modifier, content: @Comp
             modifier = Modifier
                 .fillMaxWidth()
                 .border(1.dp, edge, shape)
-                .padding(horizontal = Space.md, vertical = if (open) Space.md else 0.dp),
+                .padding(horizontal = Space.md, vertical = if (open) (if (com.ashrdev.aznd.ui.common.isLargeText()) Space.sm else Space.md) else 0.dp),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
             content = content
         )

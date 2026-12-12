@@ -74,6 +74,7 @@ object DecorShapes {
         DecorShape(id, label, "Basic", aspect, listOf("Colour"), primary) { k, c, l, t, r, b, col -> draw(k, c, l, t, r, b, col[0]) }
 
     val all: List<DecorShape> = listOf(
+        simple("bar", "Bar", 0f) { k, c, l, t, r, b, col -> k.rect.set(l, t, r, b); c.drawRect(k.rect, k.paint.fill(col)) },
         simple("circle", "Circle", 1f) { k, c, l, t, r, b, col -> ellipse(k, c, (l + r) / 2, (t + b) / 2, (r - l) / 2, (b - t) / 2, k.paint.fill(col)) },
         simple("ring", "Ring", 1f) { k, c, l, t, r, b, col ->
             val w = min(r - l, b - t) * 0.12f

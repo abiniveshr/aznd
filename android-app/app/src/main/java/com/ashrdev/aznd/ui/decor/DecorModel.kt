@@ -75,7 +75,10 @@ data class Decoration(
     val layer: DecorLayer = DecorLayer.FRONT,
     val clip: Boolean = false,
     val flip: Boolean = false,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    /** Across ([pxX]) and down ([pxY]): [ox] / [w] and [oy] / [h] are card pixels, not shares of the element (decorations made from a Flex style's old elements). */
+    val pxX: Boolean = false,
+    val pxY: Boolean = false
 ) {
     fun appliesTo(screen: String, t: String): Boolean = enabled && type == t && (screens.isEmpty() || screen in screens)
     fun title(): String = name.ifBlank {
@@ -119,6 +122,7 @@ fun Decoration.toJson(): JSONObject = JSONObject()
     .put("w", w.toDouble()).put("h", h.toDouble()).put("keepRatio", keepRatio)
     .put("rotation", rotation.toDouble()).put("opacity", opacity.toDouble())
     .put("layer", layer.name).put("clip", clip).put("flip", flip).put("enabled", enabled)
+    .apply { if (pxX) put("pxX", true); if (pxY) put("pxY", true) }
 
 fun decorationFromJson(o: JSONObject): Decoration {
     val d = Decoration()
@@ -133,12 +137,13 @@ fun decorationFromJson(o: JSONObject): Decoration {
         type = o.optString("type", d.type), screens = scr,
         anchor = enumOf(o.optString("anchor"), d.anchor),
         ox = o.optDouble("ox", 0.0).toFloat(), oy = o.optDouble("oy", 0.0).toFloat(),
-        w = o.optDouble("w", d.w.toDouble()).toFloat().coerceIn(0.01f, 3f),
-        h = o.optDouble("h", d.h.toDouble()).toFloat().coerceIn(0.01f, 3f),
+        w = o.optDouble("w", d.w.toDouble()).toFloat().coerceIn(0.01f, if (o.optBoolean("pxX")) 8000f else 3f),
+        h = o.optDouble("h", d.h.toDouble()).toFloat().coerceIn(0.01f, if (o.optBoolean("pxY")) 8000f else 3f),
         keepRatio = o.optBoolean("keepRatio", d.keepRatio),
         rotation = o.optDouble("rotation", 0.0).toFloat(), opacity = o.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f),
         layer = enumOf(o.optString("layer"), d.layer), clip = o.optBoolean("clip", false), flip = o.optBoolean("flip", false),
-        enabled = o.optBoolean("enabled", true)
+        enabled = o.optBoolean("enabled", true),
+        pxX = o.optBoolean("pxX", false), pxY = o.optBoolean("pxY", false)
     )
 }
 

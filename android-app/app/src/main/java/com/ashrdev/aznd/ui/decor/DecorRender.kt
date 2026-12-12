@@ -97,10 +97,11 @@ object DecorRender {
         // tall; both stop growing past a tablet-wide element (SIZE_CAP_DP), so ornaments stay ornaments on a wide card.
         val basis = min(w, SIZE_CAP_DP * env.density)
         val shaped = d.kind == DecorKind.SHAPE && aspect > 0f
-        val bw = d.w * if (shaped) basis else w
-        val bh = if (d.keepRatio) (if (aspect > 0f) bw / aspect else d.h * basis) else d.h * h
-        val l = w * d.anchor.fx - bw * d.anchor.fx + d.ox * w
-        val t = h * d.anchor.fy - bh * d.anchor.fy + d.oy * h
+        // A pixel axis (a Flex style's old elements) takes its numbers as they are.
+        val bw = if (d.pxX) d.w else d.w * if (shaped) basis else w
+        val bh = if (d.pxY) d.h else if (d.keepRatio) (if (aspect > 0f) bw / aspect else d.h * basis) else d.h * h
+        val l = w * d.anchor.fx - bw * d.anchor.fx + if (d.pxX) d.ox else d.ox * w
+        val t = h * d.anchor.fy - bh * d.anchor.fy + if (d.pxY) d.oy else d.oy * h
         return floatArrayOf(l, t, bw, bh)
     }
 

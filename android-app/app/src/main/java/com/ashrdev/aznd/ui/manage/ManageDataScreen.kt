@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -451,12 +452,14 @@ private fun ImportStart(error: String?, bottomPadding: Dp) {
     ) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Text("Import from a file", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Choose an aznd export file. You then pick exactly which kinds of data to bring in. " +
-                        "Anything you already have is kept and duplicates are skipped.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Import from a file", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    com.ashrdev.aznd.ui.common.InfoButton(
+                        "Choose an aznd export file. You then pick exactly which kinds of data to bring in. " +
+                            "Anything you already have is kept and duplicates are skipped.",
+                        title = "Import", modifier = Modifier.size(48.dp)
+                    )
+                }
             }
         }
         if (error != null) {
@@ -494,14 +497,11 @@ private fun ImportHeader(
         }
         Card(modifier = Modifier.fillMaxWidth()) {
             Row(modifier = Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Replace existing data", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Off: add to what you have, skipping duplicates. On: delete the matching data first.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text("Replace existing data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                com.ashrdev.aznd.ui.common.InfoButton(
+                    "Off: add to what you have, skipping duplicates. On: delete the matching data first.",
+                    title = "Replace existing data", modifier = Modifier.size(48.dp)
+                )
                 Switch(checked = replaceExisting, onCheckedChange = onReplaceChange)
             }
         }

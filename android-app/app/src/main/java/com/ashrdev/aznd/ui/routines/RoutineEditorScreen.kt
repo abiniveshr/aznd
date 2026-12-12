@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -53,7 +54,9 @@ import com.ashrdev.aznd.domain.streaks.TrackMode
 import com.ashrdev.aznd.domain.streaks.Weekdays
 import com.ashrdev.aznd.domain.streaks.todayKey
 import com.ashrdev.aznd.ui.common.BarPage
+import com.ashrdev.aznd.ui.common.ChoiceDropdown
 import com.ashrdev.aznd.ui.common.DropdownField
+import com.ashrdev.aznd.ui.common.InfoButton
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.rememberSubPageBar
 import com.ashrdev.aznd.ui.components.AlertDialog
@@ -65,7 +68,6 @@ import com.ashrdev.aznd.ui.streaks.ImagesPage
 import com.ashrdev.aznd.ui.streaks.MilestonesEditor
 import com.ashrdev.aznd.ui.streaks.NotificationsEditor
 import com.ashrdev.aznd.ui.streaks.ReminderDraft
-import com.ashrdev.aznd.ui.streaks.SectionTitle
 import com.ashrdev.aznd.ui.streaks.StreakPreviewHeader
 import com.ashrdev.aznd.ui.streaks.StreakViewModel
 import com.ashrdev.aznd.ui.streaks.WeekdayPicker
@@ -256,36 +258,36 @@ private fun RoutineDetailsForm(draft: RoutineDraft, workouts: List<WorkoutWithEx
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        SectionTitle("Type")
-        DropdownField(
-            label = "",
-            valueText = draft.type.label,
+        ChoiceDropdown(
+            label = "Type",
             options = RoutineType.entries,
+            selected = draft.type,
             optionText = { it.label },
-            onSelect = { draft.type = it }
+            onSelect = { draft.type = it },
+            info = RoutineType.entries.joinToString("\n\n") { it.label + ": " + it.blurb + "." }
         )
-        Hint(draft.type.blurb)
         if (draft.type == RoutineType.WORKOUT) {
-            DropdownField(
+            ChoiceDropdown(
                 label = "Workout",
-                valueText = workouts.firstOrNull { it.workout.id == draft.workoutId }?.workout?.name ?: "Any workout",
                 options = listOf<WorkoutWithExercises?>(null) + workouts,
+                selected = workouts.firstOrNull { it.workout.id == draft.workoutId },
                 optionText = { it?.workout?.name ?: "Any workout" },
-                onSelect = { draft.workoutId = it?.workout?.id ?: RoutineEntity.ANY_WORKOUT }
+                onSelect = { draft.workoutId = it?.workout?.id ?: RoutineEntity.ANY_WORKOUT },
+                noneText = "Any workout",
+                info = "Which workout counts for this routine: a particular one, or any workout."
             )
         }
-        SectionTitle("Frequency")
-        DropdownField(
-            label = "",
-            valueText = draft.frequency.label,
+        ChoiceDropdown(
+            label = "Frequency",
             options = RoutineFrequency.entries,
+            selected = draft.frequency,
             optionText = { it.label },
-            onSelect = { f -> draft.retuned { draft.frequency = f } }
+            onSelect = { f -> draft.retuned { draft.frequency = f } },
+            info = "How often the routine is due: every day, on chosen weekdays, a number of times a week, or every few days, weeks or months."
         )
         when (draft.frequency) {
             RoutineFrequency.WEEKDAYS -> {
-                WeekdayPicker(mask = draft.weekdays, onChange = { draft.weekdays = it }, emptyMeansAll = false)
-                Hint(Weekdays.label(draft.weekdays))
+                WeekdayPicker(mask = draft.weekdays, onChange = { draft.weekdays = it }, emptyMeansAll = false, info = "The days of the week the routine is due.")
             }
             RoutineFrequency.PER_WEEK -> Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { draft.perWeek = (draft.perWeek - 1).coerceAtLeast(1) }, enabled = draft.perWeek > 1) {
@@ -315,14 +317,15 @@ private fun RoutineDetailsForm(draft: RoutineDraft, workouts: List<WorkoutWithEx
                         onSelect = { u -> draft.retuned { draft.everyUnit = u } },
                         modifier = Modifier.weight(1.3f)
                     )
+                    InfoButton(
+                        if (draft.everyUnit == RoutineUnit.HOURS && (draft.everyText.toIntOrNull() ?: 0) < 24) {
+                            "A day counts once you have checked in at least once; the button reads Done until the hours have passed."
+                        } else {
+                            "Check in once in every period; the button reads Done until the next period starts."
+                        },
+                        title = "Every", modifier = Modifier.size(48.dp)
+                    )
                 }
-                Hint(
-                    if (draft.everyUnit == RoutineUnit.HOURS && (draft.everyText.toIntOrNull() ?: 0) < 24) {
-                        "A day counts once you have checked in at least once; the button reads Done until the hours have passed."
-                    } else {
-                        "Check in once in every period; the button reads Done until the next period starts."
-                    }
-                )
             }
             RoutineFrequency.DAILY -> Unit
         }
@@ -333,19 +336,16 @@ private fun RoutineDetailsForm(draft: RoutineDraft, workouts: List<WorkoutWithEx
 @Composable
 private fun RoutineGoalsPage(draft: RoutineDraft, bottomPadding: Dp) {
     EditorColumn(bottomPadding) {
-        SectionTitle("Streak settings")
-        DropdownField(
-            label = "",
-            valueText = if (draft.trackAsStreak) draft.trackMode.label else StreakSettings.first().label,
+        ChoiceDropdown(
+            label = "Streak",
             options = StreakSettings,
+            selected = StreakSettings.first { it.mode == if (draft.trackAsStreak) draft.trackMode else null },
             optionText = { it.label },
             onSelect = { s ->
                 draft.trackAsStreak = s.mode != null
                 if (s.mode != null) draft.trackMode = s.mode
-            }
-        )
-        Hint(
-            when {
+            },
+            info = when {
                 !draft.trackAsStreak -> "The routine is not counted as a streak. Turning this off later deletes its streak history."
                 draft.trackMode == TrackMode.AUTO -> if (draft.type == RoutineType.CUSTOM) {
                     "Counts days you tick the routine off; a missed scheduled day breaks the streak."

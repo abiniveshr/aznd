@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -116,43 +117,35 @@ internal fun ColumnScope.CompareBody(
     val range = rangeState.range
     val colors = compareColors()
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        items(variables, key = { it.id }) { v ->
-            val on = v.id in picked
-            FilterChip(
-                selected = on,
-                enabled = on || picked.size < GraphCompare.MAX_SERIES,
-                onClick = {
-                    val next = if (on) picked - v.id else picked + v.id
-                    pickedKey = next.joinToString(ID_SEPARATOR)
-                    pairX = 0
-                    pairY = 1
-                },
-                label = { Text(v.label, color = if (on) colors[picked.indexOf(v.id).coerceIn(0, colors.lastIndex)] else Color.Unspecified) }
-            )
-        }
-    }
+    MultiChoiceDropdown(
+        label = "Compare",
+        options = variables,
+        selected = chosen.toSet(),
+        optionText = { it.label },
+        onChange = { next ->
+            // Ticked order = line colours; the set keeps the order things were ticked in.
+            pickedKey = next.map { it.id }.joinToString(ID_SEPARATOR)
+            pairX = 0
+            pairY = 1
+        },
+        info = "Tick two to ${GraphCompare.MAX_SERIES} things to draw against each other. Each line uses its own scale.",
+        maxSelected = GraphCompare.MAX_SERIES
+    )
 
     if (chosen.size < 2) {
-        Text(
-            "Pick at least two to compare.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        SupportingText("Tick one more.")
         return
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-        CompareView.entries.forEach { v ->
-            FilterChip(selected = v == view, onClick = { viewName = v.name }, label = { Text(v.label) })
+        Box(Modifier.weight(1f)) {
+            com.ashrdev.aznd.ui.settings.SegmentedChoice(CompareView.entries.map { it.label }, view.ordinal, label = "View") { viewName = CompareView.entries[it].name }
+        }
+        Box(Modifier.weight(1f)) {
+            com.ashrdev.aznd.ui.settings.SegmentedChoice(CompareBucket.entries.map { it.label }, bucket.ordinal, label = "Per") { bucketName = CompareBucket.entries[it].name }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-        GraphRangeButton(rangeState)
-        CompareBucket.entries.forEach { b ->
-            FilterChip(selected = b == bucket, onClick = { bucketName = b.name }, label = { Text(b.label) })
-        }
-    }
+    GraphRangeButton(rangeState)
 
     val start = remember(chosen, range, nowMs) { GraphCompare.windowStart(chosen, range, nowMs) }
     val table = remember(chosen, bucket, start) { GraphCompare.table(chosen, bucket, start) }
@@ -187,13 +180,6 @@ internal fun ColumnScope.CompareBody(
                 }
             }
             OverlayCanvas(table, colors, selected.coerceIn(0, table.rows.lastIndex), { selected = it }, chartModifier)
-            if (chosen.size > 2) {
-                Text(
-                    "Each line uses its own scale.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
         CompareView.SCATTER -> {
             val pairs = remember(table, x, y) { table.pairs(x, y) }

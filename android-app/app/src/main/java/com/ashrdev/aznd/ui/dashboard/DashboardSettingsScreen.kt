@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.dashboard
 
+import com.ashrdev.aznd.ui.common.ThemedMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -276,7 +276,7 @@ private fun PresetList(
                         IconButton(onClick = { menu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "More for ${p.name}")
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        ThemedMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Rename") },
                                 leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },

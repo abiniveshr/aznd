@@ -187,10 +187,7 @@ private fun SupplementDialog(
                     value = name, onValueChange = { name = it; error = null }, label = { Text("Name") },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
-                Text("Dose unit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    units.forEach { u -> FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) }) }
-                }
+                com.ashrdev.aznd.ui.common.ChoiceDropdown(label = "Dose unit", options = units, selected = unit, optionText = { it }, onSelect = { unit = it })
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = dose, onValueChange = { dose = it; error = null }, label = { Text("One dose ($unit)", maxLines = 1) },

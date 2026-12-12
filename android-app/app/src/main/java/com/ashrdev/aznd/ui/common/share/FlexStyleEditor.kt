@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +82,6 @@ import com.ashrdev.aznd.ui.common.SubPageBar
 import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.common.ChoiceDropdown
-import com.ashrdev.aznd.ui.common.CollapsibleCard
 import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.theme.Space
 import kotlinx.coroutines.CoroutineScope
@@ -409,49 +410,107 @@ internal fun FlexStyleEditor(
         BackHandler(enabled = hasSel) { clearSelection() }
         val bottom = padding.calculateBottomPadding()
         val bottomPx = with(LocalDensity.current) { bottom.roundToPx() }
-        Column(modifier = Modifier.fillMaxSize()) {
+        // Landscape: the poster on the left, the settings on the right (each its own pane); portrait: the poster over a pull-up panel.
+        val landscape = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+        val previewArea: @Composable () -> Unit = {
+            EditorPreviewArea(
+                frame = frame,
+                aspect = aspect,
+                onAspect = {
+                    aspect = it
+                    typeOverride = null
+                },
+                dark = dark,
+                onDark = { dark = it },
+                themed = draft.theme != null,
+                exportSize = exportSize,
+                onExportSize = { exportSize = !exportSize },
+                types = types,
+                onTypes = { typeOverride = it },
+                selTile = selTile,
+                selElement = selElement,
+                selBlockId = selBlockId,
+                dragging = dragging,
+                onDragging = { dragging = it },
+                onSelectTile = { pickTile(it) },
+                onSelectElement = { id, block -> pickElement(id, block) },
+                onClear = { clearSelection() },
+                onEditElement = { el -> edit(draft.withElement(el), true, false) },
+                onNudge = { dx, dy, centre ->
+                    val el = selElement
+                    val fr = frame
+                    if (el != null && fr != null) {
+                        val step = fr.plan.width * 0.01f
+                        styleEdNudge(el, fr, selBlockId, dx * step, dy * step, centre)?.let { edit(draft.withElement(it), true, false) }
+                    }
+                },
+                canUndo = history.canUndo,
+                canRedo = history.canRedo,
+                onUndo = { undo() },
+                onRedo = { redo() },
+                note = reason
+            )
+        }
+        val header: @Composable (Boolean) -> Unit = { handle ->
+            PanelHeader(
+                title = when {
+                    selElement != null -> "Decoration: " + styleEdTitle(selElement)
+                    selTile != null -> "Tile: ${selTile?.label.orEmpty()}"
+                    pagerState.currentPage == PAGE_THEME -> "Theme"
+                    pagerState.currentPage == PAGE_DECOS -> "Decorations"
+                    else -> "Text and style settings"
+                },
+                hasSelection = hasSel,
+                onDragStart = {
+                    posterOn = true
+                    bodyOn = true
+                    dragLevel = level.value
+                },
+                onDrag = { dy ->
+                    val from = dragLevel ?: level.value
+                    dragLevel = levelAt(heightAt(from) - dy)
+                },
+                onRelease = { v -> settlePanel(v) },
+                onDeselect = { clearSelection() },
+                handle = handle
+            )
+        }
+        val pages: @Composable (Modifier) -> Unit = { m ->
+            HorizontalPager(state = pagerState, modifier = m.fillMaxWidth()) { page ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(
+                            when (page) {
+                                PAGE_THEME -> themeScroll
+                                PAGE_DECOS -> decoScroll
+                                else -> textScroll
+                            }
+                        )
+                ) {
+                    when (page) {
+                        PAGE_THEME -> StyleEdThemePage(ctx)
+                        PAGE_DECOS -> StyleEdDecorationsPage(ctx)
+                        else -> StyleEdTextPage(ctx)
+                    }
+                    Spacer(modifier = Modifier.height(Space.xl))
+                }
+            }
+        }
+        if (landscape) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(0.46f).fillMaxHeight()) { previewArea() }
+                Column(modifier = Modifier.weight(0.54f).fillMaxHeight()) {
+                    header(false)
+                    pages(Modifier.weight(1f))
+                    Spacer(modifier = Modifier.height(bottom))
+                }
+            }
+        } else Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()) {
-                if (posterOn) {
-                    EditorPreviewArea(
-                        frame = frame,
-                        aspect = aspect,
-                        onAspect = {
-                            aspect = it
-                            typeOverride = null
-                        },
-                        dark = dark,
-                        onDark = { dark = it },
-                        themed = draft.theme != null,
-                        exportSize = exportSize,
-                        onExportSize = { exportSize = !exportSize },
-                        types = types,
-                        onTypes = { typeOverride = it },
-                        selTile = selTile,
-                        selElement = selElement,
-                        selBlockId = selBlockId,
-                        dragging = dragging,
-                        onDragging = { dragging = it },
-                        onSelectTile = { pickTile(it) },
-                        onSelectElement = { id, block -> pickElement(id, block) },
-                        onClear = { clearSelection() },
-                        onEditElement = { el -> edit(draft.withElement(el), true, false) },
-                        onNudge = { dx, dy, centre ->
-                            val el = selElement
-                            val fr = frame
-                            if (el != null && fr != null) {
-                                val step = fr.plan.width * 0.01f
-                                styleEdNudge(el, fr, selBlockId, dx * step, dy * step, centre)?.let { edit(draft.withElement(it), true, false) }
-                            }
-                        },
-                        canUndo = history.canUndo,
-                        canRedo = history.canRedo,
-                        onUndo = { undo() },
-                        onRedo = { redo() },
-                        note = reason
-                    )
-                }
+                if (posterOn) previewArea()
             }
             Column(
                 modifier = Modifier
@@ -459,7 +518,8 @@ internal fun FlexStyleEditor(
                     .layout { measurable, constraints ->
                         val total = (constraints.maxHeight - bottomPx).coerceAtLeast(0)
                         val collapsed = minOf((HANDLE_HEIGHT + HEADER_HEIGHT).roundToPx(), total)
-                        val half = max(collapsed, total / 2)
+                        // A bit under half: the poster is what is judged, the panel pulls up to full for the long pages.
+                        val half = max(collapsed, (total * 0.42f).roundToInt())
                         heights[0] = collapsed
                         heights[1] = half
                         heights[2] = total
@@ -470,51 +530,8 @@ internal fun FlexStyleEditor(
                         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                     }
             ) {
-                PanelHeader(
-                    title = when {
-                        selElement != null -> "Decoration: " + styleEdTitle(selElement)
-                        selTile != null -> "Tile: ${selTile?.label.orEmpty()}"
-                        pagerState.currentPage == PAGE_THEME -> "Theme"
-                        pagerState.currentPage == PAGE_DECOS -> "Decorations"
-                        else -> "Text and style settings"
-                    },
-                    hasSelection = hasSel,
-                    onDragStart = {
-                        posterOn = true
-                        bodyOn = true
-                        dragLevel = level.value
-                    },
-                    onDrag = { dy ->
-                        val from = dragLevel ?: level.value
-                        dragLevel = levelAt(heightAt(from) - dy)
-                    },
-                    onRelease = { v -> settlePanel(v) },
-                    onDeselect = { clearSelection() }
-                )
-                if (bodyOn) {
-                    HorizontalPager(state = pagerState, modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()) { page ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(
-                                    when (page) {
-                                        PAGE_THEME -> themeScroll
-                                        PAGE_DECOS -> decoScroll
-                                        else -> textScroll
-                                    }
-                                )
-                        ) {
-                            when (page) {
-                                PAGE_THEME -> StyleEdThemePage(ctx)
-                                PAGE_DECOS -> StyleEdDecorationsPage(ctx)
-                                else -> StyleEdTextPage(ctx)
-                            }
-                            Spacer(modifier = Modifier.height(Space.xl))
-                        }
-                    }
-                }
+                header(true)
+                if (bodyOn) pages(Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(bottom))
         }
@@ -568,32 +585,18 @@ private fun EditorPreviewArea(
     onRedo: () -> Unit,
     note: String?
 ) {
+    var optionsOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
+        // One slim row of controls keeps the poster as large as possible: the options open under it on demand.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Space.lg),
+                .padding(start = Space.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CollapsibleCard(
-                "Preview options",
-                aspectLabel(aspect) + " · " + (if (themed) "style's theme" else if (dark) "Dark" else "Light") + " · ${types.size} tiles",
-                key = "flexstyle-preview-options",
-                modifier = Modifier.weight(1f),
-                startOpen = false
-            ) {
-                ChoiceDropdown("Size", FlexAspect.entries, aspect, { aspectLabel(it) }, onAspect)
-                if (themed) {
-                    Text("Showing the style's theme", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    ChoiceDropdown("Look", listOf(true, false), dark, { if (it) "Dark" else "Light" }, onDark,
-                        info = "The sample poster's colours when the style has no theme of its own.")
-                }
-                MultiChoiceDropdown(
-                    "Tiles", FlexBlockType.entries, types, { it.label },
-                    { picked -> if (picked.isNotEmpty()) onTypes(picked) },
-                    info = "Which card types the sample poster shows."
-                )
+            TextButton(onClick = { optionsOpen = !optionsOpen }, modifier = Modifier.weight(1f)) {
+                Text("Preview options", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Icon(if (optionsOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
             }
             IconButton(onClick = onExportSize) {
                 Icon(
@@ -601,6 +604,29 @@ private fun EditorPreviewArea(
                     contentDescription = if (exportSize) "Fit to screen" else "Export size (pinch to zoom)"
                 )
             }
+        }
+        if (optionsOpen) Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 280.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Space.lg),
+            verticalArrangement = Arrangement.spacedBy(Space.xs)
+        ) {
+            ChoiceDropdown("Size", FlexAspect.entries, aspect, { aspectLabel(it) }, onAspect)
+            if (themed) {
+                Text("Showing the style's theme", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                ChoiceDropdown("Look", listOf(true, false), dark, { if (it) "Dark" else "Light" }, onDark,
+                    info = "The sample poster's colours when the style has no theme of its own.")
+            }
+            MultiChoiceDropdown(
+                "Tiles", FlexBlockType.entries, types, { it.label },
+                { picked -> if (picked.isNotEmpty()) onTypes(picked) },
+                info = "Which card types the sample poster shows."
+            )
+            val caption = listOfNotNull(frame?.let { "Preview ${it.plan.width.roundToInt()} x ${it.plan.height.roundToInt()}" }, note)
+            if (caption.isNotEmpty()) com.ashrdev.aznd.ui.common.MetaLine(*caption.toTypedArray(), modifier = Modifier.fillMaxWidth())
         }
 
         BoxWithConstraints(
@@ -662,14 +688,9 @@ private fun EditorPreviewArea(
             }
         }
 
-        val caption = listOfNotNull(
-            frame?.let { "Preview ${it.plan.width.roundToInt()} x ${it.plan.height.roundToInt()}" },
-            frame?.plan?.hidden?.takeIf { it.isNotEmpty() }?.let { "${it.size} tiles don't fit this size" },
-            note
-        )
-        if (caption.isNotEmpty()) {
+        frame?.plan?.hidden?.takeIf { it.isNotEmpty() }?.let { hidden ->
             com.ashrdev.aznd.ui.common.MetaLine(
-                *caption.toTypedArray(),
+                "${hidden.size} tiles don't fit this size",
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = Space.xs)
             )
         }
@@ -691,13 +712,15 @@ private fun PanelHeader(
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onRelease: (velocity: Float) -> Unit,
-    onDeselect: () -> Unit
+    onDeselect: () -> Unit,
+    /** False in the landscape side pane, where the panel does not resize: no pull tab. */
+    handle: Boolean = true
 ) {
     val latestDrag by rememberUpdatedState(onDrag)
     val pull = rememberDraggableState { dy -> latestDrag(dy) }
     Column {
         // Only the tab drags, so the header's button keeps plain taps.
-        Box(
+        if (handle) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(HANDLE_HEIGHT)

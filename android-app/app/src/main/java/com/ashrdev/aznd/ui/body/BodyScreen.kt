@@ -157,19 +157,9 @@ private fun StrengthPage(bottomPadding: Dp, onOpenMuscle: (Muscle) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "model") {
-            BodyModelPlaceholder(
-                title = "Strength",
-                detail = "Pick a body region, then a muscle, to open its stats."
-            )
+            BodyModelPlaceholder(title = "Strength")
         }
         item(key = "regions") { RegionDropdownGrid(regions) }
-        item(key = "hint") {
-            Text(
-                "Once the 3D model is in, tapping a muscle on it does the same as these dropdowns.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }
 

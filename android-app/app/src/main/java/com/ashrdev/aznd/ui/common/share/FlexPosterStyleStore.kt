@@ -151,7 +151,7 @@ class FlexPosterStyleStore(context: Context) {
 
     private fun read(): List<FlexPosterStyle> {
         val text = prefs.getString(KEY_STYLES, null) ?: return emptyList()
-        return runCatching {
+        val list = runCatching {
             val arr = JSONArray(text)
             buildList {
                 for (i in 0 until arr.length()) {
@@ -160,6 +160,12 @@ class FlexPosterStyleStore(context: Context) {
                 }
             }
         }.getOrDefault(emptyList())
+        // Old elements that Decor draws as well move over once (see FlexElementMigration); the result is stored, so it happens once.
+        val moved = list.toMutableList()
+        if (!runCatching { FlexElementMigration.run(appContext, moved) }.getOrDefault(false)) return list
+        write(moved)
+        moved.forEachIndexed { i, st -> if (st != list[i]) FlexPosterStyleRuntime.invalidate(st.id) }
+        return moved
     }
 
     private fun write(list: List<FlexPosterStyle>) {

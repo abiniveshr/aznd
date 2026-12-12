@@ -227,7 +227,6 @@ private fun HistoryCalendarPage(
                 StatTile(
                     label = "Average per week",
                     value = GraphWindow.formatValue(stats.sessionsPerWeek),
-                    supporting = "tap for graph",
                     modifier = tile.clickable { graphOpen = true }
                 )
             },

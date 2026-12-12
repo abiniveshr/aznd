@@ -32,7 +32,7 @@ fun BodyModelPlaceholder(
     title: String,
     modifier: Modifier = Modifier,
     detail: String? = null,
-    height: Dp = 220.dp
+    height: Dp = 150.dp
 ) {
     val figure = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     Card(modifier = modifier.fillMaxWidth()) {

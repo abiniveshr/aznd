@@ -60,6 +60,9 @@ import com.ashrdev.aznd.domain.streaks.todayKey
 import com.ashrdev.aznd.reminders.rememberNotificationPermission
 import com.ashrdev.aznd.ui.calendar.DayRangeDatePickerDialog
 import com.ashrdev.aznd.ui.calendar.latestFutureDay
+import com.ashrdev.aznd.ui.common.ChoiceDropdown
+import com.ashrdev.aznd.ui.common.InfoButton
+import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.common.rememberImagePicker
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
@@ -185,7 +188,6 @@ fun ImagesPage(
                 if (photoUri != null) TextButton(onClick = { onLogo(null) }) { Text("Remove logo") }
             }
         }
-        Hint("Both are optional. The banner sits at the top of the streak's page, the logo next to its name.")
     }
 }
 
@@ -212,24 +214,14 @@ fun DateButton(label: String, date: String, onDate: (String) -> Unit, modifier: 
 
 @Composable
 fun TrackModeOptions(selected: TrackMode, onSelect: (TrackMode) -> Unit) {
-    Column {
-        for (mode in TrackMode.entries) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectable(selected = mode == selected, onClick = { onSelect(mode) })
-                    .padding(vertical = Space.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(selected = mode == selected, onClick = { onSelect(mode) })
-                Spacer(Modifier.width(Space.sm))
-                Column(Modifier.weight(1f)) {
-                    Text(mode.label, style = MaterialTheme.typography.bodyLarge)
-                    Hint(mode.blurb)
-                }
-            }
-        }
-    }
+    ChoiceDropdown(
+        label = "Tracking",
+        options = TrackMode.entries,
+        selected = selected,
+        optionText = { it.label },
+        onSelect = onSelect,
+        info = TrackMode.entries.joinToString("\n\n") { it.label + ": " + it.blurb + "." }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -250,7 +242,6 @@ fun MilestonesEditor(milestones: SnapshotStateList<Int>, enabled: Boolean = true
             }
         ) { Text("Reset to default") }
     }
-    if (milestones.isEmpty()) Hint("No milestones. Add one below.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         milestones.forEach { days ->
             Surface(
@@ -312,10 +303,11 @@ fun NotificationsEditor(
     val ask = rememberNotificationPermission()
     SectionTitle("Notifications")
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f)) {
-            Text("Milestone alerts", style = MaterialTheme.typography.bodyLarge)
-            Hint(if (alertsAvailable) "A notification on the morning a milestone is reached" else "Needs streak tracking")
-        }
+        Text("Milestone alerts", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        InfoButton(
+            if (alertsAvailable) "A notification on the morning a milestone is reached." else "Needs streak tracking.",
+            title = "Milestone alerts", modifier = Modifier.size(48.dp)
+        )
         Switch(
             checked = milestoneAlerts && alertsAvailable,
             enabled = alertsAvailable,
@@ -328,14 +320,16 @@ fun NotificationsEditor(
     reminders.forEachIndexed { index, r ->
         ReminderRow(r, onRemove = { reminders.removeAt(index) })
     }
-    OutlinedButton(
-        onClick = {
-            reminders.add(ReminderDraft())
-            ask()
-        },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Add reminder") }
-    Hint(reminderHint)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(
+            onClick = {
+                reminders.add(ReminderDraft())
+                ask()
+            },
+            modifier = Modifier.weight(1f)
+        ) { Text("Add reminder") }
+        InfoButton(reminderHint, title = "Reminders", modifier = Modifier.size(48.dp))
+    }
 }
 
 @Composable
@@ -370,20 +364,20 @@ private fun ReminderRow(r: ReminderDraft, onRemove: () -> Unit) {
 }
 
 @Composable
-fun WeekdayPicker(mask: Int, onChange: (Int) -> Unit, emptyMeansAll: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.fillMaxWidth()) {
-        Weekdays.SHORT.forEachIndexed { i, label ->
-            val on = (emptyMeansAll && mask == 0) || mask and Weekdays.bit(i) != 0
-            FilterChip(
-                selected = on,
-                onClick = {
-                    val base = if (emptyMeansAll && mask == 0) Weekdays.ALL else mask
-                    val next = base xor Weekdays.bit(i)
-                    if (next != 0) onChange(if (emptyMeansAll && next == Weekdays.ALL) 0 else next)
-                },
-                label = { Text(label) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
+fun WeekdayPicker(mask: Int, onChange: (Int) -> Unit, emptyMeansAll: Boolean, modifier: Modifier = Modifier, info: String? = null) {
+    val days = Weekdays.NAMES.indices.toList()
+    val picked = days.filter { (emptyMeansAll && mask == 0) || mask and Weekdays.bit(it) != 0 }.toSet()
+    MultiChoiceDropdown(
+        label = "Days",
+        options = days,
+        selected = picked,
+        optionText = { Weekdays.NAMES[it] },
+        onChange = { next ->
+            val bits = next.fold(0) { acc, i -> acc or Weekdays.bit(i) }
+            onChange(if (emptyMeansAll && bits == Weekdays.ALL) 0 else bits)
+        },
+        modifier = modifier,
+        allText = "Every day",
+        info = info
+    )
 }

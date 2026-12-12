@@ -31,11 +31,12 @@ fun <T> DropdownField(
     optionText: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    buttonModifier: Modifier = Modifier
+    buttonModifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().then(buttonModifier)) {
+        OutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().then(buttonModifier)) {
             if (isLargeText() && label.isNotBlank()) {
                 // Large text: the label sits small above the value, so neither is cut and the value is not broken mid-way.
                 androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {

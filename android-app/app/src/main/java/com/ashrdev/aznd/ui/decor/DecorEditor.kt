@@ -131,7 +131,9 @@ fun DecorEditorScreen(onClose: () -> Unit, onHome: () -> Unit, onOpenSettings: (
     )
 
     ScreenScaffold(
-        title = working.name,
+        // A short title with the decor's own name under it: a long name stays whole at the largest text size (tap either to rename).
+        title = "Decor",
+        subtitle = working.name,
         onTitleClick = { renaming = true },
         onBack = { if (dirty) leaving = true else onClose() },
         onHome = onHome,
@@ -319,11 +321,15 @@ private fun PlacementPage(decor: Decor, sel: Decoration?, onSelect: (String) -> 
         CollapsibleCard("Placement", sel.anchor.label, key = "decor-place") {
             ChoiceDropdown("Anchor", DecorAnchor.entries, sel.anchor, { it.label }, { a -> edit(sel.id) { it.copy(anchor = a) } },
                 info = "Which edge, corner or the centre of the element the decoration is pinned to. Offset moves it from there.")
-            Pct("Offset across", sel.ox, -1f..1f, "dec-ox") { v -> edit(sel.id, "ox") { it.copy(ox = v) } }
-            Pct("Offset down", sel.oy, -1f..1f, "dec-oy") { v -> edit(sel.id, "oy") { it.copy(oy = v) } }
-            Pct("Width", sel.w, 0.02f..1.5f, "dec-w") { v -> edit(sel.id, "w") { it.copy(w = v) } }
+            if (sel.pxX) Px("Offset across", sel.ox, -1080f..1080f) { v -> edit(sel.id, "ox") { it.copy(ox = v) } }
+            else Pct("Offset across", sel.ox, -1f..1f, "dec-ox") { v -> edit(sel.id, "ox") { it.copy(ox = v) } }
+            if (sel.pxY) Px("Offset down", sel.oy, -1920f..1920f) { v -> edit(sel.id, "oy") { it.copy(oy = v) } }
+            else Pct("Offset down", sel.oy, -1f..1f, "dec-oy") { v -> edit(sel.id, "oy") { it.copy(oy = v) } }
+            if (sel.pxX) Px("Width", sel.w, 1f..1080f) { v -> edit(sel.id, "w") { it.copy(w = v) } }
+            else Pct("Width", sel.w, 0.02f..1.5f, "dec-w") { v -> edit(sel.id, "w") { it.copy(w = v) } }
             val stretch = sel.kind == DecorKind.SHAPE && (DecorShapes.byId(sel.content)?.aspect ?: 1f) == 0f
-            if (!sel.keepRatio || stretch) Pct(if (stretch && sel.keepRatio) "Thickness" else "Height", sel.h, 0.02f..1.5f, "dec-h") { v -> edit(sel.id, "h") { it.copy(h = v) } }
+            if (sel.pxY) Px("Height", sel.h, 1f..1920f) { v -> edit(sel.id, "h") { it.copy(h = v) } }
+            else if (!sel.keepRatio || stretch) Pct(if (stretch && sel.keepRatio) "Thickness" else "Height", sel.h, 0.02f..1.5f, "dec-h") { v -> edit(sel.id, "h") { it.copy(h = v) } }
             SwitchLine("Keep proportions", sel.keepRatio) { v -> edit(sel.id) { it.copy(keepRatio = v) } }
             Deg("Rotation", sel.rotation) { v -> edit(sel.id, "rot") { it.copy(rotation = v) } }
             Pct("Opacity", sel.opacity, 0f..1f, "dec-o") { v -> edit(sel.id, "op") { it.copy(opacity = v) } }
@@ -341,6 +347,16 @@ private fun Pct(label: String, value: Float, range: ClosedFloatingPointRange<Flo
         Text(label, Modifier.widthIn(min = 92.dp, max = 120.dp), maxLines = 2, style = MaterialTheme.typography.bodyMedium)
         Slider(value.coerceIn(range), { onChange((it * 100).roundToInt() / 100f) }, Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range)
         Text("${(value * 100).roundToInt()}%", Modifier.widthIn(min = 44.dp), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** A size or offset in card pixels (decorations made from a Flex style's old elements keep their pixel numbers). */
+@Composable
+private fun Px(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.widthIn(min = 92.dp, max = 120.dp), maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+        Slider(value.coerceIn(range), { onChange(it.roundToInt().toFloat()) }, Modifier.weight(1f).semantics { contentDescription = label }, valueRange = range)
+        Text("${value.roundToInt()} px", Modifier.widthIn(min = 56.dp), style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -366,7 +382,13 @@ private fun DragPreview(decor: Decor, sel: Decoration) {
                 .pointerInput(sel.id) {
                     detectDragGestures { change, drag ->
                         change.consume()
-                        if (size.width > 0 && size.height > 0) edit(sel.id, "drag") { it.copy(ox = it.ox + drag.x / size.width, oy = it.oy + drag.y / size.height) }
+                        if (size.width > 0 && size.height > 0) edit(sel.id, "drag") {
+                            // A pixel axis moves by card pixels (a Flex poster is 1080 wide), the others by shares of the element.
+                            it.copy(
+                                ox = it.ox + if (it.pxX) drag.x / size.width * 1080f else drag.x / size.width,
+                                oy = it.oy + if (it.pxY) drag.y / size.width * 1080f else drag.y / size.height
+                            )
+                        }
                     }
                 }
                 .drawWithContent {

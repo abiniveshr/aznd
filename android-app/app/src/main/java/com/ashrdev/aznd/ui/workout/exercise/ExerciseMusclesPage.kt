@@ -36,10 +36,7 @@ fun ExerciseMusclesPage(item: Exercise, bottomPadding: Dp) {
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "model") {
-            BodyModelPlaceholder(
-                title = "Active muscles",
-                detail = "${item.primaryMuscle.displayName()} highlighted as primary"
-            )
+            BodyModelPlaceholder(title = "Active muscles")
         }
         item(key = "type") {
             Text(
@@ -48,20 +45,8 @@ fun ExerciseMusclesPage(item: Exercise, bottomPadding: Dp) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        item(key = "primary-title") { Text("Primary muscle", style = MaterialTheme.typography.titleMedium) }
         item(key = "primary") { MuscleRow(item.primaryMuscle, primary = true) }
-        item(key = "secondary-title") { Text("Secondary muscles", style = MaterialTheme.typography.titleMedium) }
-        if (item.secondaryMuscles.isEmpty()) {
-            item(key = "secondary-none") {
-                Text(
-                    "None listed for this exercise.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            items(item.secondaryMuscles, key = { it.name }) { muscle -> MuscleRow(muscle, primary = false) }
-        }
+        items(item.secondaryMuscles, key = { it.name }) { muscle -> MuscleRow(muscle, primary = false) }
     }
 }
 
@@ -71,7 +56,7 @@ private fun MuscleRow(muscle: Muscle, primary: Boolean) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(Space.lg),
+                .padding(horizontal = Space.lg, vertical = Space.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(muscle.displayName(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

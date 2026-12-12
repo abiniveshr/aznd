@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.manage.LocalManageData
+import com.ashrdev.aznd.ui.decor.decorated
 import com.ashrdev.aznd.ui.theme.LocalAzndStyle
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeColor
@@ -295,7 +296,9 @@ private fun RailShell(
                 if (borderDp <= 0.dp) Modifier else Modifier.drawBehind {
                     drawLine(outline, Offset(borderDp.toPx() / 2f, 0f), Offset(borderDp.toPx() / 2f, size.height), borderDp.toPx())
                 }
-            ),
+            )
+            // The bottom bar's decorations stand on end along the rail's left edge.
+            .decorated(com.ashrdev.aznd.ui.decor.DecorTypes.BOTTOM_BAR, vertical = true),
         shape = shape,
         color = style.bottomBar,
         contentColor = style.onBottomBar,

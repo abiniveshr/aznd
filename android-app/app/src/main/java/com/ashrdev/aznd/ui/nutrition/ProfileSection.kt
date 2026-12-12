@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -18,12 +19,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.data.nutrition.NutritionTargetsStore
 import com.ashrdev.aznd.domain.nutrition.NutrientTargets
 import com.ashrdev.aznd.domain.nutrition.Sex
 import com.ashrdev.aznd.ui.components.Button
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedTextField
+import com.ashrdev.aznd.ui.common.ChoiceDropdown
+import com.ashrdev.aznd.ui.common.InfoButton
 import com.ashrdev.aznd.ui.theme.Space
 
 private const val MIN_BIRTH_YEAR = 1900
@@ -40,12 +44,15 @@ fun ProfileSection(targets: NutritionTargetsStore, onSaved: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Text("Sex", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    FilterChip(selected = sex == Sex.MALE, onClick = { sex = Sex.MALE }, label = { Text("Male") })
-                    FilterChip(selected = sex == Sex.FEMALE, onClick = { sex = Sex.FEMALE }, label = { Text("Female") })
-                    FilterChip(selected = sex == null, onClick = { sex = null }, label = { Text("Not set") })
-                }
+                ChoiceDropdown(
+                    label = "Sex",
+                    options = listOf(Sex.MALE, Sex.FEMALE, null),
+                    selected = sex,
+                    optionText = { when (it) { Sex.MALE -> "Male"; Sex.FEMALE -> "Female"; else -> "Not set" } },
+                    onSelect = { sex = it },
+                    noneText = "Not set",
+                    info = "Targets follow the US / Canada DRI for your sex and age. With no sex set, the higher of the two values is used."
+                )
                 OutlinedTextField(
                     value = year,
                     onValueChange = { year = it.filter(Char::isDigit).take(4); error = null },
@@ -55,21 +62,10 @@ fun ProfileSection(targets: NutritionTargetsStore, onSaved: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Vegetarian", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Raises the iron target by 80% and zinc by 50%.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Vegetarian", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    InfoButton("Raises the iron target by 80% and zinc by 50%.", title = "Vegetarian", modifier = Modifier.size(48.dp))
                     Switch(checked = vegetarian, onCheckedChange = { vegetarian = it })
                 }
-                Text(
-                    "Targets follow the US / Canada DRI for your sex and age. With no sex set, the higher of the two values is used.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         }

@@ -38,6 +38,9 @@ import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.theme.LocalAzndStyle
 import com.ashrdev.aznd.ui.theme.Space
+import com.ashrdev.aznd.ui.theme.ThemeColor
+import com.ashrdev.aznd.ui.theme.azndFill
+import com.ashrdev.aznd.ui.theme.borderColourOf
 import com.ashrdev.aznd.ui.theme.cornerExtraPad
 import com.ashrdev.aznd.ui.theme.cornerOf
 
@@ -48,17 +51,26 @@ import com.ashrdev.aznd.ui.theme.cornerOf
 @Composable
 fun ThemedMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val style = LocalAzndStyle.current
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(style.cornerOf(com.ashrdev.aznd.ui.theme.ShapeElement.DIALOG).dp)
-    val extra = cornerExtraPad(style.cornerOf(com.ashrdev.aznd.ui.theme.ShapeElement.DIALOG).dp)
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
-        shape = shape,
-        // A menu is its own window, outside the screen's pattern field: it takes the card's flat colour (the fill's representative).
-        containerColor = style.card.compositeOver(style.background),
-        border = if (style.cardBorder > 0.dp && !style.cardBorderLine) androidx.compose.foundation.BorderStroke(style.cardBorder, style.outline) else null,
-    ) {
-        Column(Modifier.padding(horizontal = extra, vertical = extra / 2)) { content() }
+    val corner = style.cornerOf(com.ashrdev.aznd.ui.theme.ShapeElement.DIALOG).dp
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
+    val extra = cornerExtraPad(corner)
+    // The menu is its own window: the opaque flat card colour sits under the card's fill (colour, gradient, pattern), which is painted
+    // across the whole menu, its own top and bottom padding included (the modifier of DropdownMenu sits outside that padding).
+    // A menu has no screen to span, so a screen-anchored gradient spans the menu instead.
+    androidx.compose.runtime.CompositionLocalProvider(com.ashrdev.aznd.ui.theme.LocalFillField provides androidx.compose.ui.unit.IntSize.Zero) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismissRequest,
+            modifier = Modifier.azndFill(style.fill(ThemeColor.CARD), shape),
+            shape = shape,
+            containerColor = style.card.compositeOver(style.background).copy(alpha = 1f),
+            border = if (style.cardBorder > 0.dp && !style.cardBorderLine) androidx.compose.foundation.BorderStroke(style.cardBorder, style.borderColourOf(com.ashrdev.aznd.ui.theme.ShapeElement.DIALOG)) else null,
+        ) {
+            val ink = style.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.DIALOG]?.textColor?.let { androidx.compose.ui.graphics.Color(it) }
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides (ink ?: androidx.compose.material3.LocalContentColor.current)
+            ) { Column(Modifier.padding(horizontal = extra, vertical = extra / 2)) { content() } }
+        }
     }
 }
 
@@ -78,7 +90,8 @@ fun <T> ChoiceDropdown(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     info: String? = null,
-    noneText: String = "Mixed"
+    noneText: String = "Mixed",
+    enabled: Boolean = true
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         DropdownField(
@@ -87,14 +100,15 @@ fun <T> ChoiceDropdown(
             options = options,
             optionText = optionText,
             onSelect = onSelect,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            enabled = enabled
         )
         PickerInfo(label, info)
     }
 }
 
 /**
- * The multi-select variant: checkboxes with an "All" item on top, the menu stays open while ticking, at least one stays ticked.
+ * The multi-select variant: checkboxes with an "All" item on top (none with [maxSelected], which also stops ticking past that many), the menu stays open while ticking, at least one stays ticked.
  * The field reads "All calendars" or "Year, Month". With [soloFromAll], tapping an item while everything is ticked picks just that one.
  */
 @Composable
@@ -107,25 +121,33 @@ fun <T> MultiChoiceDropdown(
     modifier: Modifier = Modifier,
     allText: String = "All",
     info: String? = null,
-    soloFromAll: Boolean = false
+    soloFromAll: Boolean = false,
+    maxSelected: Int? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val all = selected.size == options.size
-    val summary = if (all) allText else options.filter { it in selected }.joinToString(", ", transform = optionText)
+    val all = selected.size == options.size && maxSelected == null
+    val summary = if (selected.isEmpty()) "None" else if (all) allText else options.filter { it in selected }.joinToString(", ", transform = optionText)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("$label: $summary", modifier = Modifier.weight(1f), maxLines = if (isLargeText()) 2 else 1, overflow = TextOverflow.Ellipsis)
+                if (isLargeText()) {
+                    // Large text: the label sits small above the value, as in DropdownField.
+                    Column(Modifier.weight(1f)) {
+                        SupportingText(label)
+                        Text(summary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                } else Text("$label: $summary", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
             }
             ThemedMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(
+                if (maxSelected == null) DropdownMenuItem(
                     text = { Text("All") },
                     leadingIcon = { Checkbox(checked = all, onCheckedChange = null) },
                     onClick = { onChange(if (all) setOf(options.first()) else options.toSet()) }
                 )
                 options.forEach { o ->
                     DropdownMenuItem(
+                        enabled = maxSelected == null || o in selected || selected.size < maxSelected,
                         text = { Text(optionText(o)) },
                         leadingIcon = { Checkbox(checked = o in selected, onCheckedChange = null) },
                         onClick = {

@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.nutrition
 
+import com.ashrdev.aznd.ui.common.ThemedMenu
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
@@ -28,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -252,7 +252,7 @@ private fun MealRow(
                 modifier = Modifier.widthIn(min = 64.dp)
             )
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        ThemedMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Log again") }, onClick = { menu = false; onLogAgain(e) })
             DropdownMenuItem(
                 text = { Text("Delete", color = cs.error) },

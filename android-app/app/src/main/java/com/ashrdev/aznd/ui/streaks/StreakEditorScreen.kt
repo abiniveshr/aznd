@@ -104,7 +104,6 @@ private fun StreakDetailsForm(draft: StreakDraft, bottomPadding: Dp, onPickImage
             modifier = Modifier.fillMaxWidth()
         )
         DateButton("Start date", draft.startDate, onDate = { draft.startDate = it })
-        SectionTitle("Tracking")
         TrackModeOptions(selected = draft.trackMode, onSelect = { draft.trackMode = it })
     }
 }

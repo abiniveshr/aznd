@@ -356,37 +356,21 @@ private fun ExerciseFilterScreen(
                 }
 
                 if (showDataOption) {
-                    Text(
-                        "Data",
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs)
-                    )
-                    Row(Modifier.padding(horizontal = Space.lg, vertical = 0.dp)) {
-                        FilterChip(
-                            selected = onlyWithData,
-                            onClick = { onOnlyWithData(!onlyWithData) },
-                            label = { Text("Has data") }
-                        )
+                    Row(Modifier.padding(horizontal = Space.lg).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Only with data", modifier = Modifier.weight(1f))
+                        androidx.compose.material3.Switch(checked = onlyWithData, onCheckedChange = onOnlyWithData)
                     }
                 }
 
-                Text(
-                    "Type",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(horizontal = Space.lg, vertical = Space.xs)
+                com.ashrdev.aznd.ui.common.MultiChoiceDropdown(
+                    label = "Type",
+                    options = ExerciseType.entries.toList(),
+                    selected = types.ifEmpty { ExerciseType.entries.toSet() },
+                    optionText = { it.formLabel() },
+                    onChange = { next -> onTypes(if (next.size == ExerciseType.entries.size) emptySet() else next) },
+                    modifier = Modifier.padding(horizontal = Space.lg),
+                    allText = "All types"
                 )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Space.lg),
-                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
-                ) {
-                    items(ExerciseType.entries.toList(), key = { it.name }) { t ->
-                        FilterChip(
-                            selected = t in types,
-                            onClick = { onTypes(if (t in types) types - t else types + t) },
-                            label = { Text(t.formLabel()) }
-                        )
-                    }
-                }
 
                 Text(
                     if (muscles.isEmpty()) "Muscle" else "Muscle (${muscles.size})",

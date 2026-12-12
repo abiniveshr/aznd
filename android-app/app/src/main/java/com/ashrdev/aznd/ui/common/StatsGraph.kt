@@ -158,24 +158,26 @@ fun StatsGraph(
                 }
             } else if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
 
-            if (allModes.size > 1 && !(canCompare && comparing)) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    items(allModes, key = { it.id }) { m ->
-                        FilterChip(selected = m.id == mode.id, onClick = { modeId = m.id }, label = { Text(m.label) })
-                    }
-                    if (canCompare) {
-                        item(key = COMPARE_KEY) {
-                            FilterChip(selected = false, onClick = { comparing = true }, label = { Text("Compare") })
-                        }
-                    }
+            if (allModes.size > 1) {
+                // One compact dropdown for the graph's measure (and Compare); the range sits beside it.
+                val options = allModes.map { it.id } + if (canCompare) listOf(COMPARE_KEY) else emptyList()
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    ChoiceDropdown(
+                        label = "Graph",
+                        options = options,
+                        selected = if (canCompare && comparing) COMPARE_KEY else mode.id,
+                        optionText = { id -> if (id == COMPARE_KEY) "Compare" else allModes.first { it.id == id }.label },
+                        onSelect = { id -> if (id == COMPARE_KEY) comparing = true else { modeId = id; comparing = false } },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (showRangeControl && !(canCompare && comparing)) GraphRangeButton(rangeState, Modifier.weight(1f))
                 }
             }
             if (canCompare && comparing) {
-                FilterChip(selected = true, onClick = { comparing = false }, label = { Text("Compare") })
                 val first = if (mode.isMultiSeries) compareModes.first().id else mode.id
                 CompareBody(compareModes, nowMs, fillHeight, initial = listOf(first) + compareModes.map { it.id }.filter { it != first }.take(1))
             } else {
-                if (showRangeControl) GraphRangeButton(rangeState)
+                if (showRangeControl && allModes.size <= 1) GraphRangeButton(rangeState)
 
                 if (mode.isMultiSeries) {
                     MultiSeriesBody(mode, range, nowMs, fillHeight, windowOverride, showCoverageNote = showRangeControl && windowOverride == null)
@@ -261,25 +263,15 @@ internal fun EmptyGraph(message: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun GraphRangeButton(rangeState: GraphRangeState) {
-    var rangeMenu by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { rangeMenu = true }) {
-            Text(rangeState.range.label)
-            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-        }
-        DropdownMenu(expanded = rangeMenu, onDismissRequest = { rangeMenu = false }) {
-            GraphRange.entries.forEach { r ->
-                DropdownMenuItem(
-                    text = { Text(r.label) },
-                    onClick = {
-                        rangeMenu = false
-                        rangeState.select(r)
-                    }
-                )
-            }
-        }
-    }
+internal fun GraphRangeButton(rangeState: GraphRangeState, modifier: Modifier = Modifier) {
+    DropdownField(
+        label = "Range",
+        valueText = rangeState.range.label,
+        options = GraphRange.entries,
+        optionText = { it.label },
+        onSelect = { rangeState.select(it) },
+        modifier = modifier
+    )
 }
 
 @Composable

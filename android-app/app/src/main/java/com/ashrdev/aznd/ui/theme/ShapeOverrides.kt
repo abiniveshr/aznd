@@ -11,10 +11,10 @@ enum class ShapeElement(val label: String, val props: Set<ShapeProp>) {
     HIGHLIGHT("Highlight cards", ShapeProp.entries.toSet()),
     INNER("Inner cards", setOf(ShapeProp.CORNER, ShapeProp.BORDER, ShapeProp.OPACITY, ShapeProp.TEXT, ShapeProp.PADDING, ShapeProp.BORDER_COLOR)),
     BUTTON("Buttons", setOf(ShapeProp.CORNER, ShapeProp.BORDER, ShapeProp.LINE, ShapeProp.BORDER_COLOR, ShapeProp.TEXT_COLOR)),
-    FIELD("Text fields", setOf(ShapeProp.CORNER, ShapeProp.BORDER, ShapeProp.LINE)),
+    FIELD("Text fields", setOf(ShapeProp.CORNER, ShapeProp.BORDER, ShapeProp.LINE, ShapeProp.BORDER_COLOR, ShapeProp.TEXT_COLOR)),
     TOP_BAR("Top bar", setOf(ShapeProp.BORDER, ShapeProp.LINE, ShapeProp.BORDER_COLOR, ShapeProp.TEXT_COLOR)),
     BOTTOM_BAR("Bottom bar", setOf(ShapeProp.BORDER, ShapeProp.LINE, ShapeProp.BORDER_COLOR, ShapeProp.TEXT_COLOR)),
-    DIALOG("Dialogs and menus", setOf(ShapeProp.CORNER))
+    DIALOG("Dialogs and menus", setOf(ShapeProp.CORNER, ShapeProp.BORDER_COLOR, ShapeProp.TEXT_COLOR))
 }
 
 /**
@@ -99,6 +99,10 @@ fun ResolvedFill.withOpacity(opacity: Float?): ResolvedFill {
     fun a(argb: Int): Int = ((argb ushr 24) * opacity).toInt().coerceIn(0, 255) shl 24 or (argb and 0xFFFFFF)
     return ResolvedFill(base.copy(alpha = base.alpha * opacity), ThemeDerive.mapFill(style, ::a))
 }
+
+/** The border colour of [element]: its own override, else the theme's outline. */
+fun AzndStyle.borderColourOf(element: ShapeElement): androidx.compose.ui.graphics.Color =
+    shapes[element]?.borderColor?.let { androidx.compose.ui.graphics.Color(it) } ?: outline
 
 /** The shape settings of [element] with the theme-wide corner as the default. */
 fun AzndStyle.cornerOf(element: ShapeElement): Int = shapes[element]?.corner ?: cardCorner

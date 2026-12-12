@@ -41,7 +41,7 @@ import com.ashrdev.aznd.ui.theme.Space
 /**
  * The app's one date-range picker (state lives in [DateRangeState], see [rememberDateRangeState]).
  *
- *  - a chip row picks the kind: presets, one Month, one Year, or a Custom start and end
+ *  - a dropdown picks the kind: presets, one Month, one Year, or a Custom start and end
  *  - Month / Year / Custom reveal their own controls underneath
  *  - a caption spells out the exact span that is active
  *
@@ -57,15 +57,13 @@ fun DateRangeSelector(
     kinds: List<DateRangeKind> = DateRangeKind.entries
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            items(kinds, key = { it.name }) { kind ->
-                FilterChip(
-                    selected = state.kind == kind,
-                    onClick = { state.kind = kind },
-                    label = { Text(kind.label) }
-                )
-            }
-        }
+        ChoiceDropdown(
+            label = "Range",
+            options = kinds,
+            selected = state.kind,
+            optionText = { it.label },
+            onSelect = { state.kind = it }
+        )
 
         when (state.kind) {
             DateRangeKind.MONTH -> MonthStepper(state, availableMonths)

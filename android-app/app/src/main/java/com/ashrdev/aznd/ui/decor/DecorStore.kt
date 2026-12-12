@@ -121,6 +121,14 @@ object DecorStore {
         return d
     }
 
+    /** Stores [decor] as a saved decor of the person's (replacing the one with its id) without changing the active or the working decor. */
+    fun put(decor: Decor) {
+        val d = decor.copy(builtIn = false, updatedAt = System.currentTimeMillis())
+        _user.value = _user.value.filterNot { it.id == d.id } + d
+        rebuild(); refreshActive(); persist()
+        com.ashrdev.aznd.ui.common.share.FlexDecorBridge.changed()
+    }
+
     fun duplicate(id: String): Decor? = byId(id)?.let { copyOf(it, "${it.name} copy") }
 
     private var lastKey: String? = null

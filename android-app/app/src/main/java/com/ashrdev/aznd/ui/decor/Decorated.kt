@@ -59,7 +59,7 @@ fun currentDecor(): Decor = LocalDecorOverride.current ?: DecorStore.active.coll
  * their own and never cover the content next to the bar.
  */
 @Composable
-fun Modifier.decorated(type: String, corner: Dp = 0.dp, behind: Boolean = false, reserve: Boolean = false): Modifier {
+fun Modifier.decorated(type: String, corner: Dp = 0.dp, behind: Boolean = false, reserve: Boolean = false, vertical: Boolean = false): Modifier {
     val screen = currentScreenId()
     remember(screen, type) { DecorRegistry.record(screen, type) }
     val decor = currentDecor()
@@ -70,6 +70,19 @@ fun Modifier.decorated(type: String, corner: Dp = 0.dp, behind: Boolean = false,
     val env = rememberDecorEnv()
     val version = if (list.any { it.kind == DecorKind.IMAGE }) DecorImages.version.collectAsState().value else 0
     val cornerPx = with(androidx.compose.ui.platform.LocalDensity.current) { corner.toPx() }
+    if (vertical) return this.drawWithContent {
+        drawContent()
+        if (!behind) drawIntoCanvas {
+            val c = it.nativeCanvas
+            val sv = c.save()
+            // A bar of (rail height) x (rail width): its x runs up the rail, its y runs right from the rail's left edge.
+            c.translate(0f, size.height)
+            c.rotate(-90f)
+            DecorRender.draw(c, env, list, size.height, size.width, cornerPx)
+            c.restoreToCount(sv)
+        }
+        version.hashCode()
+    }
     val band = if (reserve && !behind) Modifier.layout { m, c ->
         val p = m.measure(c)
         var up = 0f; var down = 0f

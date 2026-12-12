@@ -40,7 +40,7 @@ import com.ashrdev.aznd.ui.common.rememberPhotoBitmap
 import com.ashrdev.aznd.ui.theme.Space
 
 private val BannerHeight = 200.dp
-private val PreviewHeight = 140.dp
+private val PreviewHeight = 96.dp
 
 /** Banner aspect for the image picker (the box above is a 16:9-ish wide rectangle). */
 const val STREAK_BANNER_WIDTH_PX = 1200
@@ -98,7 +98,7 @@ fun StreakBannerCard(
 @Composable
 fun StreakPreviewHeader(bannerUri: String?, photoUri: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
-        StreakBannerImage(bannerUri = bannerUri, height = PreviewHeight, modifier = Modifier.padding(bottom = Space.xxl))
+        StreakBannerImage(bannerUri = bannerUri, height = PreviewHeight, modifier = Modifier.padding(bottom = Space.xl))
         StreakLogo(
             photoUri = photoUri,
             size = 64.dp,

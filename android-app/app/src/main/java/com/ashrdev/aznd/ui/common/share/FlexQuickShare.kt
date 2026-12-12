@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ashrdev.aznd.ui.components.Button
+import com.ashrdev.aznd.ui.common.ChoiceDropdown
 import com.ashrdev.aznd.ui.theme.Space
 import kotlin.math.roundToInt
 
@@ -256,30 +257,16 @@ internal fun FlexQuickPage(
                 }
             }
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Space.lg),
-            horizontalArrangement = Arrangement.spacedBy(Space.sm)
-        ) {
-            sizes.forEach { option ->
-                FlexChip(
-                    selected = option == aspect,
-                    onClick = { onSize(option) },
-                    label = flexQuickSizeLabel(option),
-                    trailingIcon = if (option == suggestedAspect && option != aspect) {
-                        {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)
-                                    .semantics { contentDescription = "Fits this poster better" }
-                            )
-                        }
-                    } else null
-                )
-            }
+        // The poster size is one dropdown (a row of chips clipped on a narrow screen at a large text size); the size that fits the
+        // poster better says so in its entry.
+        Box(Modifier.padding(horizontal = Space.lg)) {
+            ChoiceDropdown(
+                label = "Size",
+                options = sizes,
+                selected = aspect,
+                optionText = { option -> flexQuickSizeLabel(option) + if (option == suggestedAspect && option != aspect) " · fits better" else "" },
+                onSelect = onSize
+            )
         }
         Button(
             onClick = onShare,

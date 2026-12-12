@@ -264,7 +264,6 @@ private fun StatsGrid(stats: HistoryStats, onOpenWeeklyGraph: () -> Unit) {
             StatTile(
                 label = "Sessions per week",
                 value = GraphWindow.formatValue(stats.sessionsPerWeek),
-                supporting = "tap for graph",
                 modifier = tile.clickable(onClick = onOpenWeeklyGraph)
             )
         },

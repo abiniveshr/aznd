@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
@@ -91,20 +92,23 @@ fun ExerciseHeaderPicker(
     selected: Exercise?,
     exercises: List<Exercise>,
     onPick: (Exercise) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badgeSize: androidx.compose.ui.unit.Dp = 44.dp,
+    showMuscles: Boolean = true,
+    showSwap: Boolean = true
 ) {
     var open by remember { mutableStateOf(false) }
     val openCustom = LocalOpenCustomExercise.current
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        if (selected != null) MuscleBadge(selected.primaryMuscle, selected.photoPath, size = 44.dp)
+        if (selected != null) MuscleBadge(selected.primaryMuscle, selected.photoPath, size = badgeSize)
         Column(Modifier.weight(1f).clickable { open = true }) {
-            Text(selected?.name ?: "Choose exercise", style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (selected != null) {
+            Text(selected?.name ?: "Choose exercise", style = MaterialTheme.typography.titleMedium, maxLines = if (showMuscles) 2 else if (showSwap) 2 else 3, overflow = TextOverflow.Ellipsis)
+            if (selected != null && showMuscles) {
                 val muscles = (listOf(selected.primaryMuscle) + selected.secondaryMuscles).take(3).joinToString(", ") { it.displayName() }
-                Text(muscles, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(muscles, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = { open = true }) { Icon(Icons.Default.SwapHoriz, contentDescription = "Change exercise") }
+        if (showSwap) IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.SwapHoriz, contentDescription = "Change exercise") }
     }
     if (open) {
         ExerciseSearchScreen(

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -207,28 +209,26 @@ private fun GoalSection(targets: NutritionTargetsStore, body: BodyInputs?, onSav
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Text("Macro targets", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Macro targets", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    com.ashrdev.aznd.ui.common.InfoButton("Leave all three empty for a 30 / 40 / 30 split of your target.", title = "Macro targets", modifier = Modifier.size(48.dp))
+                }
                 OutlinedTextField(value = protein, onValueChange = { protein = it.filter(Char::isDigit) }, label = { Text("Protein (g)") }, singleLine = true, keyboardOptions = numbers, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = carbs, onValueChange = { carbs = it.filter(Char::isDigit) }, label = { Text("Carbs (g)") }, singleLine = true, keyboardOptions = numbers, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = fat, onValueChange = { fat = it.filter(Char::isDigit) }, label = { Text("Fat (g)") }, singleLine = true, keyboardOptions = numbers, modifier = Modifier.fillMaxWidth())
-                Text(
-                    "Leave all three empty for a 30 / 40 / 30 split of your target.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Text("Goal bodyweight", style = MaterialTheme.typography.titleMedium)
-                if (weightKg == null || bodyFat == null) {
-                    Text(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Goal bodyweight", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (weightKg == null || bodyFat == null) com.ashrdev.aznd.ui.common.InfoButton(
                         "Log your bodyweight and body fat % on Body > Composition and the goal weight is estimated here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        title = "Goal bodyweight", modifier = Modifier.size(48.dp)
                     )
-                } else {
+                }
+                if (weightKg != null && bodyFat != null) {
                     Text(
                         "Now: ${n(weightKg)} kg at ${n(bodyFat)}% body fat, lean mass ${n(BodyStats.leanMassKg(weightKg, bodyFat))} kg.",
                         style = MaterialTheme.typography.bodyMedium
@@ -368,11 +368,7 @@ private fun AddIngredientCard(onAdd: (Ingredient, Map<String, Double>) -> Unit) 
                 singleLine = true, keyboardOptions = decimal, modifier = Modifier.fillMaxWidth()
             )
             CollapsibleArea("Add micronutrients", summary = filledAmounts(micros).size.takeIf { it > 0 }?.let { "$it filled" } ?: "") {
-                Text(
-                    "Amounts per 100 g. Only the ones you fill in are saved; the rest stay unknown.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                com.ashrdev.aznd.ui.common.SupportingText("Per 100 g; blanks stay unknown.")
                 NutrientAmountsEditor(micros)
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

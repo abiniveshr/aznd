@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.workout
 
+import com.ashrdev.aznd.ui.common.ThemedMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import com.ashrdev.aznd.ui.components.AlertDialog
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -360,7 +360,7 @@ private fun PresetMenu(onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: 
         IconButton(onClick = { open = true }) {
             Icon(Icons.Default.MoreVert, contentDescription = "More")
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ThemedMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Rename") }, onClick = { open = false; onRename() })
             DropdownMenuItem(text = { Text("Duplicate") }, onClick = { open = false; onDuplicate() })
             DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
@@ -425,7 +425,7 @@ private fun SplitPage(bottomPadding: Dp) {
             Icon(Icons.Default.ViewWeek, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Workout split", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Plan which workout goes on which day. Coming soon. A workout's stats are now on its own screen: open it and swipe right.",
+                "Coming soon",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

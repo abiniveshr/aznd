@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.ui.common.ChoiceDropdown
+import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.rememberImagePicker
 import com.ashrdev.aznd.ui.components.OutlinedButton
@@ -119,65 +121,47 @@ fun CustomExerciseFormScreen(
             )
             ErrorText(errors, FormError.NAME_BLANK, FormError.NAME_TAKEN)
 
-            Section("Type")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                ExerciseType.entries.forEach { t ->
-                    FilterChip(
-                        selected = form.type == t,
-                        onClick = { viewModel.update { it.withType(t) } },
-                        enabled = !typeLocked,
-                        label = { Text(t.formLabel()) }
-                    )
-                }
-            }
+            ChoiceDropdown(
+                label = "Type",
+                options = ExerciseType.entries,
+                selected = form.type,
+                optionText = { it.formLabel() },
+                onSelect = { t -> viewModel.update { it.withType(t) } },
+                enabled = !typeLocked,
+                noneText = "Choose",
+                info = if (typeLocked) "Type can't be changed because this exercise is already used in a workout or in your history." else "How the exercise is logged: weight, bodyweight, assisted or timed."
+            )
             ErrorText(errors, FormError.TYPE_MISSING)
-            if (typeLocked) {
-                Text(
-                    "Type can't be changed because this exercise is already used in a workout or in your history.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
-            Section("Muscles (first = primary)")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Muscle groups: ${form.muscles.size} of ${form.maxMuscles} max",
-                    style = MaterialTheme.typography.bodyLarge,
+            MultiChoiceDropdown(
+                label = "Muscles",
+                options = Muscle.entries,
+                selected = form.muscles.toSet(),
+                optionText = { it.name.lowercase().replace('_', ' ').replaceFirstChar { c -> c.uppercase() } },
+                onChange = { next ->
+                    val now = form.muscles.toSet()
+                    viewModel.update { f -> (next - now).fold((now - next).fold(f) { acc, m -> acc.toggleMuscle(m) }) { acc, m -> acc.toggleMuscle(m) } }
+                },
+                info = "The first muscle you tick is the primary one (change it in Primary). Up to the number in Max can be listed.",
+                maxSelected = form.maxMuscles
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                if (form.muscles.size > 1) ChoiceDropdown(
+                    label = "Primary",
+                    options = form.muscles,
+                    selected = form.primary,
+                    optionText = { it.name.lowercase().replace('_', ' ').replaceFirstChar { c -> c.uppercase() } },
+                    onSelect = { m -> viewModel.update { it.makePrimary(m) } },
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(
-                    onClick = { viewModel.update { it.withMaxMuscles(it.maxMuscles - 1) } },
-                    enabled = form.maxMuscles > 1
-                ) { Icon(Icons.Default.Remove, contentDescription = "Allow fewer muscles") }
-                IconButton(
-                    onClick = { viewModel.update { it.withMaxMuscles(it.maxMuscles + 1) } },
-                    enabled = form.maxMuscles < Muscle.COUNT
-                ) { Icon(Icons.Default.Add, contentDescription = "Allow more muscles") }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Muscle.entries.forEach { m ->
-                    FilterChip(
-                        selected = m in form.muscles,
-                        onClick = { viewModel.update { it.toggleMuscle(m) } },
-                        label = { Text(m.name.lowercase().replace('_', ' ')) }
-                    )
-                }
-            }
-            form.muscles.forEachIndexed { index, m ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { viewModel.update { it.makePrimary(m) } }) {
-                        Icon(
-                            if (index == 0) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = if (index == 0) "Primary muscle" else "Make primary",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Text(
-                        text = m.name.lowercase().replace('_', ' ') + if (index == 0) "  (primary)" else "",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
+                ChoiceDropdown(
+                    label = "Max muscles",
+                    options = (1..Muscle.COUNT).toList(),
+                    selected = form.maxMuscles,
+                    optionText = { it.toString() },
+                    onSelect = { n -> viewModel.update { it.withMaxMuscles(n) } },
+                    modifier = Modifier.weight(1f)
+                )
             }
             ErrorText(errors, FormError.NO_PRIMARY)
 

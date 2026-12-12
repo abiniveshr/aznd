@@ -63,8 +63,7 @@ fun LazyListScope.compositionSection(
     if (weightList.isEmpty()) {
         item(key = "weight-empty") {
             Text(
-                "Log your first weight above. New workouts use your latest weight for bodyweight " +
-                    "exercises (75 kg is the default place holder).",
+                "No weight logged yet",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

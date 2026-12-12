@@ -57,7 +57,8 @@ fun StatTile(
                 style = MaterialTheme.typography.titleLarge,
                 smaller = MaterialTheme.typography.titleMedium,
                 color = valueColor,
-                textAlign = align
+                textAlign = align,
+                wrapLines = if (value.firstOrNull()?.isLetter() == true) 2 else 1
             )
             if (supporting != null) {
                 Text(
@@ -73,7 +74,7 @@ fun StatTile(
     }
     if (container) {
         Card(modifier = merged) {
-            content(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = Space.lg, vertical = Space.lg))
+            content(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = Space.lg, vertical = if (com.ashrdev.aznd.ui.common.isLargeText()) Space.md else Space.lg))
         }
     } else {
         content(merged)

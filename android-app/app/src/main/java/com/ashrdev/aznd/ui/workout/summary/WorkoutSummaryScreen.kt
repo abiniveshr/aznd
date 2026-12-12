@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.workout.summary
 
+import com.ashrdev.aznd.ui.common.ThemedMenu
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -267,7 +267,7 @@ private fun SummaryContent(
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "More")
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    ThemedMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (data.canUpdatePreset) {
                             DropdownMenuItem(
                                 text = { Text("Update preset to this session") },

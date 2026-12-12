@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.body
 
+import com.ashrdev.aznd.ui.common.ThemedMenu
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -62,7 +62,7 @@ private fun RegionDropdown(region: ModelRegion, modifier: Modifier) {
             Text(region.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ThemedMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             region.entries.forEach { entry ->
                 DropdownMenuItem(
                     text = { Text(entry.label) },

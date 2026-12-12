@@ -101,6 +101,7 @@ private fun ScopeLookCards(scope: Set<EditScope>) {
                     ShapeElement.HIGHLIGHT -> style.onHighlight
                     ShapeElement.BUTTON -> style.onButton
                     ShapeElement.TOP_BAR -> style.onTopBar
+                    ShapeElement.FIELD, ShapeElement.DIALOG -> androidx.compose.material3.MaterialTheme.colorScheme.onSurface
                     else -> style.onBottomBar
                 }
                 ScopeColourRow(
@@ -112,7 +113,7 @@ private fun ScopeLookCards(scope: Set<EditScope>) {
         }
     }
     if (EditScope.INNER in scope) InnerCardColourCard()
-    if (EditScope.FIELD in scope) SupportingText("Text fields use the Cards fill. Change it under Cards; the field's border is on the Shape page.", maxLines = 6)
+    if (EditScope.FIELD in scope) SupportingText("Text fields use the Cards fill. Change it under Cards; the field's border width is on the Shape page.", maxLines = 6)
     if (EditScope.DIALOG in scope) SupportingText("Dialogs and menus use the Cards fill. Change it under Cards; their corner is on the Shape page.", maxLines = 6)
     if (EditScope.CALENDARS in scope || EditScope.GRAPHS in scope) SupportingText("${listOf(EditScope.CALENDARS, EditScope.GRAPHS).filter { it in scope }.toSet().names} take their colours from the Details page.", maxLines = 6)
 }

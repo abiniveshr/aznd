@@ -207,7 +207,7 @@ fun AppearanceThemePage(bottomPadding: Dp, showDecor: Boolean, onEdit: (EditorTa
         Column(Modifier.padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Text(working.name, style = MaterialTheme.typography.titleMedium)
             if (working.kind == ThemeKind.WALLPAPER) {
-                Text("Colours come from your wallpaper; pick another theme to edit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Colours come from your wallpaper. Each element below can still be edited (shape, border, details): Edit makes a copy first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 com.ashrdev.aznd.ui.components.Button(
                     onClick = { edit(EditorTarget()) },
@@ -217,7 +217,7 @@ fun AppearanceThemePage(bottomPadding: Dp, showDecor: Boolean, onEdit: (EditorTa
         }
         Column(Modifier.padding(horizontal = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.lg)) {
             SectionTitle("Elements")
-            ThemeElementPreviews(showDecor, onEdit = if (working.kind == ThemeKind.WALLPAPER) null else ({ edit(it) }))
+            ThemeElementPreviews(showDecor, onEdit = { edit(it) })
         }
     }
 }

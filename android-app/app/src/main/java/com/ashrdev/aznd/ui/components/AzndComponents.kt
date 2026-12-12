@@ -3,6 +3,7 @@ package com.ashrdev.aznd.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -247,13 +248,13 @@ fun OutlinedTextField(
     }
 
     val colors = if (width > 0.dp) {
-        OutlinedTextFieldDefaults.colors()
+        fieldColors(style)
     } else {
-        OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Color.Transparent,
-            unfocusedBorderColor = Color.Transparent,
-            disabledBorderColor = Color.Transparent,
-            errorBorderColor = Color.Transparent,
+        fieldColors(style).copy(
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
             focusedContainerColor = style.card,
             unfocusedContainerColor = style.card
         )
@@ -270,6 +271,21 @@ fun OutlinedTextField(
         trailingIcon = trailingIcon,
         shape = shape,
         colors = colors
+    )
+}
+
+/** Material's field colours with the theme's own border colour and text colour for fields (Text fields in the theme editor) where it sets them. */
+@Composable
+private fun fieldColors(style: AzndStyle): TextFieldColors {
+    val ov = style.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.FIELD]
+    val base = OutlinedTextFieldDefaults.colors()
+    val border = ov?.borderColor?.let { Color(it) }
+    val text = ov?.textColor?.let { Color(it) }
+    return base.copy(
+        focusedIndicatorColor = border ?: base.focusedIndicatorColor,
+        unfocusedIndicatorColor = border ?: base.unfocusedIndicatorColor,
+        focusedTextColor = text ?: base.focusedTextColor,
+        unfocusedTextColor = text ?: base.unfocusedTextColor
     )
 }
 
@@ -296,17 +312,19 @@ private fun CustomOutlinedField(
     val interactionSource = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     val noBorder = borderWidth <= 0.dp
+    val style = LocalAzndStyle.current
     val colors: TextFieldColors = if (noBorder) {
-        OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Color.Transparent,
-            unfocusedBorderColor = Color.Transparent,
-            disabledBorderColor = Color.Transparent,
-            errorBorderColor = Color.Transparent
+        fieldColors(style).copy(
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent
         )
     } else {
-        OutlinedTextFieldDefaults.colors()
+        fieldColors(style)
     }
-    val textColor = if (textStyle.color != Color.Unspecified) textStyle.color else scheme.onSurface
+    val own = style.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.FIELD]?.textColor?.let { Color(it) }
+    val textColor = own ?: if (textStyle.color != Color.Unspecified) textStyle.color else scheme.onSurface
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -375,7 +393,14 @@ fun AlertDialog(
     text: @Composable (() -> Unit)? = null,
     properties: DialogProperties = DialogProperties()
 ) {
-    val fill = LocalAzndStyle.current.fill(ThemeColor.CARD)
+    val azStyle = LocalAzndStyle.current
+    val fill = azStyle.fill(ThemeColor.CARD)
+    val dialogOv = azStyle.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.DIALOG]
+    // A border colour set for dialogs draws a frame at the cards' border width (1 dp when cards have none).
+    val frame = dialogOv?.borderColor?.let { c ->
+        Modifier.border(azStyle.cardBorder.coerceAtLeast(1.dp), Color(c), AlertDialogDefaults.shape)
+    } ?: Modifier
+    val ink = dialogOv?.textColor?.let { Color(it) }
     // Dialog corners are the large shape; its content gets the room a strong rounding needs.
     val extra = com.ashrdev.aznd.ui.theme.cornerExtraPad((LocalAzndStyle.current.cardCorner * 1.33f).dp, basePad = 16.dp)
     fun pad(c: @Composable (() -> Unit)?): @Composable (() -> Unit)? =
@@ -388,10 +413,12 @@ fun AlertDialog(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = confirmButton,
-            modifier = modifier,
+            modifier = modifier.then(frame),
             dismissButton = dismissButton,
             title = title,
             text = text,
+            titleContentColor = ink ?: AlertDialogDefaults.titleContentColor,
+            textContentColor = ink ?: AlertDialogDefaults.textContentColor,
             properties = properties
         )
     } else {
@@ -399,10 +426,12 @@ fun AlertDialog(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = confirmButton,
-            modifier = modifier.azndFill(fill, shape),
+            modifier = modifier.then(frame).azndFill(fill, shape),
             dismissButton = dismissButton,
             title = title,
             text = text,
+            titleContentColor = ink ?: AlertDialogDefaults.titleContentColor,
+            textContentColor = ink ?: AlertDialogDefaults.textContentColor,
             shape = shape,
             containerColor = Color.Transparent,
             properties = properties

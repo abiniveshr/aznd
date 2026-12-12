@@ -276,25 +276,21 @@ internal fun GraphSettingsDialog(
             info = "The days the graph and the four tiles cover. A preset is the app-wide range, shared with every graph in the app. " +
                 "Custom is a range of your own for this page only; choosing a preset switches back to the app-wide range."
         ) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                GraphRange.entries.forEach { r ->
-                    FilterChip(
-                        selected = !customOn && rangeState.range == r,
-                        onClick = {
-                            rangeState.select(r)
-                            statsPrefs.stopUsingCustom()
-                        },
-                        label = { Text(r.label) }
-                    )
-                }
-                FilterChip(
-                    selected = customOn,
-                    onClick = {
+            com.ashrdev.aznd.ui.common.ChoiceDropdown(
+                label = "Range",
+                options = GraphRange.entries.map { it.label } + "Custom",
+                selected = if (customOn) "Custom" else rangeState.range.label,
+                optionText = { it },
+                onSelect = { picked ->
+                    val r = GraphRange.entries.firstOrNull { it.label == picked }
+                    if (r != null) {
+                        rangeState.select(r)
+                        statsPrefs.stopUsingCustom()
+                    } else {
                         statsPrefs.saveCustomRange(dayKeyToMs(dateState.customStart), dayKeyToMs(dateState.customEnd), true)
-                    },
-                    label = { Text("Custom") }
-                )
-            }
+                    }
+                }
+            )
             if (customOn) CustomRangeRow(dateState)
         }
         if (view == NutritionView.MICROS || view == NutritionView.OTHER) {

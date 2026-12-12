@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.ashrdev.aznd.ui.common.ChoiceDropdown
 import com.ashrdev.aznd.ui.theme.Space
 
 /** The chips above the Presets list: everything, the assigned presets, one screen's, the person's own. */
@@ -133,19 +134,13 @@ internal fun FlexPresetsPage(
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
         item(key = "filters") {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(Space.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(PresetFilter.entries.toList(), key = { it.name }) { f ->
-                    FilterChip(
-                        selected = f == filter,
-                        onClick = { filterAt = f.ordinal },
-                        label = { Text(f.label) }
-                    )
-                }
-            }
+            ChoiceDropdown(
+                label = "Show",
+                options = PresetFilter.entries.toList(),
+                selected = filter,
+                optionText = { it.label },
+                onSelect = { filterAt = it.ordinal }
+            )
         }
         shown.inGroups().forEach { (group, list) ->
             item(key = "g:${group.name}") { FlexPresetGroupHeader(group) }

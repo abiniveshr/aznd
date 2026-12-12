@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.workout.builder
 
+import com.ashrdev.aznd.ui.common.ThemedMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,8 +60,7 @@ import com.ashrdev.aznd.domain.workout.formatTarget
 import com.ashrdev.aznd.domain.workout.setLabels
 import com.ashrdev.aznd.ui.workout.ConnectorInfo
 import com.ashrdev.aznd.ui.workout.connectorInfo
-import com.ashrdev.aznd.ui.workout.exercise.ExercisePicker
-import com.ashrdev.aznd.ui.workout.exercise.MuscleBadge
+import com.ashrdev.aznd.ui.workout.exercise.ExerciseHeaderPicker
 import com.ashrdev.aznd.ui.workout.treeConnector
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.common.ExpandableContent
@@ -115,16 +114,12 @@ fun LazyListScope.builderItems(
         }
     }
     item(key = "add-exercise") {
-        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            OutlinedButton(onClick = onAddExercise, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = onAddExercise, modifier = Modifier.weight(1f)) {
                 Text("Add exercise")
             }
             if (reorder != null && state.cards.size > 1) {
-                Text(
-                    "Hold an exercise and drag it to reorder",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                com.ashrdev.aznd.ui.common.InfoButton("Hold an exercise and drag it to reorder, or drag its handle.", title = "Reorder", modifier = Modifier.size(48.dp))
             }
         }
     }
@@ -146,7 +141,6 @@ private fun ExerciseCard(
     val exercise = card.exerciseId?.let { byId[it] }
     var collapsed by rememberSaveable(first.id) { mutableStateOf(false) }
     val chevron = rememberChevronRotation(!collapsed)
-    val tight = com.ashrdev.aznd.ui.common.isTight()
     Card(modifier = Modifier.fillMaxWidth().then(dragModifier)) {
         Column(modifier = Modifier.padding(Space.lg)) {
             Row(
@@ -154,14 +148,14 @@ private fun ExerciseCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)
             ) {
-                if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath)
-                // Tight (large text or a narrow window): the name field gets the full width on its own line under the badge and the buttons.
-                if (!tight) ExercisePicker(
+                ExerciseHeaderPicker(
                     selected = exercise,
                     exercises = all,
                     onPick = { actions.onPickCardExercise(first.id, it.id) },
-                    modifier = Modifier.weight(1f)
-                ) else Spacer(Modifier.weight(1f))
+                    modifier = Modifier.weight(1f),
+                    showMuscles = !com.ashrdev.aznd.ui.common.isLargeText(),
+                    showSwap = !com.ashrdev.aznd.ui.common.isLargeText()
+                )
                 if (card.exerciseId != null) {
                     Icon(
                         Icons.Default.ExpandMore,
@@ -185,12 +179,6 @@ private fun ExerciseCard(
                     }
                 }
             }
-            if (tight) ExercisePicker(
-                selected = exercise,
-                exercises = all,
-                onPick = { actions.onPickCardExercise(first.id, it.id) },
-                modifier = Modifier.fillMaxWidth().padding(top = Space.sm)
-            )
             if (card.exerciseId != null) {
                 ExpandableContent(expanded = collapsed) {
                     Text(
@@ -255,13 +243,13 @@ private fun SetRowLine(
         if (row.kind == SetKind.SUPERSET) {
             // A superset part has its own exercise dropdown (closed until tapped).
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                if (exercise != null) MuscleBadge(exercise.primaryMuscle, exercise.photoPath, size = 28.dp)
-                ExercisePicker(
+                ExerciseHeaderPicker(
                     selected = exercise,
                     exercises = all,
                     onPick = { actions.onPickRowExercise(row.id, it.id) },
                     modifier = Modifier.weight(1f),
-                    label = "Superset exercise"
+                    badgeSize = 28.dp,
+                    showMuscles = false
                 )
             }
         }
@@ -332,7 +320,7 @@ private fun RowMenu(row: SetRow, onDuplicate: () -> Unit, onDelete: () -> Unit, 
         IconButton(onClick = { open = true }, modifier = Modifier.size(SmallIcon)) {
             Icon(Icons.Default.MoreVert, contentDescription = "More")
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ThemedMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Duplicate") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { open = false; onDuplicate() })
             DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { open = false; onDelete() })
             DropdownMenuItem(text = { Text("Superset") }, onClick = { open = false; onSuperset() })

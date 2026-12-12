@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -143,7 +142,7 @@ fun FontPicker(
                 )
                 Icon(Icons.Default.ArrowDropDown, contentDescription = null)
             }
-            DropdownMenu(expanded = open, onDismissRequest = { close() }) {
+            ThemedMenu(expanded = open, onDismissRequest = { close() }) {
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                 Column(modifier = Modifier.widthIn(min = 240.dp)) {
                     Row(

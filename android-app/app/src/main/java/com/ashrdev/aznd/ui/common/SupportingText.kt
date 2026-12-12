@@ -42,7 +42,7 @@ fun MetaLine(vararg parts: String, modifier: Modifier = Modifier, color: Color =
 
 /**
  * A value that must stay whole ("9600 kg", "1,250 kcal"): one line at [style]; if it does not fit it drops to [smaller], and
- * only then ends in an ellipsis. Stops a number and its unit being torn onto two lines.
+ * only then ends in an ellipsis (or, with [wrapLines] above 1, wraps). Stops a number and its unit being torn onto two lines.
  */
 @Composable
 fun FitValueText(
@@ -51,12 +51,17 @@ fun FitValueText(
     smaller: androidx.compose.ui.text.TextStyle,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
-    textAlign: androidx.compose.ui.text.style.TextAlign? = null
+    textAlign: androidx.compose.ui.text.style.TextAlign? = null,
+    wrapLines: Int = 1
 ) {
     var small by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableStateOf(false) }
+    // A name (not a number) may take [wrapLines] lines once the smaller style still does not fit, before it ends in an ellipsis.
+    var wrap by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableStateOf(false) }
     Text(
         text, modifier, color = color, textAlign = textAlign, style = if (small) smaller else style,
-        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (it.hasVisualOverflow && !small) small = true }
+        maxLines = if (wrap) wrapLines else 1, softWrap = wrap, overflow = TextOverflow.Ellipsis,
+        onTextLayout = {
+            if (it.hasVisualOverflow) { if (!small) small = true else if (wrapLines > 1 && !wrap) wrap = true }
+        }
     )
 }
