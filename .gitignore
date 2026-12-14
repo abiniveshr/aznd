@@ -41,3 +41,8 @@ local.properties
 *.log
 TODO.md
 aznd.zip
+
+# Android Studio: share only code style and inspection settings
+**/.idea/*
+!**/.idea/codeStyles/
+!**/.idea/inspectionProfiles/
