@@ -1,6 +1,43 @@
+# ---- Build output (Gradle, Kotlin, Android, Xcode) ----
 build/
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+DerivedData/
+# Xcode project is generated from iosApp/project.yml by XcodeGen
+iosApp/aznd.xcodeproj/
+xcuserdata/
+*.xcuserstate
+
+# ---- Built apps ----
+*.apk
+*.aab
+*.ipa
+
+# ---- Machine-specific config and secrets ----
+local.properties
+*.jks
+*.keystore
+.env
+
+# ---- IDE and OS files ----
+*.iml
+**/.idea/workspace.xml
+**/.idea/shelf/
+**/.idea/caches/
+**/.idea/libraries/
+**/.idea/modules.xml
+**/.idea/navEditor.xml
+**/.idea/assetWizardSettings.xml
+**/.idea/deviceManager.xml
+**/.idea/deploymentTargetSelector.xml
+.vscode/
+.DS_Store
+
+# ---- Kept from the previous .gitignore ----
 *.o
 *.log
-.vscode/
 TODO.md
 aznd.zip

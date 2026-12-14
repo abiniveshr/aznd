@@ -1,6 +1,7 @@
 # Builds the app for every target. App builds only: no screenshot harness and no Appetize upload
 # (browser iOS testing is set up separately when needed).
-# - android-and-desktop: Android APK, Linux .deb and portable folder, shared-code tests.
+# - android-and-desktop: Android debug APK (+ signed release APK when the key secrets exist), Linux .deb
+#   and portable folder, shared-code tests.
 # - ios: an unsigned .ipa for sideloading (SideStore / Impactor sign it on install). See docs/IOS_SIDELOAD.md.
 name: build
 
@@ -13,6 +14,9 @@ on:
 jobs:
   android-and-desktop:
     runs-on: ubuntu-latest
+    env:
+      # Secrets are not available in `if:` directly, and not at all on pull requests from forks.
+      HAS_RELEASE_KEY: ${{ secrets.AZND_KEYSTORE_BASE64 != '' }}
     defaults:
       run:
         working-directory: android-app
@@ -34,6 +38,23 @@ jobs:
         with:
           name: aznd-debug-apk
           path: android-app/androidApp/build/outputs/apk/debug/*.apk
+      - name: Signed release APK (only when the release key secrets are set; see docs/SIGNING.md)
+        if: env.HAS_RELEASE_KEY == 'true'
+        env:
+          AZND_KEYSTORE_BASE64: ${{ secrets.AZND_KEYSTORE_BASE64 }}
+          AZND_KEYSTORE_PASSWORD: ${{ secrets.AZND_KEYSTORE_PASSWORD }}
+          AZND_KEY_ALIAS: ${{ secrets.AZND_KEY_ALIAS }}
+          AZND_KEY_PASSWORD: ${{ secrets.AZND_KEY_PASSWORD }}
+        run: |
+          export AZND_KEYSTORE="$RUNNER_TEMP/aznd-release.jks"
+          echo "$AZND_KEYSTORE_BASE64" | base64 --decode > "$AZND_KEYSTORE"
+          ./gradlew --no-daemon :androidApp:assembleRelease
+          rm -f "$AZND_KEYSTORE"
+      - if: env.HAS_RELEASE_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: aznd-release-apk
+          path: android-app/androidApp/build/outputs/apk/release/*.apk
       - name: Linux desktop (.deb and a portable folder)
         run: ./gradlew --no-daemon :composeApp:packageDeb :composeApp:createDistributable
       - uses: actions/upload-artifact@v4
