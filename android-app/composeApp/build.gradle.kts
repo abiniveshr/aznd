@@ -16,6 +16,10 @@ plugins {
     alias(libs.plugins.compose.hot.reload)
 }
 
+
+val iosEnabled: Boolean = providers.gradleProperty("aznd.ios").orNull?.toBoolean()
+    ?: System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
+
 kotlin {
     compilerOptions {
         // BackHandler (androidx.compose.ui.backhandler) is the multiplatform back API in CMP 1.13 and is marked experimental.
@@ -35,11 +39,15 @@ kotlin {
 
     jvm("desktop")
 
-    // iOS: klibs compile on any host; frameworks link only on macOS (link tasks are skipped elsewhere).
-    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
-        target.binaries.framework {
-            baseName = "ComposeApp"
-            isStatic = true
+    // iOS targets are on by default only on macOS (Xcode, CI ios job), where the app can actually be built.
+    // On Linux/Windows they stay off so syncs and builds skip the Kotlin/Native download and the iOS
+    // commonizer; pass -Paznd.ios=true to compile-check the iOS code there anyway (klibs only, no linking).
+    if (iosEnabled) {
+        listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+            target.binaries.framework {
+                baseName = "ComposeApp"
+                isStatic = true
+            }
         }
     }
 
@@ -95,8 +103,10 @@ kotlin {
 dependencies {
     add("kspAndroid", libs.androidx.room.compiler)
     add("kspDesktop", libs.androidx.room.compiler)
-    add("kspIosArm64", libs.androidx.room.compiler)
-    add("kspIosSimulatorArm64", libs.androidx.room.compiler)
+    if (iosEnabled) {
+        add("kspIosArm64", libs.androidx.room.compiler)
+        add("kspIosSimulatorArm64", libs.androidx.room.compiler)
+    }
 }
 
 // Room schema JSON (checked in) so later schema changes are visible in review.
