@@ -1,0 +1,81 @@
+# Builds the app for every target. App builds only: no screenshot harness and no Appetize upload
+# (browser iOS testing is set up separately when needed).
+# - android-and-desktop: Android APK, Linux .deb and portable folder, shared-code tests.
+# - ios: an unsigned .ipa for sideloading (SideStore / Impactor sign it on install). See docs/IOS_SIDELOAD.md.
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  android-and-desktop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: android-actions/setup-android@v3
+      - name: Android platform 37.1 (required by Compose 1.13)
+        run: sdkmanager "platforms;android-37.1"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Shared code tests (desktop JVM)
+        run: ./gradlew --no-daemon :composeApp:desktopTest
+      - name: Android debug APK
+        run: ./gradlew --no-daemon :androidApp:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aznd-debug-apk
+          path: android-app/androidApp/build/outputs/apk/debug/*.apk
+      - name: Linux desktop (.deb and a portable folder)
+        run: ./gradlew --no-daemon :composeApp:packageDeb :composeApp:createDistributable
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aznd-linux-deb
+          path: android-app/composeApp/build/compose/binaries/main/deb/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aznd-linux-portable
+          path: android-app/composeApp/build/compose/binaries/main/app/
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Kotlin/Native toolchain cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('android-app/gradle/libs.versions.toml') }}
+      - name: Generate the Xcode project
+        working-directory: iosApp
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build the app (unsigned, device)
+        # The Xcode build phase runs Gradle's embedAndSignAppleFrameworkForXcode for the shared framework.
+        run: |
+          xcodebuild -project iosApp/aznd.xcodeproj -scheme aznd -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package unsigned .ipa
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/ios/Build/Products/Release-iphoneos/aznd.app ipa/Payload/
+          (cd ipa && zip -qry ../aznd-unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aznd-ios-unsigned-ipa
+          path: aznd-unsigned.ipa

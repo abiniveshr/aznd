@@ -24,4 +24,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "aznd"
-include(":app")
+include(":composeApp")
+include(":androidApp")

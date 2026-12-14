@@ -1,0 +1,64 @@
+# XcodeGen spec for the iOS app shell. Generate the Xcode project with:
+#   cd iosApp && xcodegen generate
+# The generated aznd.xcodeproj is not committed; this file is the source of truth.
+name: aznd
+options:
+  bundleIdPrefix: com.ashrdev
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"   # iPhone and iPad
+    ENABLE_USER_SCRIPT_SANDBOXING: NO   # the Gradle build phase writes outside the sandbox
+
+targets:
+  aznd:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp
+    info:
+      path: iosApp/Info.plist
+      properties:
+        CFBundleDisplayName: aznd
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Compose renders at the display's full refresh rate on ProMotion screens.
+        CADisableMinimumFrameDurationOnPhone: true
+        # Exercise and session photos, Flex posters saved to Photos.
+        NSPhotoLibraryUsageDescription: aznd lets you pick photos for exercises, sessions and share posters.
+        NSPhotoLibraryAddUsageDescription: aznd saves share posters and session photos to your library.
+        NSCameraUsageDescription: aznd can take a photo for an exercise or a session.
+        # Workout data and posters can be opened from the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ashrdev.aznd
+        PRODUCT_NAME: aznd
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Framework built by Gradle (embedAndSignAppleFrameworkForXcode), static, named ComposeApp.
+        FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../android-app/composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        OTHER_LDFLAGS: [$(inherited), -framework, ComposeApp]
+    preBuildScripts:
+      - name: Build shared Kotlin framework
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/../android-app"
+          ./gradlew :composeApp:embedAndSignAppleFrameworkForXcode
