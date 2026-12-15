@@ -50,10 +50,11 @@ fun LogMealDialog(
     ingredients: List<Ingredient>,
     ingredientNutrients: Map<Long, List<IngredientNutrient>>,
     dayNote: String?,
+    initialName: String = "",
     onDismiss: () -> Unit,
     onLog: (name: String, kcal: Double, protein: Double, carbs: Double, fat: Double, nutrients: List<NutrientAmount>) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(initialName) }
     var kcal by remember { mutableStateOf("") }
     var protein by remember { mutableStateOf("") }
     var carbs by remember { mutableStateOf("") }

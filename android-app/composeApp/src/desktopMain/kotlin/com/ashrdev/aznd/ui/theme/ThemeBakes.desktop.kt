@@ -2,7 +2,7 @@ package com.ashrdev.aznd.ui.theme
 
 import androidx.compose.runtime.Composable
 
-// Desktop: P5 (no backdrop picture behind the Applying card).
+// Desktop: no backdrop picture behind the Applying card.
 @Composable
 actual fun rememberBackdropCapture(): BackdropCapture = object : BackdropCapture {
     override fun capture(): Any? = null

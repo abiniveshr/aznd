@@ -43,8 +43,7 @@ fun StreakCalendar(
     modifier: Modifier = Modifier
 ) {
     val today = todayDayKey()
-    val slipColor = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
-    val milestoneColor = MaterialTheme.colorScheme.tertiary
+    val decorate = rememberStreakDecorator(startDate, breaks, savedDays, reachedMilestones, upcomingMilestones)
 
     val validMonths = remember(startDate, upcomingMilestones, today) {
         val horizon = addDaysKey(today, 365)
@@ -54,7 +53,33 @@ fun StreakCalendar(
 
     androidx.compose.runtime.CompositionLocalProvider(com.ashrdev.aznd.ui.calendar.LocalCalendarKind provides com.ashrdev.aznd.ui.theme.CalendarKind.STREAK) {
     ZoomCalendar(
-        decorate = { day ->
+        decorate = decorate,
+        validMonths = validMonths,
+        state = state,
+        selectable = false,
+        onDayClick = onDayClick,
+        modifier = modifier
+    )
+    }
+}
+
+/**
+ * How [StreakCalendar] marks each day, as a function of its day key. Shared with the dashboard's streak
+ * calendars (month, week, year) so they read the same.
+ */
+@Composable
+fun rememberStreakDecorator(
+    startDate: String,
+    breaks: Set<String>,
+    savedDays: Set<String>,
+    reachedMilestones: Map<String, Int>,
+    upcomingMilestones: Map<String, Int>
+): (String) -> DayDecoration {
+    val today = todayDayKey()
+    val slipColor = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+    val milestoneColor = MaterialTheme.colorScheme.tertiary
+    return remember(startDate, breaks, savedDays, reachedMilestones, upcomingMilestones, today, slipColor, milestoneColor) {
+        { day ->
             val inRun = day >= startDate && day <= today
             val slip = inRun && day in breaks
             val saved = day in savedDays
@@ -74,13 +99,7 @@ fun StreakCalendar(
                     else if (upcoming) add(DayBadge.Symbol(Icons.Default.StarBorder, milestoneColor.copy(alpha = 0.7f)))
                 }
             )
-        },
-        validMonths = validMonths,
-        state = state,
-        selectable = false,
-        onDayClick = onDayClick,
-        modifier = modifier
-    )
+        }
     }
 }
 

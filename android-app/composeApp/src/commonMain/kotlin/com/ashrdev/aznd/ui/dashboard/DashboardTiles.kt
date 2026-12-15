@@ -67,10 +67,10 @@ import kotlin.math.roundToInt
 
 private val M = DashMetrics
 private const val LINE = 1.3f
-private const val GAUGE_MAX = 340f
+private const val GAUGE_MAX = 460f
 
 // Text takes the dashboard look's font and size (LocalDashText), when drawn and when measured alike.
-private fun style(sp: Float, k: Float, weight: FontWeight = FontWeight.Normal, text: DashText = DashText(null, 1f)): TextStyle =
+internal fun style(sp: Float, k: Float, weight: FontWeight = FontWeight.Normal, text: DashText = DashText(null, 1f)): TextStyle =
     TextStyle(
         fontSize = (sp * k * text.scale).sp,
         lineHeight = (sp * k * text.scale * LINE).sp,
@@ -138,13 +138,16 @@ fun DashTile(
         com.ashrdev.aznd.ui.common.CappedFont(1.3f) {
         Box(Modifier.fillMaxSize()) {
             when (widget.type) {
-                DashWidgetType.CALORIES -> CaloriesTile(widget.calorieView, data.today, cell)
-                DashWidgetType.STREAK -> StreakTile(DashboardText.streak(widget, data), cell.columns, k, data.streakFor(widget) == null)
+                DashWidgetType.CALORIES -> CaloriesTile(widget.calorieView, data.today, cell, k)
+                DashWidgetType.STREAK ->
+                    if (widget.streakView.calendar) StreakCalendarTile(widget, data, cell, k)
+                    else StreakTile(DashboardText.streak(widget, data), cell.columns, k, data.streakFor(widget) == null)
                 DashWidgetType.LATEST_WORKOUT -> WorkoutTile(DashboardText.workout(data), cell.columns, k)
-                DashWidgetType.GRAPH -> GraphTile(widget, data, cell)
-                DashWidgetType.BODY_MODEL -> ModelTile(widget.model, cell)
+                DashWidgetType.GRAPH -> GraphTile(widget, data, cell, k)
+                DashWidgetType.BODY_MODEL -> ModelTile(widget.model, cell, k)
                 DashWidgetType.SHORTCUT -> ShortcutTile(widget, DashboardText.shortcut(widget, data), cell.columns, k)
                 DashWidgetType.TOP_LIFT -> LiftTile(DashboardText.lift(widget, data), cell.columns, k)
+                DashWidgetType.LOOKBACK -> LookbackTile(DashboardLookback.content(widget, data), cell.columns, k)
             }
         }
         }
@@ -152,7 +155,7 @@ fun DashTile(
 }
 
 @Composable
-private fun Line(text: String, sp: Float, k: Float, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Normal, color: Color = Color.Unspecified, align: TextAlign? = null) {
+internal fun Line(text: String, sp: Float, k: Float, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Normal, color: Color = Color.Unspecified, align: TextAlign? = null) {
     Text(
         text,
         modifier = modifier,
@@ -165,8 +168,14 @@ private fun Line(text: String, sp: Float, k: Float, modifier: Modifier = Modifie
     )
 }
 
+/**
+ * The text scale of a picture tile: the page's one scale ([page], the same as every statistic's, with the widget's own size on
+ * top), but never more than its cell can hold ([fit], the scale at which its content just fits).
+ */
+internal fun pictureScale(page: Float, fit: Float): Float = min(page, fit).coerceIn(0.6f, 2.4f)
+
 @Composable
-private fun muted(): Color = MaterialTheme.colorScheme.onSurfaceVariant
+internal fun muted(): Color = MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable
 private fun StreakTile(c: StreakContent, columns: Int, k: Float, missing: Boolean) {
@@ -299,11 +308,85 @@ private fun LiftTile(c: LiftContent, columns: Int, k: Float) {
     }
 }
 
+@Composable
+private fun LookbackTile(c: LookbackContent, columns: Int, k: Float) {
+    val pad = (M.PAD * k).dp
+    val up = MaterialTheme.colorScheme.primary
+    val down = MaterialTheme.colorScheme.error
+    val left: @Composable () -> Unit = {
+        Column {
+            Line(c.heading, M.LABEL, k, color = muted())
+            c.note?.let { Line(it, M.SMALL, k, color = muted()) }
+            if (c.figures.isNotEmpty()) {
+                Spacer(Modifier.height((8f * k).dp))
+                Row(horizontalArrangement = Arrangement.spacedBy((M.FIGURE_GAP * k).dp)) {
+                    for (f in c.figures) {
+                        Column {
+                            Line(f.value, M.VALUE, k, weight = FontWeight.Bold)
+                            Line(f.label, M.SMALL, k, color = muted())
+                            f.delta?.let { Line(it, M.SMALL, k, weight = FontWeight.SemiBold, color = when (f.trend) { 1 -> up; -1 -> down; else -> muted() }) }
+                        }
+                    }
+                }
+            }
+            c.strip?.let {
+                Spacer(Modifier.height((8f * k).dp))
+                DayDots(it, c.stripColumns, k)
+            }
+            c.empty?.let {
+                Spacer(Modifier.height((6f * k).dp))
+                Line(it, M.LABEL, k, color = muted())
+            }
+        }
+    }
+    val rows: @Composable (Modifier) -> Unit = { mod ->
+        Column(mod, verticalArrangement = Arrangement.spacedBy((2f * k).dp)) {
+            for (r in c.rows) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Line(r.label, M.LABEL, k, color = muted(), modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width((12f * k).dp))
+                    Line(r.value, M.ROW, k, weight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+    when {
+        c.rows.isEmpty() -> Column(Modifier.fillMaxSize().padding(pad), verticalArrangement = Arrangement.Center) { left() }
+        columns == M.LOOK_WIDE -> Row(Modifier.fillMaxSize().padding(pad), verticalAlignment = Alignment.CenterVertically) {
+            left()
+            Spacer(Modifier.width((M.SIDE_GAP * k).dp))
+            rows(Modifier.weight(1f))
+        }
+        else -> Column(Modifier.fillMaxSize().padding(pad), verticalArrangement = Arrangement.Center) {
+            left()
+            Spacer(Modifier.height((8f * k).dp))
+            rows(Modifier)
+        }
+    }
+}
+
+/** Days as dots, [columns] to a row, oldest first: filled where something was logged. */
+@Composable
+private fun DayDots(days: List<Boolean>, columns: Int, k: Float) {
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+    val rows = (days.size + columns - 1) / columns
+    val dot = M.DOT * k
+    val gap = M.DOT_GAP * k
+    Canvas(Modifier.size((columns * (dot + gap) - gap).dp, (rows * (dot + gap) - gap).dp)) {
+        days.forEachIndexed { i, d ->
+            val x = (i % columns) * (dot + gap).dp.toPx()
+            val y = (i / columns) * (dot + gap).dp.toPx()
+            drawCircle(if (d) on else off, radius = dot.dp.toPx() / 2f, center = Offset(x + dot.dp.toPx() / 2f, y + dot.dp.toPx() / 2f))
+        }
+    }
+}
+
 private fun kcal(v: Double): String = GraphWindow.formatValue(v.roundToInt().toDouble())
 
 @Composable
-private fun CaloriesTile(view: DashCalorieView, t: TodayCalories, cell: DashCell) {
-    val k = min(cell.w / 220f, cell.h / 200f).coerceIn(0.8f, 1.4f)
+private fun CaloriesTile(view: DashCalorieView, t: TodayCalories, cell: DashCell, page: Float) {
+    val k = pictureScale(page, min(cell.w / 220f, cell.h / 200f))
     val primary = MaterialTheme.colorScheme.primary
     val error = MaterialTheme.colorScheme.error
     val protein = MaterialTheme.colorScheme.primary
@@ -350,10 +433,11 @@ private fun CaloriesTile(view: DashCalorieView, t: TodayCalories, cell: DashCell
             Line(if (view == DashCalorieView.NET) "Calories today" else "Macros today", M.LABEL, k, color = muted())
             if (wide) {
                 val gw = min((h - labelH) * 1.25f, w * 0.58f).coerceAtLeast(40f)
-                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                // Ring and figures side by side, the pair centred in the tile (no empty half on a wide cell).
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Gauge(segments, gw, t.totals.calories, of)
-                    Spacer(Modifier.width((M.PAD * k).dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy((6f * k).dp)) {
+                    Spacer(Modifier.width((M.PAD * 1.5f * k).dp))
+                    Column(verticalArrangement = Arrangement.spacedBy((6f * k).dp)) {
                         for ((label, value, color) in figures) Figure(label, value, color, k, Alignment.Start)
                     }
                 }
@@ -406,8 +490,8 @@ private fun Figure(label: String, value: String, color: Color?, k: Float, align:
 }
 
 @Composable
-private fun GraphTile(w: DashWidget, data: DashboardData, cell: DashCell) {
-    val k = min(cell.w / 240f, cell.h / 150f).coerceIn(0.85f, 1.3f)
+private fun GraphTile(w: DashWidget, data: DashboardData, cell: DashCell, page: Float) {
+    val k = pictureScale(page, min(cell.w / 240f, cell.h / 150f))
     val modes = data.modesFor(w)
     val range = rememberGraphRangeState().range
     val colors = compareColors()
@@ -505,8 +589,8 @@ private fun MiniChart(modes: List<GraphMode>, shown: List<List<GraphPoint>>, col
 }
 
 @Composable
-private fun ModelTile(model: DashModel, cell: DashCell) {
-    val k = min(cell.w / 180f, cell.h / 220f).coerceIn(0.85f, 1.3f)
+private fun ModelTile(model: DashModel, cell: DashCell, page: Float) {
+    val k = pictureScale(page, min(cell.w / 180f, cell.h / 220f))
     val pad = (M.PAD * k).dp
     val wide = cell.w / cell.h.coerceAtLeast(1f) > 0.95f
     if (wide) {

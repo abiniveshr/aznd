@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 
-// Desktop: P5 (window focus events, real window sizes).
+// Desktop: window focus events, real window sizes.
 @Composable
 actual fun OnHostPause(onPause: () -> Unit) {}
 
@@ -22,6 +22,9 @@ actual fun configuredScreenHeightDp(): Int =
 actual fun configuredScreenWidthDp(): Int =
     with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
 
-// Desktop: P5 (there is no on-screen keyboard).
+// Desktop: there is no on-screen keyboard.
 @Composable
 actual fun imeVisible(): Boolean = false
+
+// Desktop: always the landscape layout, even in a narrow or tall window (tiling window managers).
+actual val alwaysWideLayout: Boolean = true

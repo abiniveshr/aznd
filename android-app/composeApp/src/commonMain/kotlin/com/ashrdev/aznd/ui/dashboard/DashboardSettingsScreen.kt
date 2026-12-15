@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -98,8 +99,10 @@ fun DashboardSettingsScreen(
     var creating by remember { mutableStateOf<Boolean?>(null) }
     var renaming by remember { mutableStateOf<DashPreset?>(null) }
     var deleting by remember { mutableStateOf<DashPreset?>(null) }
+    var resettingPage by remember { mutableStateOf<DashPreset?>(null) }
     var picking by remember { mutableStateOf<PagePick?>(null) }
     var resettingLook by remember { mutableStateOf(false) }
+    var resettingAll by remember { mutableStateOf(false) }
     val presetsFull = store.presets.size >= DashDefaults.MAX_PRESETS
     val allShown = store.presets.all { it.id in store.active }
 
@@ -139,6 +142,20 @@ fun DashboardSettingsScreen(
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
         )
     }
+    resettingPage?.let { p ->
+        AlertDialog(
+            onDismissRequest = { resettingPage = null },
+            title = { Text("Reset ${p.name}?") },
+            text = { Text(DashDefaults.resetNote(p)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    resettingPage = null
+                    store.resetPreset(p.id)
+                }) { Text("Reset") }
+            },
+            dismissButton = { TextButton(onClick = { resettingPage = null }) { Text("Cancel") } }
+        )
+    }
     picking?.let { pick ->
         PresetPickerDialog(
             title = if (pick.index == null) "Add page" else "Change page",
@@ -156,6 +173,20 @@ fun DashboardSettingsScreen(
                 picking = null
                 creating = true
             }
+        )
+    }
+    if (resettingAll) {
+        AlertDialog(
+            onDismissRequest = { resettingAll = false },
+            title = { Text("Reset the dashboard?") },
+            text = { Text("Back to the starting set: the pages Overview, Statistics and Lookback, and the Nutrition, Strength, Body and Minimal presets. Your presets and their arrangements are replaced. The look stays.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    resettingAll = false
+                    store.resetDashboard()
+                }) { Text("Reset", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { resettingAll = false }) { Text("Cancel") } }
         )
     }
     if (resettingLook) {
@@ -223,6 +254,8 @@ fun DashboardSettingsScreen(
                     onRename = { renaming = it },
                     onDuplicate = { store.duplicate(it.id) },
                     onDelete = { deleting = it },
+                    onReset = { resettingPage = it },
+                    onResetAll = { resettingAll = true },
                     canDuplicate = !presetsFull
                 )
             }
@@ -243,6 +276,8 @@ private fun PresetList(
     onRename: (DashPreset) -> Unit,
     onDuplicate: (DashPreset) -> Unit,
     onDelete: (DashPreset) -> Unit,
+    onReset: (DashPreset) -> Unit,
+    onResetAll: () -> Unit,
     canDuplicate: Boolean
 ) {
     LazyColumn(
@@ -296,6 +331,14 @@ private fun PresetList(
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("Reset page") },
+                                leadingIcon = { Icon(Icons.Default.RestartAlt, contentDescription = null) },
+                                onClick = {
+                                    menu = false
+                                    onReset(p)
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Delete", color = if (store.presets.size > 1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
                                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                                 enabled = store.presets.size > 1,
@@ -308,6 +351,9 @@ private fun PresetList(
                     }
                 }
             }
+        }
+        item(key = "reset") {
+            TextButton(onClick = onResetAll) { Text("Reset dashboard to defaults") }
         }
     }
 }

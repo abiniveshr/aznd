@@ -130,6 +130,10 @@ sealed class Destination(val route: String) {
         fun createRoute(routineId: Long = -1L) = "routine_editor?routineId=$routineId"
     }
     object Nutrition : Destination("nutrition")
+    // Nutrition with the "Log meal" dialog already open on [meal] (a dashboard "Log food to a meal" shortcut).
+    object NutritionLog : Destination("nutrition_log/{meal}") {
+        fun createRoute(meal: String) = "nutrition_log/$meal"
+    }
     object Body : Destination("body")
     object BodyPage : Destination("body_page/{page}") {
         fun createRoute(page: Int) = "body_page/$page"

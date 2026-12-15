@@ -717,6 +717,24 @@ fun App(deps: AppDeps, resumeSessionId: Long?, onResumeHandled: () -> Unit) {
                         onOpenSettings = openSettings
                     )
                 }
+                composable(
+                    route = Destination.NutritionLog.route,
+                    arguments = listOf(navArgument("meal") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    val nutritionVm: NutritionViewModel = viewModel(
+                        factory = NutritionViewModel.factory(
+                            database.foodDao(), database.ingredientDao(), database.supplementDao(), database.bodyDao(), trainingRepository, workoutSettings.settings.value.trackRpe
+                        )
+                    )
+                    NutritionScreen(
+                        viewModel = nutritionVm,
+                        targets = nutritionTargets,
+                        onBack = goBack,
+                        onHome = goHome,
+                        onOpenSettings = openSettings,
+                        logMeal = backStackEntry.arguments.stringArg("meal")
+                    )
+                }
                 composable(Destination.BodyHistory.route) {
                     val bodyVm: BodyViewModel = viewModel(factory = BodyViewModel.factory(database.bodyDao()))
                     BodyHistoryScreen(

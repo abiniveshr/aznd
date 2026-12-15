@@ -166,7 +166,7 @@ fun DashboardEditScreen(
         AlertDialog(
             onDismissRequest = { resetting = false },
             title = { Text("Reset ${current.name}?") },
-            text = { Text("Back to today's calories, your top 2 streaks and your latest workout, arranged automatically.") },
+            text = { Text(DashDefaults.resetNote(current)) },
             confirmButton = {
                 TextButton(onClick = {
                     resetting = false

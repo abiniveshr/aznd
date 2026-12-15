@@ -4,7 +4,7 @@ import com.ashrdev.aznd.platform.AppFiles
 import java.io.File
 import java.net.URI
 
-// Desktop: P5 (photos are stored by the desktop app; the same folders are used for now).
+// Desktop: photos are stored by the desktop app; the same folders are used for now.
 actual class PhotoFiles actual constructor(private val files: AppFiles) {
     private val folders = listOf("session_photos", "streak_images", "picked_images", "exercise_photos")
 

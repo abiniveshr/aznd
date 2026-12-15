@@ -1,6 +1,5 @@
 package com.ashrdev.aznd.ui.dashboard
 
-import com.ashrdev.aznd.platform.currentAppServices
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.ui.common.alwaysWideLayout
 import com.ashrdev.aznd.ui.common.share.FLEX_GLIDE_PIXEL
 import com.ashrdev.aznd.ui.common.share.FLEX_LANDING_ALPHA
 import com.ashrdev.aznd.ui.common.share.FLEX_LIFT_GROW
@@ -51,7 +51,6 @@ import com.ashrdev.aznd.ui.common.share.flexGlide
 import com.ashrdev.aznd.ui.common.share.outlineArea
 import com.ashrdev.aznd.ui.common.tiling.DropSpot
 import com.ashrdev.aznd.ui.common.tiling.TileNode
-import com.ashrdev.aznd.ui.common.tiling.TileTree
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,7 +72,6 @@ fun rememberDashArrangement(
     viewport: Float
 ): DashArrangement {
     val look = LocalDashLook.current
-    val settings = currentAppServices().settings
     val measure = rememberDashMeasure()
     val scale = look.moduleScale
     val gap = look.gap
@@ -86,43 +84,24 @@ fun rememberDashArrangement(
     val byIdSignature = remember(widgets, data) {
         widgets.sortedBy { it.id }.joinToString("~") { DashboardText.signature(it, data) }
     }
-    val tail = "@$width@$viewport@${look.sizing}"
+    // On desktop pages lie on a 12-column grid (a hand-made tiling too, when it fits on it).
+    val columns = if (alwaysWideLayout) BENTO_COLUMNS else 0
+    val tail = "@$width@$viewport@${look.sizing}@$columns"
     val keyOf: (TileNode?) -> String = { tree -> if (tree == null) "auto|$signature$tail" else "$tree|$byIdSignature$tail" }
     val cacheKey = keyOf(layout)
-    // What decides the page's arrangement apart from the texts: kept across app starts (see DashboardArrangeMemory).
-    val persistKey = remember(widgets) {
-        widgets.joinToString("~") { w ->
-            "${w.id}|${w.type.id}|${w.size.id}|${w.rank}|${w.streakId}|${w.variables.joinToString(",")}|${w.shortcut.id}|${w.workoutId}|${w.calorieView.id}|${w.model.id}"
-        }
-    } + tail
-    // Nothing is searched before the first real data is in: the texts would only be placeholders.
+    // Nothing is arranged before the first real data is in: the texts would only be placeholders.
     val produced by produceState(DashboardLayout.cached(cacheKey), cacheKey, data.loaded) {
         if (!data.loaded) return@produceState
-        value = withContext(Dispatchers.Default) {
-            val found = DashboardLayout.arrangeCached(cacheKey, tiles, width, viewport, gap, layout)
-            if (layout == null) found.tree?.let { DashboardArrangeMemory.put(settings, persistKey, it) }
-            found
-        }
+        value = withContext(Dispatchers.Default) { DashboardLayout.arrangeCached(cacheKey, tiles, width, viewport, gap, layout, columns) }
     }
     // Read the cache right away as well: after a drop its preview is already worked out, so the
     // tiles land without a frame back in their old places.
     val arranged = DashboardLayout.cached(cacheKey) ?: produced
-    // On a cold start the tiling solved last time is placed (the cheap path) until the search is done.
-    val remembered = if (arranged == null && layout == null) {
-        remember(persistKey, tiles) {
-            DashboardArrangeMemory.get(settings, persistKey)
-                ?.takeIf { tree -> TileTree.leaves(tree).let { it.size == widgets.size && it.toSet() == widgets.map { w -> w.id }.toSet() } }
-                ?.let { tree -> runCatching { DashboardLayout.arrangeTree(tree, tiles, width, viewport, gap) }.getOrNull() }
-                ?.takeIf { it.cells.isNotEmpty() }
-        }
-    } else {
-        null
-    }
     val preview: suspend (TileNode) -> DashArranged = { tree ->
         val key = keyOf(tree)
-        withContext(Dispatchers.Default) { DashboardLayout.arrangeCached(key, tiles, width, viewport, gap, tree) }
+        withContext(Dispatchers.Default) { DashboardLayout.arrangeCached(key, tiles, width, viewport, gap, tree, columns) }
     }
-    return DashArrangement(arranged ?: remembered, preview)
+    return DashArrangement(arranged, preview)
 }
 
 /** The layout a drop would leave, worked out for [spot] on top of [base]. [fits]: nothing more is cut off. */

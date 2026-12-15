@@ -124,11 +124,17 @@ internal fun summaryOf(w: DashWidget, streaks: List<StreakWithCount>, workouts: 
     val size = "Size ${w.size.label}"
     val what = when (w.type) {
         DashWidgetType.CALORIES -> w.calorieView.label
-        DashWidgetType.STREAK -> if (w.streakId >= 0) streaks.firstOrNull { it.streak.id == w.streakId }?.streak?.name ?: "Removed streak" else "Top #${w.rank}"
+        DashWidgetType.STREAK -> (if (w.streakId >= 0) streaks.firstOrNull { it.streak.id == w.streakId }?.streak?.name ?: "Removed streak" else "Top #${w.rank}") +
+            (if (w.streakView.calendar) " \u00b7 ${w.streakView.label}" else "")
         DashWidgetType.LATEST_WORKOUT -> "Most recent session"
         DashWidgetType.GRAPH -> w.variables.mapNotNull { id -> modes.firstOrNull { it.id == id }?.label }.joinToString(" vs ").ifEmpty { "No variable" }
         DashWidgetType.BODY_MODEL -> w.model.label
-        DashWidgetType.SHORTCUT -> if (w.shortcut == DashShortcut.WORKOUT) workouts.firstOrNull { it.workout.id == w.workoutId }?.workout?.name ?: "Workout" else w.shortcut.label
+        DashWidgetType.SHORTCUT -> when (w.shortcut) {
+            DashShortcut.WORKOUT -> workouts.firstOrNull { it.workout.id == w.workoutId }?.workout?.name ?: "Workout"
+            DashShortcut.LOG_FOOD -> "Log ${w.meal.label.lowercase()}"
+            else -> w.shortcut.label
+        }
+        DashWidgetType.LOOKBACK -> w.lookback.label + if (w.lookback == DashLookbackMode.RECENT) " \u00b7 ${w.span.label}" else ""
         DashWidgetType.TOP_LIFT -> "Top #${w.rank}"
     }
     return "$what · $size"
@@ -219,6 +225,38 @@ internal fun WidgetOptions(
                 optionText = { it.label },
                 onSelect = { onChange(widget.copy(rank = it.rank, streakId = it.streakId)) }
             )
+            DropdownField(
+                label = "Display",
+                valueText = widget.streakView.label,
+                options = DashStreakView.entries,
+                optionText = { it.label },
+                onSelect = { onChange(widget.copy(streakView = it)) }
+            )
+            if (widget.streakView.calendar) {
+                Text(
+                    "A calendar shows the streak's days as the streak's own calendar does, and may grow to fill its space.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        DashWidgetType.LOOKBACK -> {
+            DropdownField(
+                label = "Mode",
+                valueText = widget.lookback.label,
+                options = DashLookbackMode.entries,
+                optionText = { it.label },
+                onSelect = { onChange(widget.copy(lookback = it)) }
+            )
+            if (widget.lookback == DashLookbackMode.RECENT) {
+                DropdownField(
+                    label = "Span",
+                    valueText = widget.span.label,
+                    options = DashLookbackSpan.entries,
+                    optionText = { it.label },
+                    onSelect = { onChange(widget.copy(span = it)) }
+                )
+            }
         }
         DashWidgetType.TOP_LIFT -> {
             DropdownField(
@@ -271,6 +309,15 @@ internal fun WidgetOptions(
                     options = workouts,
                     optionText = { it.workout.name },
                     onSelect = { onChange(widget.copy(workoutId = it.workout.id)) }
+                )
+            }
+            if (widget.shortcut == DashShortcut.LOG_FOOD) {
+                DropdownField(
+                    label = "Meal",
+                    valueText = widget.meal.label,
+                    options = DashMeal.entries,
+                    optionText = { it.label },
+                    onSelect = { onChange(widget.copy(meal = it)) }
                 )
             }
         }

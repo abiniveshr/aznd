@@ -95,7 +95,7 @@ private class ImageSelection(private val image: Image) : Transferable {
     }
 }
 
-// Desktop: notifications are still placeholders (P5 follow-up).
+// Desktop: no system notifications yet.
 private object DesktopNotifier : Notifier {
     override fun canNotify(): Boolean = false
     override fun syncReminders() {}

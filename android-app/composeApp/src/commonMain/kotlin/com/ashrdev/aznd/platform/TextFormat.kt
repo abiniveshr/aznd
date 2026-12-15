@@ -3,8 +3,8 @@ package com.ashrdev.aznd.platform
 import kotlinx.datetime.DayOfWeek
 
 // Locale-aware text formatting. On Android and desktop these call the same JVM formatters the app has
-// always used (SimpleDateFormat, String.format), so output is unchanged in every locale. iOS implements
-// them in P6.
+// always used (SimpleDateFormat, String.format), so output is unchanged in every locale. iOS uses
+// NSDateFormatter / NSNumberFormatter with the same patterns.
 
 /**
  * Formats epoch [ms] with a SimpleDateFormat / Unicode (UTS #35) [pattern], e.g. "EEE d MMM yyyy",

@@ -18,7 +18,8 @@ enum class DashWidgetType(val id: String, val label: String, val blurb: String) 
     GRAPH("graph", "Graph", "One or two variables over time"),
     BODY_MODEL("body_model", "3D model", "The body model for strength, tape or composition"),
     SHORTCUT("shortcut", "Shortcut", "Jump straight to a screen"),
-    TOP_LIFT("top_lift", "Top lift", "One of your heaviest lifts by estimated 1RM");
+    TOP_LIFT("top_lift", "Top lift", "One of your heaviest lifts by estimated 1RM"),
+    LOOKBACK("lookback", "Lookback", "Recaps: recent weeks, on this day, records, month vs month");
 
     companion object {
         fun fromId(id: String?): DashWidgetType? = entries.firstOrNull { it.id == id }
@@ -44,6 +45,54 @@ enum class DashCalorieView(val id: String, val label: String) {
     }
 }
 
+/** What a Lookback widget recaps. */
+enum class DashLookbackMode(val id: String, val label: String) {
+    RECENT("recent", "Recent weeks recap"),
+    ON_THIS_DAY("on_this_day", "On this day"),
+    RECORDS("records", "Records & milestones"),
+    MONTH_VS_MONTH("month_vs_month", "Month vs last month");
+
+    companion object {
+        fun fromId(id: String?): DashLookbackMode = entries.firstOrNull { it.id == id } ?: RECENT
+    }
+}
+
+/** How far back the "Recent weeks recap" looks. */
+enum class DashLookbackSpan(val id: String, val label: String, val days: Int) {
+    WEEK("week", "Past week", 7),
+    FOUR_WEEKS("4weeks", "Past 4 weeks", 28);
+
+    companion object {
+        fun fromId(id: String?): DashLookbackSpan = entries.firstOrNull { it.id == id } ?: WEEK
+    }
+}
+
+/** How a streak widget shows its streak: the number, or a calendar of its days. */
+enum class DashStreakView(val id: String, val label: String) {
+    NUMBER("number", "Number"),
+    MONTH("month", "Month grid"),
+    WEEK("week", "Week strip"),
+    YEAR("year", "Year heatmap");
+
+    val calendar: Boolean get() = this != NUMBER
+
+    companion object {
+        fun fromId(id: String?): DashStreakView = entries.firstOrNull { it.id == id } ?: NUMBER
+    }
+}
+
+/** The meal a "Log food" shortcut opens the food logger on (the logger names the entry after it). */
+enum class DashMeal(val id: String, val label: String) {
+    BREAKFAST("breakfast", "Breakfast"),
+    LUNCH("lunch", "Lunch"),
+    DINNER("dinner", "Dinner"),
+    SNACK("snack", "Snack");
+
+    companion object {
+        fun fromId(id: String?): DashMeal = entries.firstOrNull { it.id == id } ?: LUNCH
+    }
+}
+
 enum class DashModel(val id: String, val label: String) {
     STRENGTH("strength", "Strength"),
     MEASUREMENTS("measurements", "Measurements"),
@@ -62,6 +111,7 @@ enum class DashShortcut(val id: String, val label: String) {
     NEW_STREAK("new_streak", "New streak"),
     SAVED_DAYS("saved_days", "Saved days"),
     MACROS("macros", "Nutrition"),
+    LOG_FOOD("log_food", "Log food to a meal"),
     BODY("body", "Body"),
     BODY_HISTORY("body_history", "Body history"),
     SHARE("share", "Flex"),
@@ -83,7 +133,11 @@ data class DashWidget(
     val shortcut: DashShortcut = DashShortcut.WORKOUTS,
     val workoutId: Long = -1L,
     val calorieView: DashCalorieView = DashCalorieView.NET,
-    val model: DashModel = DashModel.STRENGTH
+    val model: DashModel = DashModel.STRENGTH,
+    val lookback: DashLookbackMode = DashLookbackMode.RECENT,
+    val span: DashLookbackSpan = DashLookbackSpan.WEEK,
+    val streakView: DashStreakView = DashStreakView.NUMBER,
+    val meal: DashMeal = DashMeal.LUNCH
 )
 
 object DashDefaults {
@@ -95,12 +149,89 @@ object DashDefaults {
     const val MAX_RANK = 10
     const val FIRST_GRAPH_VARIABLE = "bodyweight"
 
-    fun widgets(): List<DashWidget> = listOf(
-        DashWidget(1, DashWidgetType.CALORIES),
-        DashWidget(2, DashWidgetType.STREAK, rank = 1),
-        DashWidget(3, DashWidgetType.STREAK, rank = 2),
-        DashWidget(4, DashWidgetType.LATEST_WORKOUT)
-    )
+    /** How many of the starting presets are shown as pages (the first ones). */
+    const val START_PAGES = 3
+
+    /** The widgets a preset starts with: the Overview set. A new preset ([DashPresetStart.DEFAULTS]) and a user-made preset that is reset get it. */
+    fun widgets(desktop: Boolean = false): List<DashWidget> = widgetsOf(DashTemplate.OVERVIEW, desktop)
+
+    /**
+     * The widgets of template [t]. [desktop]: where room allows, a few more (a second and third streak, more lifts, more Lookbacks).
+     * Every graph variable is one of [DashboardSeries]'s.
+     */
+    fun widgetsOf(t: DashTemplate, desktop: Boolean = false): List<DashWidget> = when (t) {
+        DashTemplate.OVERVIEW -> buildList {
+            add(DashWidgetType.CALORIES.new())
+            add(DashWidgetType.STREAK.new(rank = 1))
+            if (desktop) add(DashWidgetType.STREAK.new(rank = 2))
+            add(DashWidgetType.LATEST_WORKOUT.new())
+            // There is no shortcut that starts a workout without naming one, so the Workouts list is the way in.
+            add(DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.WORKOUTS))
+            add(DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.LOG_FOOD, meal = DashMeal.LUNCH))
+            if (desktop) add(DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.WORKOUT_HISTORY))
+        }
+        DashTemplate.STATISTICS -> buildList {
+            add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODYWEIGHT)))
+            add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.VOLUME)))
+            add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODY_FAT)))
+            for (r in 1..(if (desktop) 4 else 2)) add(DashWidgetType.TOP_LIFT.new(rank = r))
+        }
+        DashTemplate.LOOKBACK -> buildList {
+            add(DashWidgetType.LOOKBACK.new(lookback = DashLookbackMode.RECENT, span = DashLookbackSpan.WEEK))
+            if (desktop) {
+                add(DashWidgetType.LOOKBACK.new(lookback = DashLookbackMode.MONTH_VS_MONTH))
+                add(DashWidgetType.LOOKBACK.new(lookback = DashLookbackMode.RECORDS))
+            }
+        }
+        // "calories" (Calories eaten) is the graph series that is about food.
+        DashTemplate.NUTRITION -> listOf(
+            DashWidgetType.CALORIES.new(),
+            DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.CALORIES)),
+            DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.LOG_FOOD, meal = DashMeal.LUNCH)
+        )
+        DashTemplate.STRENGTH -> buildList {
+            for (r in 1..4) add(DashWidgetType.TOP_LIFT.new(rank = r))
+            add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.VOLUME)))
+            add(DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.WORKOUTS))
+        }
+        DashTemplate.BODY -> listOf(
+            DashWidgetType.BODY_MODEL.new(model = DashModel.STRENGTH),
+            DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODY_FAT)),
+            DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODYWEIGHT))
+        )
+        DashTemplate.MINIMAL -> listOf(
+            DashWidgetType.CALORIES.new(),
+            DashWidgetType.STREAK.new(rank = 1)
+        )
+    }.mapIndexed { i, w -> w.copy(id = i + 1) }
+
+    /** The widgets that resetting [p] restores: its template's, or for a preset made by hand the Overview set. */
+    fun resetWidgets(p: DashPreset, desktop: Boolean = false): List<DashWidget> =
+        widgetsOf(DashTemplate.fromId(p.template) ?: DashTemplate.OVERVIEW, desktop)
+
+    /** The same words the "Reset page" dialogs show. */
+    fun resetNote(p: DashPreset): String {
+        val t = DashTemplate.fromId(p.template)
+        return if (t != null) "Back to the ${t.label} widgets, arranged automatically."
+        else "This page was made by hand, so it goes back to the Overview widgets (calories, streak, latest workout and shortcuts), arranged automatically."
+    }
+
+    /** What a fresh dashboard holds: every template as a preset, the first [START_PAGES] of them shown as pages. */
+    fun presets(desktop: Boolean = false): List<DashPreset> =
+        DashTemplate.entries.mapIndexed { i, t -> DashPreset(i + 1, t.label, widgetsOf(t, desktop), template = t.id) }
+
+    /** The pages of a fresh dashboard: Overview, Statistics and Lookback. */
+    fun pages(desktop: Boolean = false): List<DashPreset> = presets(desktop).take(START_PAGES)
+
+    private fun DashWidgetType.new(
+        rank: Int = 1,
+        variables: List<String> = emptyList(),
+        shortcut: DashShortcut = DashShortcut.WORKOUTS,
+        model: DashModel = DashModel.STRENGTH,
+        lookback: DashLookbackMode = DashLookbackMode.RECENT,
+        span: DashLookbackSpan = DashLookbackSpan.WEEK,
+        meal: DashMeal = DashMeal.LUNCH
+    ) = DashWidget(0, this, rank = rank, variables = variables, shortcut = shortcut, model = model, lookback = lookback, span = span, meal = meal)
 
     fun fresh(type: DashWidgetType, existing: List<DashWidget>): DashWidget {
         val id = (existing.maxOfOrNull { it.id } ?: 0) + 1
@@ -113,6 +244,21 @@ object DashDefaults {
     }
 }
 
+/** The starting presets. A preset remembers which one it came from (hidden), so "Reset page" can restore it. */
+enum class DashTemplate(val id: String, val label: String) {
+    OVERVIEW("overview", "Overview"),
+    STATISTICS("statistics", "Statistics"),
+    LOOKBACK("lookback", "Lookback"),
+    NUTRITION("nutrition", "Nutrition"),
+    STRENGTH("strength", "Strength"),
+    BODY("body", "Body"),
+    MINIMAL("minimal", "Minimal");
+
+    companion object {
+        fun fromId(id: String?): DashTemplate? = entries.firstOrNull { it.id == id }
+    }
+}
+
 /**
  * A saved dashboard: its widgets and, once arranged by hand, its tiling. The dashboard shows the
  * presets listed as its active pages, one above the other.
@@ -121,12 +267,14 @@ data class DashPreset(
     val id: Int,
     val name: String,
     val widgets: List<DashWidget> = emptyList(),
-    val layout: TileNode? = null
+    val layout: TileNode? = null,
+    /** The [DashTemplate] id this preset started from (hidden); null for one made by hand. */
+    val template: String? = null
 )
 
 /** What a new preset starts with. */
 enum class DashPresetStart(val label: String) {
-    DEFAULTS("Default widgets"),
+    DEFAULTS("Overview widgets"),
     EMPTY("Empty")
 }
 

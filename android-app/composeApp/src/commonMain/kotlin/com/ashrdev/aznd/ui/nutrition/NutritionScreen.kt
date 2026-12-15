@@ -72,7 +72,9 @@ fun NutritionScreen(
     targets: NutritionTargetsStore,
     onBack: () -> Unit,
     onHome: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    // Open "Log meal" at once, naming the entry after this meal ("Lunch"): a dashboard "Log food to a meal" shortcut.
+    logMeal: String? = null
 ) {
     val entries by viewModel.entries.collectAsState()
     val burnt by viewModel.burntByDay.collectAsState()
@@ -89,7 +91,7 @@ fun NutritionScreen(
     // One Calories / Macros / Micros / Other switch for both the Log and Stats pages.
     var viewName by rememberSaveable { mutableStateOf(NutritionView.CALORIES.name) }
     val view = NutritionView.fromName(viewName)
-    var showLog by remember { mutableStateOf(false) }
+    var showLog by rememberSaveable { mutableStateOf(logMeal != null) }
     var pickingDay by remember { mutableStateOf(false) }
     // A section the Edit page should open next ("Add a supplement" asks for Supplements).
     var editSectionRequest by remember { mutableStateOf<String?>(null) }
@@ -121,6 +123,7 @@ fun NutritionScreen(
             ingredients = ingredients,
             ingredientNutrients = ingredientNutrients,
             dayNote = if (day == today) null else "Adding to ${formatDate(day, "EEE d MMM yyyy")}",
+            initialName = logMeal.orEmpty(),
             onDismiss = { showLog = false },
             onLog = { name, kcal, p, c, f, nutrients ->
                 val at = if (day == today) nowMillis() else day + HALF_DAY_MS

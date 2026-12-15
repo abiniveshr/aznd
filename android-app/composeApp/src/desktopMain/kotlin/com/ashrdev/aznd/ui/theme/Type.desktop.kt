@@ -7,7 +7,7 @@ import com.ashrdev.aznd.platform.AppAssets
 
 private val cache = HashMap<String, FontFamily>()
 
-// Desktop: P5 (system faces map to the generic families; bundled files are read from the app's resources).
+// Desktop: system faces map to the generic families; bundled files are read from the app's resources.
 actual fun platformFontFamily(fontName: String, asset: String?, boldAsset: String?): FontFamily {
     cache[fontName]?.let { return it }
     val family = when (fontName) {

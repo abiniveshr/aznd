@@ -1,34 +1,32 @@
 package com.ashrdev.aznd.ui.dashboard
 
 import com.ashrdev.aznd.platform.LruMap
-import com.ashrdev.aznd.ui.common.tiling.AlignCandidate
-import com.ashrdev.aznd.ui.common.tiling.AlignItem
-import com.ashrdev.aznd.ui.common.tiling.AlignShared
-import com.ashrdev.aznd.ui.common.tiling.AlignSpace
 import com.ashrdev.aznd.ui.common.tiling.DrawableShape
 import com.ashrdev.aznd.ui.common.tiling.StatShape
-import com.ashrdev.aznd.ui.common.tiling.TileAligner
 import com.ashrdev.aznd.ui.common.tiling.TileArea
 import com.ashrdev.aznd.ui.common.tiling.TileCell
-import com.ashrdev.aznd.ui.common.tiling.TileFitter
 import com.ashrdev.aznd.ui.common.tiling.TileGroup
-import com.ashrdev.aznd.ui.common.tiling.TileItem
-import com.ashrdev.aznd.ui.common.tiling.TileKind
 import com.ashrdev.aznd.ui.common.tiling.TileLeaf
 import com.ashrdev.aznd.ui.common.tiling.TileNode
-import com.ashrdev.aznd.ui.common.tiling.TileScale
-import com.ashrdev.aznd.ui.common.tiling.TileScaleResult
-import com.ashrdev.aznd.ui.common.tiling.TileSolver
 import com.ashrdev.aznd.ui.common.tiling.TileTree
-import com.ashrdev.aznd.ui.common.tiling.TileZoom
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 import kotlinx.atomicfu.locks.synchronized
 
+/** The desktop's grid: the page is this many columns wide. */
+const val BENTO_COLUMNS = 12
+
 sealed class DashShape {
+    /** A text or button tile: the layouts it can take (widest first) and what each needs. */
     class Stat(val shape: StatShape) : DashShape()
-    class Picture(val shape: DrawableShape) : DashShape()
+
+    /**
+     * A picture (graph, 3D model, calorie ring, streak calendar): it takes the room that is left. On the desktop's
+     * 12-column grid it spans [minCols]..[maxCols] columns; [solo]: it needs a row of its own, the whole width.
+     */
+    class Picture(val shape: DrawableShape, val minCols: Int = 4, val maxCols: Int = 12, val solo: Boolean = false) : DashShape()
 }
 
 class DashCell(
@@ -54,8 +52,10 @@ class DashArranged(
     override val cells: List<DashCell>,
     override val tree: TileNode?,
     override val gap: Float = DashMetrics.GAP,
-    /** Room beside tiles that were shrunk to their content and centred in their slot (left, top, width, height): margin, not a hole. */
-    val spread: List<FloatArray> = emptyList()
+    /** The page's text scale (the same for every tile; a tile's own S / M / L comes on top). */
+    val scale: Float = 1f,
+    /** The top of the tile block: the page is centred in the viewport when it is shorter than it. */
+    val top: Float = 0f
 ) : TileArea {
     val cuts: Int get() = cells.count { it.cut }
     fun cell(id: Int): DashCell? = cells.firstOrNull { it.id == id }
@@ -94,48 +94,31 @@ class DashStatBuilder(private val reflowKeep: Float) {
     }
 }
 
+/**
+ * The automatic arrangement of a dashboard page, and the placing of a hand-made one, on the row model of [DashFlow]:
+ * one gutter between every two neighbouring tiles, one outer margin (the page's own), rows as wide as the page.
+ *
+ * Auto: the widgets, in their order, are cut into rows by dynamic programming (see [plan]); the text scale is the
+ * largest one at which the page fits the screen (at least 1 when it scrolls). Hand-made: the person's tree is kept and
+ * placed by the same rules.
+ */
 object DashboardLayout {
-    const val GROW_STEPS = 6
-    const val HARMONY = 2.5f
-    private const val PLAIN_SLACK = 1.02f
-    private const val STICK_TALL = 1.03f
-    internal var stickAbs = 0.5
-    internal var stickRel = 0.0
-    private const val REFINE_STEPS = 1
-    /** Each refinement is a whole search, which costs most on many tiles and gains least there. */
-    private const val REFINE_TILES = 8
-    private const val REFINE_MIN = 1.05f
-    private val COMPACT = floatArrayOf(1f, 0.86f, 0.74f, 0.62f)
-    const val STAT_TALL = 1.15f
-    /** A tile whose content is narrower than this share of its cell is shrunk to the content and centred. */
-    const val HUG = 0.72f
-    /** A page shorter than this share of the viewport lets its content grow by [SPARSE_BOOST] first (up to the viewport). */
-    const val SPARSE_PAGE = 0.9f
-    const val SPARSE_BOOST = 2.5f
-
-    /** How many growth factors [grownIfSparse] tries between 1 and [SPARSE_BOOST]. */
-    const val GROW_TRIES = 5
-    const val PICTURE_TALL = 1.15f
-
-    private val rules = DashboardTileRules
-    private val fitter = TileFitter(rules)
-
     private const val CACHE = 8
     private val cache = LruMap<String, DashArranged>(CACHE)
 
     fun cached(key: String): DashArranged? = synchronized(cache) { cache[key] }
 
-    private const val LAST = 8
-    /** The tiling last arranged automatically for a page signature (tile ids in order, width, gap): what the next arrange of those tiles prefers. */
-    private val last = LruMap<String, TileNode>(LAST)
+    /** The text scales tried, largest first: the page's scale is the first at which it fits the screen. */
+    private val SCALES: List<Float> = (0..18).map { (170 - 5 * it) / 100f }
+    private const val MAX_BLOCKS = 12
+
+    /** A row cost is huge when something is cut, so no cut row is picked while another exists. */
+    private const val CUT_COST = 1e4
 
     /**
-     * [layout]: a tiling arranged by hand in edit mode; null lets the aligner pick the best one, preferring the tiling
-     * last shown for the same tiles (see [arrange]) so a small change in a widget's text does not reshuffle the page.
-     *
-     * The first result stored under a key is the one every caller gets while it is cached, so the edit preview and the
-     * page agree; a caller that lost a race returns the stored one. After the entry is evicted the same key is arranged
-     * again, now preferring whatever was shown last for those tiles, which can differ from what that key gave before.
+     * [layout]: a tiling arranged by hand in edit mode; null lets the page arrange itself. [columns] > 0 lays the page on
+     * that many grid columns (the desktop's bento grid). The first result stored under a key is the one every caller gets
+     * while it is cached, so the edit preview and the page agree.
      */
     fun arrangeCached(
         key: String,
@@ -143,24 +126,19 @@ object DashboardLayout {
         width: Float,
         viewport: Float,
         gap: Float,
-        layout: TileNode? = null
+        layout: TileNode? = null,
+        columns: Int = 0
     ): DashArranged {
         cached(key)?.let { return it }
-        val signature = tiles.joinToString(",") { it.first.toString() } + "@$width@$gap"
-        val a = if (layout != null) {
-            arrangeTree(layout, tiles, width, viewport, gap)
-        } else {
-            arrange(tiles, width, viewport, gap, prefer = synchronized(last) { last[signature] })
-        }
+        val a = if (layout != null) arrangeTree(layout, tiles, width, viewport, gap, columns) else arrange(tiles, width, viewport, gap, columns)
         synchronized(cache) {
             cache[key]?.let { return it }
             cache[key] = a
         }
-        if (layout == null) a.tree?.let { tree -> synchronized(last) { last[signature] = tree } }
         return a
     }
 
-    fun stat(): DashStatBuilder = DashStatBuilder(rules.reflowKeep)
+    fun stat(): DashStatBuilder = DashStatBuilder(DashboardTileRules.reflowKeep)
 
     fun picture(
         hasContent: Boolean,
@@ -173,362 +151,165 @@ object DashboardLayout {
         maxH: Float
     ): DrawableShape = DrawableShape(hasContent, ratio, ratioMin, ratioMax, minW, minH, maxW, maxH, greedy = false, crops = false)
 
-    private fun alignItem(id: Int, shape: DashShape, width: Float): AlignItem = when (shape) {
-        is DashShape.Stat -> AlignItem(id, TileKind.STATISTIC, shape.shape.need, min(shape.shape.hug, width), stat = shape.shape)
-        is DashShape.Picture -> AlignItem(id, TileKind.DRAWABLE, 0f, width, drawable = shape.shape)
+    private fun empty(width: Float) = DashArranged(width, 0f, emptyList(), null)
+
+    /** The page for [tiles] arranged automatically: rows (and side stacks) in the widgets' order. */
+    fun arrange(tiles: List<Pair<Int, DashShape>>, width: Float, viewport: Float, gap: Float, columns: Int = 0): DashArranged {
+        val shown = tiles.take(MAX_BLOCKS)
+        if (shown.isEmpty() || width <= 0f || viewport <= 0f) return empty(width)
+        return solve(shown, width, viewport, gap, columns) { flow -> plan(flow, shown, viewport) }
     }
 
-    private fun tileItem(id: Int, shape: DashShape): TileItem = when (shape) {
-        is DashShape.Stat -> TileItem(
-            id, TileKind.STATISTIC, shape.shape.need, rules.statMinScale, rules.zoom.max,
-            stat = shape.shape, leastScale = rules.statMinScale
-        )
-        is DashShape.Picture -> {
-            val p = shape.shape
-            TileItem(
-                id, TileKind.DRAWABLE, 0f, 1f, 1f,
-                pic = p,
-                least = { w -> max(p.minH, min(w, p.maxW) / p.ratioMax) },
-                picArea = p.minW * p.minH
-            )
-        }
-    }
-
-    fun heights(viewport: Float, stacked: Float): List<Float> {
-        val out = arrayListOf(viewport)
-        if (stacked <= viewport * 1.02f) return out
-        var h = viewport
-        for (i in 0 until GROW_STEPS) {
-            h *= 1.3f
-            if (h >= stacked) break
-            out += h
-        }
-        out += stacked
-        out += stacked * 1.15f
-        return out
+    /** The page for [tiles] in a hand-made tiling [layout]: its tree is kept, its tiles placed on the same rules. */
+    fun arrangeTree(layout: TileNode, tiles: List<Pair<Int, DashShape>>, width: Float, viewport: Float, gap: Float, columns: Int = 0): DashArranged {
+        val shown = tiles.take(MAX_BLOCKS)
+        if (shown.isEmpty() || width <= 0f || viewport <= 0f) return empty(width)
+        val tree = TileTree.effective(layout, shown.map { it.first }, false) ?: return empty(width)
+        val onGrid = if (columns > 0) solve(shown, width, viewport, gap, columns) { tree } else null
+        if (onGrid != null && onGrid.cuts == 0) return onGrid
+        val free = solve(shown, width, viewport, gap, 0) { tree }
+        return if (onGrid != null && onGrid.cuts <= free.cuts) onGrid else free
     }
 
     /**
-     * The best page for [tiles]. [prefer] is the tiling shown before: when it holds exactly these tiles it is placed
-     * at the heights the search tries, and kept over the freshly found best when nothing is cut in it, its page is
-     * at most [STICK_TALL] taller and its [judge] score is within [stickMargin] of the best's. A small change in a
-     * widget's text then leaves the page as it was instead of reshuffling it. With no [prefer] this is the plain search.
+     * The page: the largest text scale at which [treeFor]'s rows fit the viewport's height and nothing is cut; when the
+     * page scrolls anyway, the largest at most 1 where nothing is cut. Pictures then give or take height to reach the
+     * viewport (within what they can), and what is still left over sits above and below the block, never between tiles.
      */
-    fun arrange(
-        tiles: List<Pair<Int, DashShape>>,
-        width: Float,
-        viewport: Float,
-        gap: Float,
-        effort: Int = TileAligner.FULL_EFFORT,
-        prefer: TileNode? = null
-    ): DashArranged = grownIfSparse(arrangeBase(tiles, width, viewport, gap, effort, prefer), tiles, width, viewport, gap)
-
-    /**
-     * A page far shorter than the screen has room its widgets can use: the same tiling placed again with statistics
-     * allowed to grow up to [SPARSE_BOOST] times as far as usual, as long as the page stays within the viewport and
-     * nothing is cut. [TileScale] tries a few such growth factors and keeps the one that leaves the least of the page
-     * empty (the factor 1 stays unless another gains [TileScale.MARGIN]). This is the page's content scale: the
-     * person's own module size is already in the widgets' shapes and is not touched.
-     */
-    private fun grownIfSparse(a: DashArranged, tiles: List<Pair<Int, DashShape>>, width: Float, viewport: Float, gap: Float): DashArranged {
-        val tree = a.tree ?: return a
-        if (a.cuts > 0 || a.height >= viewport * SPARSE_PAGE || a.cells.isEmpty()) return a
-        val shown = tiles.take(TileAligner.MAX_BLOCKS)
-        val items = shown.associate { it.first to tileItem(it.first, it.second) }
-        val shapes = shown.toMap()
-        val placed = HashMap<Float, DashArranged>()
-        val pick = TileScale.choose(TileScale.candidates(1f, 1f, SPARSE_BOOST, GROW_TRIES), 1f) { boost ->
-            val arranged = if (boost == 1f) a else place(tree, items, shapes, width, viewport, gap, boost)
-            placed[boost] = arranged
-            TileScaleResult(1.0 - contentShare(arranged, shapes), arranged.cuts + if (arranged.height > viewport + 0.5f) 1 else 0)
-        }
-        return pick?.let { placed[it.scale] } ?: a
-    }
-
-    private fun contentOf(c: DashCell, shape: DashShape?): FloatArray = when (shape) {
-        is DashShape.Stat -> {
-            val k = shape.shape.columns.indexOf(c.columns).coerceAtLeast(0)
-            floatArrayOf(min(c.w, shape.shape.widths[k] * c.scale), min(c.h, shape.shape.heights[k] * c.scale))
-        }
-        is DashShape.Picture -> fitter.drawable(shape.shape, c.w, c.h).let { floatArrayOf(min(c.w, it.w), min(c.h, it.h)) }
-        null -> floatArrayOf(c.w, c.h)
-    }
-
-    /** The share of the page (width by its height) that is content. */
-    fun contentShare(a: DashArranged, shapes: Map<Int, DashShape>): Double =
-        a.cells.sumOf { c -> contentOf(c, shapes[c.id]).let { it[0].toDouble() * it[1] } } / (a.width.toDouble() * max(a.height, 1f))
-
-    private fun arrangeBase(
-        tiles: List<Pair<Int, DashShape>>,
-        width: Float,
-        viewport: Float,
-        gap: Float,
-        effort: Int,
-        prefer: TileNode?
-    ): DashArranged {
-        val shown = tiles.take(TileAligner.MAX_BLOCKS)
-        if (shown.isEmpty() || width <= 0f || viewport <= 0f) return DashArranged(width, 0f, emptyList(), null)
-        val align = shown.map { alignItem(it.first, it.second, width) }
-        val items = shown.associate { it.first to tileItem(it.first, it.second) }
-        val shapes = shown.toMap()
-        val byId = align.associateBy { it.id }
-        val visited = ArrayList<Float>()
-        val fresh = search(shown, align, items, shapes, byId, width, viewport, gap, effort, visited)
-        val ids = shown.map { it.first }
-        if (prefer == null || fresh.tree == null || prefer === fresh.tree || !holdsExactly(prefer, ids)) return fresh
-        if (TileTree.sameShape(prefer, fresh.tree)) return fresh
-        var kept: DashArranged? = null
-        for (h in visited.distinct()) {
-            val a = place(prefer, items, shapes, width, h, gap)
-            if (a.cuts == 0 && (kept == null || a.height < kept.height)) kept = a
-        }
-        if (kept == null || fresh.cuts > 0 || kept.height > fresh.height * STICK_TALL) return fresh
-        val freshScore = judge(fresh, byId, viewport, gap)
-        val keptScore = judge(kept, byId, viewport, gap)
-        return if (keptScore <= freshScore + max(stickAbs, stickRel * freshScore)) kept else fresh
-    }
-
-    private fun holdsExactly(tree: TileNode, ids: List<Int>): Boolean {
-        val leaves = TileTree.leaves(tree)
-        return leaves.size == ids.size && leaves.toSet() == ids.toSet()
-    }
-
-    private fun search(
+    private fun solve(
         shown: List<Pair<Int, DashShape>>,
-        align: List<AlignItem>,
-        items: Map<Int, TileItem>,
-        shapes: Map<Int, DashShape>,
-        byId: Map<Int, AlignItem>,
         width: Float,
         viewport: Float,
         gap: Float,
-        effort: Int,
-        visited: MutableList<Float>
+        columns: Int,
+        treeFor: (DashFlow) -> TileNode?
     ): DashArranged {
-        val stacked = TileAligner.stackedHeight(align, AlignSpace(width, viewport, gap), rules)
-        val shared = AlignShared()
-        // The grow loop starts at the viewport, which is the compact pass's first problem: what was found is kept by height.
-        val solved = HashMap<Float, List<AlignCandidate>>()
-        fun solveAt(h: Float): List<AlignCandidate> =
-            solved.getOrPut(h) { TileAligner(align, AlignSpace(width, h, gap), rules, effort, shared).solve() }
-        if (stacked <= viewport * 1.02f) {
-            var best: DashArranged? = null
-            var bestScore = Double.POSITIVE_INFINITY
-            val seen = HashSet<TileNode>()
-            for (k in COMPACT) {
-                visited += viewport
-                for (found in solveAt(viewport * k)) {
-                    if (!seen.add(found.tree)) continue
-                    val arranged = place(found.tree, items, shapes, width, viewport, gap)
-                    val score = judge(arranged, byId, viewport, gap)
-                    if (score < bestScore) {
-                        best = arranged
-                        bestScore = score
+        val shapes = shown.toMap()
+        var fallback: Pair<DashFlow, TileNode>? = null
+        var last: Pair<DashFlow, TileNode>? = null
+        var chosen: Pair<DashFlow, TileNode>? = null
+        for (s in SCALES) {
+            val flow = DashFlow(shapes, width, gap, s, columns)
+            val tree = treeFor(flow) ?: continue
+            val h = flow.natural(tree, flow.rootUnits)
+            val cut = flow.place(tree, h).any { it.cut }
+            last = flow to tree
+            if (cut) continue
+            if (h <= viewport + 0.5f) {
+                chosen = flow to tree
+                break
+            }
+            if (s <= 1f && fallback == null) fallback = flow to tree
+        }
+        val (flow, tree) = chosen ?: fallback ?: last ?: return empty(width)
+        val u = flow.rootUnits
+        val natural = flow.natural(tree, u)
+        val height = when {
+            natural < viewport -> natural + min(viewport - natural, flow.up(tree, u))
+            // Pictures give height only when that makes the page fit; a page that scrolls anyway keeps them at their best size.
+            natural - flow.down(tree, u) <= viewport -> viewport
+            else -> natural
+        }
+        val top = if (height < viewport - 0.5f) (viewport - height) / 2f else 0f
+        val cells = flow.place(tree, height, top)
+        return DashArranged(width, max(height + top * 2f, 0f), cells, tree, gap, flow.scale * DashFlow.TEXT_SLACK, top)
+    }
+
+    // ---- automatic rows -------------------------------------------------------------------------------------------
+
+    /** How many tiles a row of a page this wide holds. */
+    private const val PHONE = 500f
+
+    private fun perRow(width: Float): Int = when {
+        width < PHONE -> 2
+        width < 800f -> 3
+        else -> 4
+    }
+
+    private fun rowOf(ids: List<Int>): TileNode = if (ids.size == 1) TileLeaf(ids[0]) else TileGroup(false, ids.map { TileLeaf(it) }, List(ids.size) { 0f })
+
+    private fun columnOf(ids: List<Int>): TileNode = if (ids.size == 1) TileLeaf(ids[0]) else TileGroup(true, ids.map { TileLeaf(it) }, List(ids.size) { 0f })
+
+    /**
+     * The rows of the page: [shown] cut, in order, into rows of up to [perRow] tiles (or a picture with a stack of text
+     * tiles beside it, on a wide page) by the cheapest total [rowCost]. Null when nothing can be placed.
+     */
+    private fun plan(flow: DashFlow, shown: List<Pair<Int, DashShape>>, viewport: Float): TileNode? {
+        val n = shown.size
+        val shapes = shown.toMap()
+        val maxRow = perRow(flow.width)
+        val stacks = flow.width >= 540f
+        val best = DoubleArray(n + 1) { Double.POSITIVE_INFINITY }
+        val from = IntArray(n + 1)
+        val chosen = arrayOfNulls<TileNode>(n + 1)
+        best[0] = 0.0
+        for (i in 1..n) {
+            for (j in max(0, i - maxRow - 1) until i) {
+                val ids = shown.subList(j, i).map { it.first }
+                val kinds = ids.map { shapes[it] }
+                val candidates = ArrayList<TileNode>()
+                val solo = kinds.any { (it as? DashShape.Picture)?.solo == true }
+                val pictures = kinds.count { it is DashShape.Picture }
+                // On a phone a picture has the whole width to itself; text tiles pair up.
+                val shared = flow.width < PHONE && ids.size > 1 && pictures > 0
+                if (ids.size <= maxRow && (!solo || ids.size == 1) && !shared) candidates += rowOf(ids)
+                if (stacks && !solo && ids.size in 3..5 && pictures == 1) {
+                    if (kinds.first() is DashShape.Picture) candidates += TileGroup(false, listOf(TileLeaf(ids[0]), columnOf(ids.drop(1))), listOf(0f, 0f))
+                    else if (kinds.last() is DashShape.Picture) candidates += TileGroup(false, listOf(columnOf(ids.dropLast(1)), TileLeaf(ids.last())), listOf(0f, 0f))
+                }
+                for (row in candidates) {
+                    val c = best[j] + rowCost(flow, row, shapes, viewport)
+                    if (c < best[i] - 1e-9) {
+                        best[i] = c
+                        from[i] = j
+                        chosen[i] = row
                     }
                 }
             }
-            best?.let { if (it.cuts == 0) return it }
         }
-        var fallback: DashArranged? = null
-        var grown: DashArranged? = null
-        var failed = 0f
-        var worked = 0f
-        for (h in heights(viewport, stacked).distinct()) {
-            visited += h
-            val arranged = solveAt(h).minByOrNull { it.cost }?.let { place(it.tree, items, shapes, width, h, gap) }
-            if (arranged != null && arranged.cuts == 0) {
-                grown = arranged
-                worked = h
-                break
-            }
-            failed = h
-            if (arranged != null && (fallback == null || arranged.cuts < fallback.cuts)) fallback = arranged
+        if (best[n].isInfinite()) return null
+        val rows = ArrayList<TileNode>()
+        var at = n
+        while (at > 0) {
+            rows += chosen[at]!!
+            at = from[at]
         }
-        // The steps are 30 % apart, so the first height that works can leave the page up to 30 % taller than it
-        // needs to be: look between it and the last one that failed.
-        var tried = 0
-        while (grown != null && failed > 0f && tried < REFINE_STEPS && shown.size <= REFINE_TILES && worked > failed * REFINE_MIN) {
-            tried++
-            val mid = sqrt(failed * worked)
-            visited += mid
-            val arranged = solveAt(mid).minByOrNull { it.cost }?.let { place(it.tree, items, shapes, width, mid, gap) }
-            if (arranged != null && arranged.cuts == 0) {
-                worked = mid
-                if (arranged.height < grown.height) grown = arranged
-            } else {
-                failed = mid
-            }
-        }
-        val best = grown ?: fallback
-        return notWorseThanStacking(best, shown, width, viewport, gap)
+        rows.reverse()
+        return if (rows.size == 1) rows[0] else TileGroup(true, rows, List(rows.size) { 0f })
     }
 
     /**
-     * The plain page, every tile under the next, is the floor for the automatic one: when [best] is cut, or its page
-     * is more than 2 % taller than the plain page, the plain page is worked out too and wins with fewer cut tiles,
-     * or the same number and a shorter page. A search that finds nothing at all gets the plain page.
+     * What a row costs: its height (a shorter page is better), text tiles made taller or wider than their content
+     * needs, and pictures far from the shape they want. A row with a cut tile costs [CUT_COST].
      */
-    private fun notWorseThanStacking(
-        best: DashArranged?,
-        shown: List<Pair<Int, DashShape>>,
-        width: Float,
-        viewport: Float,
-        gap: Float
-    ): DashArranged {
-        val plain = arrangeTree(stackedTree(shown.map { it.first }), shown, width, viewport, gap)
-        if (best == null) return plain
-        if (best.cuts == 0 && best.height <= plain.height * PLAIN_SLACK) return best
-        return if (plain.cuts < best.cuts || (plain.cuts == best.cuts && plain.height < best.height)) plain else best
-    }
-
-    // A hand-made tiling keeps its shape: only the tiles' sizes are solved, growing the page (it
-    // scrolls) until nothing is cut off, as the automatic layout does.
-    fun arrangeTree(
-        layout: TileNode,
-        tiles: List<Pair<Int, DashShape>>,
-        width: Float,
-        viewport: Float,
-        gap: Float
-    ): DashArranged {
-        val shown = tiles.take(TileAligner.MAX_BLOCKS)
-        if (shown.isEmpty() || width <= 0f || viewport <= 0f) return DashArranged(width, 0f, emptyList(), null)
-        val tree = TileTree.effective(layout, shown.map { it.first }, false)
-            ?: return DashArranged(width, 0f, emptyList(), null)
-        val align = shown.map { alignItem(it.first, it.second, width) }
-        val items = shown.associate { it.first to tileItem(it.first, it.second) }
-        val shapes = shown.toMap()
-        val stacked = TileAligner.stackedHeight(align, AlignSpace(width, viewport, gap), rules)
-        var fallback: DashArranged? = null
-        for (h in heights(viewport, stacked)) {
-            val arranged = place(tree, items, shapes, width, h, gap)
-            if (arranged.cuts == 0) return arranged
-            if (fallback == null || arranged.cuts < fallback.cuts) fallback = arranged
-        }
-        return fallback ?: place(tree, items, shapes, width, viewport, gap)
-    }
-
-    fun judge(a: DashArranged, items: Map<Int, AlignItem>, viewport: Float, gap: Float): Double {
-        val space = AlignSpace(a.width, viewport, gap)
-        var score = 0.0
-        for (c in a.cells) {
-            val item = items[c.id] ?: continue
-            val fit = fitter.of(item, c.w, c.h, false, c.w < a.width - 1f)
-            score += rules.tileCost(item, space, c.w, c.h, fit, c.y < 1f, false)
-        }
-        val covered = a.cells.sumOf { it.w.toDouble() * it.h } / (a.width.toDouble() * viewport).coerceAtLeast(1.0)
-        score += rules.leftOverCost * (1.0 - covered).coerceAtLeast(0.0)
-        run {
-            var content = 0.0
-            for (c in a.cells) {
-                val item = items[c.id] ?: continue
-                content += item.stat?.let { st ->
-                    val k = st.columns.indexOf(c.columns).coerceAtLeast(0)
-                    min(c.w, st.widths[k] * c.scale).toDouble() * min(c.h, st.heights[k] * c.scale)
-                } ?: item.drawable?.let { d -> fitter.drawable(d, c.w, c.h).let { min(c.w, it.w).toDouble() * min(c.h, it.h) } } ?: (c.w.toDouble() * c.h)
-            }
-            score += DEAD_JUDGE * (1.0 - content / (a.width.toDouble() * max(a.height, 1f)))
-        }
-        return score
-    }
-
-    /** What each share of dead room (inside cells and outside them) adds to a page's [judge] score. */
-    private const val DEAD_JUDGE = 12.0
-
-    private fun stackedTree(ids: List<Int>): TileNode =
-        if (ids.size == 1) TileLeaf(ids[0]) else TileGroup(true, ids.map { TileLeaf(it) }, List(ids.size) { 0f })
-
-    fun place(tree: TileNode, items: Map<Int, TileItem>, shapes: Map<Int, DashShape>, width: Float, height: Float, gap: Float, boost: Float = 1f): DashArranged {
-        val solved = TileSolver(items, gap, rules).solve(tree, 0f, 0f, width, height)
-        class Raw(val id: Int, val r: FloatArray, val scale: Float, val columns: Int, val cut: Boolean, val stat: StatShape?)
-        val raw = ArrayList<Raw>()
-        for ((id, r) in solved.rects) {
-            val shape = shapes[id] ?: continue
-            val level = solved.levels[id] ?: TileZoom.Q_NATURAL
-            when (shape) {
+    private fun rowCost(flow: DashFlow, row: TileNode, shapes: Map<Int, DashShape>, viewport: Float): Double {
+        val u = flow.rootUnits
+        val h = flow.natural(row, u)
+        val cells = flow.place(row, h)
+        if (cells.any { it.cut }) return CUT_COST
+        var cost = h / viewport.toDouble() + 0.03 * cells.size
+        for (c in cells) {
+            when (val shape = shapes[c.id]) {
                 is DashShape.Stat -> {
-                    val cap = rules.fillMax * boost
-                    val f = fitter.statistic(shape.shape, r[2], r[3], true, maxScale = cap, beside = r[2] < width - 1f)
-                    raw += Raw(id, r, f.scale, f.columns, f.cut, shape.shape)
+                    val st = shape.shape
+                    val k = st.columns.indexOf(c.columns).coerceAtLeast(0)
+                    cost += 1.5 * (c.h - st.heights[k] * flow.scale).coerceAtLeast(0f) / c.h
+                    cost += 0.15 * (c.w - st.widths[k] * flow.scale).coerceAtLeast(0f) / c.w
                 }
                 is DashShape.Picture -> {
-                    val f = fitter.drawable(shape.shape, r[2], r[3])
-                    raw += Raw(id, r, 1f, 0, f.cut, null)
+                    val p = shape.shape
+                    val aspect = (c.w / c.h).toDouble()
+                    // A picture far wider than it is meant to be (a ring across the whole page) is a poor fit however tall it is made.
+                    if (c.w > p.maxW * 1.05f) cost += 1.5 * ln((c.w / p.maxW).toDouble())
+                    cost += when {
+                        aspect < p.ratioMin -> 2.0 * ln(p.ratioMin / aspect)
+                        aspect > p.ratioMax -> 2.0 * ln(aspect / p.ratioMax)
+                        else -> 0.25 * abs(ln(aspect / p.ratio))
+                    }
                 }
+                null -> Unit
             }
         }
-        val stats = raw.filter { it.stat != null && !it.cut }
-        val common = stats.minOfOrNull { it.scale } ?: 1f
-        val boxes = HashMap<Int, FloatArray>()
-        val cells = HashMap<Int, DashCell>()
-        for (it in raw) {
-            val stat = it.stat
-            val s = if (stat != null && !it.cut) min(it.scale, max(1f, common) * HARMONY).coerceAtLeast(common) else it.scale
-            val content = when {
-                it.cut -> it.r[3]
-                stat != null -> stat.heights[stat.columns.indexOf(it.columns).coerceAtLeast(0)] * s * STAT_TALL
-                else -> (shapes[it.id] as? DashShape.Picture)?.let { p -> fitter.drawable(p.shape, it.r[2], it.r[3]).h * PICTURE_TALL } ?: it.r[3]
-            }
-            boxes[it.id] = floatArrayOf(it.r[0], it.r[1], it.r[2], min(it.r[3], max(content, rules.minTile)))
-            cells[it.id] = DashCell(it.id, 0f, 0f, 0f, 0f, s, it.columns, it.cut)
-        }
-        // A tile whose content is much smaller than its cell shrinks to the content and is centred in its slot (a lone
-        // tile also loses the height it does not use); the room it frees is margin. Tiles in a full row are left alone.
-        val inRow = HashSet<Int>()
-        fun rows(n: TileNode, inside: Boolean) {
-            if (n is TileLeaf) { if (inside) inRow += n.id; return }
-            val g = n as TileGroup
-            g.children.forEach { rows(it, inside || (!g.vertical && g.children.size > 1)) }
-        }
-        rows(tree, false)
-        val slots = HashMap<Int, FloatArray>()
-        for ((id, b) in boxes) {
-            val c = cells[id] ?: continue
-            if (c.cut) continue
-            val box = DashCell(id, b[0], b[1], b[2], b[3], c.scale, c.columns, false)
-            val content = contentOf(box, shapes[id])
-            if (content[0] < HUG * b[2]) {
-                val dx = (b[2] - content[0]) / 2f
-                slots[id] = floatArrayOf(dx)
-                b[0] += dx
-                b[2] = content[0]
-                if (id !in inRow) b[3] = min(b[3], max(content[1], rules.minTile))
-            }
-        }
-        pack(tree, boxes, gap)
-        val spread = ArrayList<FloatArray>()
-        val out = solved.rects.keys.mapNotNull { id ->
-            val b = boxes[id] ?: return@mapNotNull null
-            val c = cells[id] ?: return@mapNotNull null
-            slots[id]?.let { s ->
-                spread.add(floatArrayOf(b[0] - s[0], b[1], s[0], b[3]))
-                spread.add(floatArrayOf(b[0] + b[2], b[1], s[0], b[3]))
-            }
-            DashCell(id, b[0], b[1], b[2], b[3], c.scale, c.columns, c.cut)
-        }
-        val used = out.maxOfOrNull { it.y + it.h } ?: 0f
-        return DashArranged(width, max(used, 0f), out, tree, gap, spread)
-    }
-
-    private fun shift(n: TileNode, boxes: Map<Int, FloatArray>, dy: Float) {
-        for (id in TileTree.leaves(n)) boxes[id]?.let { it[1] += dy }
-    }
-
-    private fun pack(n: TileNode, boxes: Map<Int, FloatArray>, gap: Float): FloatArray = when (n) {
-        is TileLeaf -> boxes[n.id]?.let { floatArrayOf(it[1], it[1] + it[3]) } ?: floatArrayOf(0f, 0f)
-        is TileGroup -> {
-            val spans = n.children.map { pack(it, boxes, gap) }
-            if (n.vertical) {
-                val top = spans.firstOrNull()?.get(0) ?: 0f
-                var cursor = top
-                n.children.forEachIndexed { i, child ->
-                    val dy = cursor - spans[i][0]
-                    if (dy != 0f) shift(child, boxes, dy)
-                    cursor = spans[i][1] + dy + gap
-                }
-                floatArrayOf(top, cursor - gap)
-            } else {
-                floatArrayOf(spans.minOf { it[0] }, spans.maxOf { it[1] })
-            }
-        }
+        return cost
     }
 }

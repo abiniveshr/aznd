@@ -1,6 +1,7 @@
 package com.ashrdev.aznd.ui.dashboard
 
 import com.ashrdev.aznd.platform.SettingsFactory
+import com.ashrdev.aznd.ui.common.alwaysWideLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,7 +33,7 @@ import com.ashrdev.aznd.platform.json.JSONObject
  * look every page shares. Saved as one JSON document; the old single-dashboard save becomes the
  * first preset.
  */
-class DashboardStore(settings: SettingsFactory) {
+class DashboardStore(settings: SettingsFactory, private val desktop: Boolean = alwaysWideLayout) {
     private val prefs = settings.open("dashboard")
     private val loaded = load()
 
@@ -58,7 +59,7 @@ class DashboardStore(settings: SettingsFactory) {
     fun newPreset(name: String, start: DashPresetStart): Int? {
         if (presets.size >= DashDefaults.MAX_PRESETS) return null
         val id = nextPresetId()
-        val widgets = if (start == DashPresetStart.DEFAULTS) DashDefaults.widgets() else emptyList()
+        val widgets = if (start == DashPresetStart.DEFAULTS) DashDefaults.widgets(desktop) else emptyList()
         save(presets + DashPreset(id, cleanName(name, id), widgets), active)
         return id
     }
@@ -156,8 +157,15 @@ class DashboardStore(settings: SettingsFactory) {
         editPreset(presetId) { it.copy(layout = null) }
     }
 
+    /** One page back to the widgets of the template it came from (a preset made by hand: the Overview set), arranged automatically. Name and template stay. */
     fun resetPreset(presetId: Int) {
-        editPreset(presetId) { it.copy(widgets = DashDefaults.widgets(), layout = null) }
+        editPreset(presetId) { it.copy(widgets = DashDefaults.resetWidgets(it, desktop), layout = null) }
+    }
+
+    /** The whole dashboard back to a fresh one: every starting preset, the first three shown as pages; other presets are removed. The look stays. */
+    fun resetDashboard() {
+        val all = DashDefaults.presets(desktop)
+        save(all, all.take(DashDefaults.START_PAGES).map { it.id })
     }
 
     /**
@@ -258,12 +266,11 @@ class DashboardStore(settings: SettingsFactory) {
                 decodeWidgets(o.optJSONArray("widgets")) to o.optJSONObject("layout")?.let { TileTreeJson.decode(it) }
             }.getOrNull()
         }
-        val first = DashPreset(
-            1,
-            DashDefaults.FIRST_PRESET_NAME,
-            old?.first ?: DashDefaults.widgets(),
-            old?.second
-        )
+        if (old == null) {
+            val all = DashDefaults.presets(desktop)
+            return Loaded(all, all.take(DashDefaults.START_PAGES).map { it.id }, DashLook())
+        }
+        val first = DashPreset(1, DashDefaults.FIRST_PRESET_NAME, old.first, old.second)
         return Loaded(listOf(first), listOf(1), DashLook())
     }
 
@@ -281,6 +288,7 @@ class DashboardStore(settings: SettingsFactory) {
                     .put("name", p.name)
                     .put("widgets", encodeWidgets(p.widgets))
                 p.layout?.let { o.put("layout", TileTreeJson.encode(it)) }
+                p.template?.let { o.put("template", it) }
                 arr.put(o)
             }
             return JSONObject()
@@ -301,7 +309,9 @@ class DashboardStore(settings: SettingsFactory) {
                 val widgets = decodeWidgets(p.optJSONArray("widgets"))
                 val layout = p.optJSONObject("layout")?.let { TileTreeJson.decode(it) }
                     ?.let { TileTree.prune(it, widgets.map { w -> w.id }.toSet()) }
-                presets += DashPreset(id, p.optString("name").ifEmpty { "Page $id" }, widgets, layout)
+                // Saves from before templates have none: they stay "made by hand".
+                val template = DashTemplate.fromId(p.optString("template"))?.id
+                presets += DashPreset(id, p.optString("name").ifEmpty { "Page $id" }, widgets, layout, template)
                 if (presets.size >= DashDefaults.MAX_PRESETS) break
             }
             if (presets.isEmpty()) return null
@@ -326,6 +336,10 @@ class DashboardStore(settings: SettingsFactory) {
                         .put("workout", w.workoutId)
                         .put("cal", w.calorieView.id)
                         .put("model", w.model.id)
+                        .put("lookback", w.lookback.id)
+                        .put("span", w.span.id)
+                        .put("streakView", w.streakView.id)
+                        .put("meal", w.meal.id)
                 )
             }
             return arr
@@ -351,7 +365,11 @@ class DashboardStore(settings: SettingsFactory) {
                     shortcut = DashShortcut.fromId(w.optString("shortcut")),
                     workoutId = w.optLong("workout", -1L),
                     calorieView = DashCalorieView.fromId(w.optString("cal")),
-                    model = DashModel.fromId(w.optString("model"))
+                    model = DashModel.fromId(w.optString("model")),
+                    lookback = DashLookbackMode.fromId(w.optString("lookback")),
+                    span = DashLookbackSpan.fromId(w.optString("span")),
+                    streakView = DashStreakView.fromId(w.optString("streakView")),
+                    meal = DashMeal.fromId(w.optString("meal"))
                 )
                 if (out.size >= DashDefaults.MAX_WIDGETS) break
             }

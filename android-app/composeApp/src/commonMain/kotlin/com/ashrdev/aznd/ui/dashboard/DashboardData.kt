@@ -20,6 +20,7 @@ import com.ashrdev.aznd.domain.nutrition.MacroStats
 import com.ashrdev.aznd.domain.nutrition.MacroTotals
 import com.ashrdev.aznd.platform.formatDate
 import com.ashrdev.aznd.platform.nowMillis
+import com.ashrdev.aznd.data.routines.StreakTrack
 import com.ashrdev.aznd.ui.streaks.StreakWithCount
 import com.ashrdev.aznd.ui.workout.TopExerciseStat
 import com.ashrdev.aznd.ui.workout.formatClock
@@ -47,8 +48,20 @@ class DashboardData(
     val modes: List<GraphMode>,
     val nowMs: Long,
     /** False for the placeholder shown before the first real data is worked out. */
-    val loaded: Boolean = true
+    val loaded: Boolean = true,
+    /** Every streak's tracked days, for the streak widget's calendar views. */
+    val tracks: Map<Long, StreakTrack> = emptyMap(),
+    /** Bodyweight readings, for Lookback's "On this day". */
+    val weights: List<BodyWeightEntry> = emptyList(),
+    /** Calories eaten per local day (day key), for Lookback's month comparison. Empty when nothing is logged. */
+    val kcalByDay: Map<String, Double> = emptyMap()
 ) {
+    /** Finished sessions, newest first, and the day keys they fall on: what Lookback works from. */
+    val done: List<SessionWithSets> by lazy { sessions.filter { it.sets.isNotEmpty() }.sortedByDescending { it.session.startedAt } }
+
+    /** Lookback's facts (records, best week), worked out once per data. */
+    val lookbackFacts: LookbackFacts by lazy { LookbackFacts.of(this) }
+
     val ranked: List<StreakWithCount> = streaks.sortedWith(compareByDescending<StreakWithCount> { it.currentStreak }.thenBy { it.streak.name.lowercase() })
 
     fun streakFor(w: DashWidget): StreakWithCount? =
@@ -160,7 +173,11 @@ object DashboardText {
     }
 
     fun shortcut(w: DashWidget, data: DashboardData): ShortcutContent = ShortcutContent(
-        if (w.shortcut == DashShortcut.WORKOUT) data.workoutName(w.workoutId) ?: "Workout" else w.shortcut.label
+        when (w.shortcut) {
+            DashShortcut.WORKOUT -> data.workoutName(w.workoutId) ?: "Workout"
+            DashShortcut.LOG_FOOD -> "Log ${w.meal.label.lowercase()}"
+            else -> w.shortcut.label
+        }
     )
 
     fun lift(w: DashWidget, data: DashboardData): LiftContent {
@@ -178,22 +195,25 @@ object DashboardText {
         val f = w.size.factor * scale
         return when (w.type) {
             DashWidgetType.CALORIES -> DashboardShapes.calories(f)
-            DashWidgetType.STREAK -> DashboardShapes.streak(streak(w, data), m, f)
+            DashWidgetType.STREAK ->
+                if (w.streakView.calendar) DashboardShapes.streakCalendar(w.streakView, f) else DashboardShapes.streak(streak(w, data), m, f)
             DashWidgetType.LATEST_WORKOUT -> DashboardShapes.workout(workout(data), m, f)
             DashWidgetType.GRAPH -> DashboardShapes.graph(f)
             DashWidgetType.BODY_MODEL -> DashboardShapes.model(f)
             DashWidgetType.SHORTCUT -> DashboardShapes.shortcut(shortcut(w, data), m, f)
             DashWidgetType.TOP_LIFT -> DashboardShapes.lift(lift(w, data), m, f)
+            DashWidgetType.LOOKBACK -> DashboardShapes.lookback(DashboardLookback.content(w, data), m, f)
         }
     }
 
     fun signature(w: DashWidget, data: DashboardData): String = buildString {
         append(w.id).append('|').append(w.type.id).append('|').append(w.size.id).append('|')
         when (w.type) {
-            DashWidgetType.STREAK -> streak(w, data).let { append(it.name).append(it.days).append(it.unit) }
+            DashWidgetType.STREAK -> streak(w, data).let { append(it.name).append(it.days).append(it.unit).append(w.streakView.id) }
             DashWidgetType.LATEST_WORKOUT -> workout(data).let { c -> append(c.name).append(c.whenText); c.figures.forEach { append(it.value) } }
             DashWidgetType.SHORTCUT -> append(shortcut(w, data).label)
             DashWidgetType.TOP_LIFT -> lift(w, data).let { append(it.name).append(it.e1rm).append(it.topSet) }
+            DashWidgetType.LOOKBACK -> append(DashboardLookback.signature(DashboardLookback.content(w, data)))
             else -> Unit
         }
     }

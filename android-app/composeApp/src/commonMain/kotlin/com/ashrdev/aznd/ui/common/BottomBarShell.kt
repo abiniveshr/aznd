@@ -114,8 +114,9 @@ val RailTabHeight = 64.dp
 
 @Composable
 fun isRailLayout(): Boolean {
-    // Landscape, or any window at least Medium wide (a tall desktop window or tablet still gets the rail).
-    return configuredScreenWidthDp() > configuredScreenHeightDp() || windowWidthClass() != WidthClass.Compact
+    // Desktop always; otherwise landscape, or any window at least Medium wide (a tablet still gets the rail).
+    return alwaysWideLayout || configuredScreenWidthDp() > configuredScreenHeightDp() ||
+        windowWidthClass() != WidthClass.Compact
 }
 
 @Composable

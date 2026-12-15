@@ -6,7 +6,7 @@ a different key) and **commit signing** (GitHub shows your commits as *Verified*
 ## 1. Android release key
 
 Release builds (`assembleRelease`, `bundleRelease`) **fail** unless the release key is configured.
-Debug and `device` builds keep using the Android debug key, so tests, CI and quick installs need no secrets.
+Debug and `device` builds keep using the Android debug key, so tests and quick installs need no secrets.
 The key and its passwords never go in the repo.
 
 ### Create the key (once)
@@ -40,22 +40,7 @@ cd android-app && ./gradlew :androidApp:assembleRelease
 Output: `androidApp/build/outputs/apk/release/androidApp-release.apk`. Check the signature with
 `apksigner verify --print-certs <apk>` (in the Android SDK `build-tools`).
 
-### CI (GitHub Actions)
-
-The `android-and-desktop` job also builds and uploads a signed release APK (`aznd-release-apk`) when these
-repository secrets exist; otherwise the step is skipped. Set them with the GitHub CLI from the repo folder:
-
-```sh
-base64 -w0 ~/keys/aznd-release.jks | gh secret set AZND_KEYSTORE_BASE64
-gh secret set AZND_KEYSTORE_PASSWORD
-gh secret set AZND_KEY_ALIAS --body aznd
-gh secret set AZND_KEY_PASSWORD
-```
-
-(or GitHub → repo → Settings → Secrets and variables → Actions). Secrets are not given to pull requests
-from forks, so outside contributors can't build signed releases.
-
-The same names also work as environment variables locally: `AZND_KEYSTORE` (a path),
+Instead of `~/.gradle/gradle.properties` you can also use environment variables: `AZND_KEYSTORE` (a path),
 `AZND_KEYSTORE_PASSWORD`, `AZND_KEY_ALIAS`, `AZND_KEY_PASSWORD`.
 
 iOS needs no key here: SideStore / Impactor sign the `.ipa` with your Apple ID when installing

@@ -1,14 +1,12 @@
 # Installing aznd on iPhone / iPad (sideloading)
 
-aznd is not on the App Store. CI builds an **unsigned** `.ipa`; a sideloading tool signs it with your
-own Apple ID when it installs it. Requires iOS / iPadOS **15.0 or later**.
+aznd is not on the App Store. You build an **unsigned** `.ipa` on a Mac; a sideloading tool signs it
+with your own Apple ID when it installs it. Requires iOS / iPadOS **15.0 or later**.
 
 ## 1. Get the .ipa
 
-**From CI (no Mac needed):** open the latest successful run of the `build` workflow on GitHub and
-download the artifact **`aznd-ios-unsigned-ipa`**. Unzip it; inside is `aznd-unsigned.ipa`.
-
-**Building it yourself (needs a Mac with Xcode):**
+Building the app needs a Mac with Xcode (Linux can compile-check the iOS code with
+`./gradlew -Paznd.ios=true :composeApp:compileKotlinIosArm64`, but can't link the app):
 
 ```sh
 brew install xcodegen
@@ -88,7 +86,7 @@ Differences on iOS for now:
   *Save to Files*.
 - **Back:** use the in-app back arrow (there is no system back button on iOS).
 
-## Browser-streamed testing (optional, not in CI)
+## Browser-streamed testing (optional)
 
 Appetize-style browser testing is **not** part of the default build. If needed, set it up temporarily:
 build a **simulator** app (`-sdk iphonesimulator`), zip `aznd.app`, and upload it to the service by

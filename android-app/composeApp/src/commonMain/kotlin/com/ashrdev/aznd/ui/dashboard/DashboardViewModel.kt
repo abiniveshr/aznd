@@ -16,7 +16,9 @@ import com.ashrdev.aznd.data.workout.SessionWithSets
 import com.ashrdev.aznd.data.workout.TrainingRepository
 import com.ashrdev.aznd.domain.GraphMode
 import com.ashrdev.aznd.domain.nutrition.CalorieGoal
+import com.ashrdev.aznd.domain.nutrition.FoodLog
 import com.ashrdev.aznd.domain.nutrition.MacroStats
+import com.ashrdev.aznd.ui.calendar.dayKeyOf
 import com.ashrdev.aznd.domain.workout.E1rmCalculator
 import com.ashrdev.aznd.domain.workout.SessionStatsCalculator
 import com.ashrdev.aznd.platform.nowMillis
@@ -113,6 +115,8 @@ class DashboardViewModel(
         val macro: MacroKey
     )
 
+    private class Extras(val weights: List<BodyWeightEntry>, val kcalByDay: Map<String, Double>)
+
     private class Core(
         val streaks: List<StreakWithCount>,
         val sessions: List<SessionWithSets>,
@@ -197,8 +201,19 @@ class DashboardViewModel(
         val today = combine(inputs, day) { i, d ->
             DashboardSeries.today(i.food, i.burnt, i.weights, i.measurements, i.macro.goal, i.macro.offset, i.macro.proteinG, i.macro.carbsG, i.macro.fatG, d)
         }
-        return combine(core, today, now) { c, t, n ->
-            DashboardData(c.streaks, c.lifts, c.sessions, c.workouts, t, c.modes, n)
+        // What Lookback and the streak calendars read beyond the tiles' own data.
+        val extras = inputs.map { i ->
+            val kcal = MacroStats.totalsByDay(i.food.map { FoodLog(it.eatenAt, it.calories, it.proteinG, it.carbsG, it.fatG) })
+                .filterValues { it.calories > 0.0 }
+                .mapKeys { dayKeyOf(it.key) }
+                .mapValues { it.value.calories }
+            Extras(i.weights, kcal)
+        }
+        return combine(core, today, now, extras, s.streaks.snapshot) { c, t, n, x, snap ->
+            DashboardData(
+                c.streaks, c.lifts, c.sessions, c.workouts, t, c.modes, n,
+                tracks = snap?.tracks.orEmpty(), weights = x.weights, kcalByDay = x.kcalByDay
+            )
         }
     }
 

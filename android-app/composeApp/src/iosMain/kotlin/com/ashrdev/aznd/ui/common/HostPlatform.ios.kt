@@ -50,3 +50,6 @@ actual fun configuredScreenWidthDp(): Int =
 
 @Composable
 actual fun imeVisible(): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+// iOS: iPhone is portrait-only and iPad landscape-only (Info.plist), so the window's shape decides.
+actual val alwaysWideLayout: Boolean = false

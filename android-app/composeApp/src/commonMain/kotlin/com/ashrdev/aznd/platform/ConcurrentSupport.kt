@@ -3,8 +3,8 @@ package com.ashrdev.aznd.platform
 import kotlinx.atomicfu.locks.SynchronizedObject
 
 // The few concurrent and identity-keyed collections, thread-locals and a thread pool that common code needs and Kotlin's
-// common library does not have. On Android and desktop each is the JDK class the app has always used; iOS implements
-// them in P6 (identical copies of the JVM actuals in androidMain and desktopMain).
+// common library does not have. On Android and desktop each is the JDK class the app has always used (identical
+// copies in androidMain and desktopMain); iOS has its own lock-based versions in iosMain.
 
 /**
  * A map that keeps the [maxEntries] most recently used entries: [get] and [set] count as use, and adding an entry beyond

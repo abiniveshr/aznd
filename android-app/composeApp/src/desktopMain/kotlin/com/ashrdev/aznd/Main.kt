@@ -81,18 +81,32 @@ fun buildDesktopDeps(): AppDeps {
 fun main() {
     FileKit.init(appId = "aznd")
     val deps = buildDesktopDeps()
+    seedFromExport(deps)
     application {
         Window(
             onCloseRequest = ::exitApplication,
             title = "aznd",
             state = rememberWindowState(width = 1280.dp, height = 800.dp),
         ) {
+            // Never smaller than a small landscape laptop window; the layout is always the wide one.
+            LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(960, 600) }
             Box(Modifier.fillMaxSize()) {
                 App(deps, resumeSessionId = null, onResumeHandled = {})
                 ToastHost(Modifier.align(Alignment.BottomCenter))
             }
         }
     }
+}
+
+/** Dev only: with -Daznd.seed=PATH or env AZND_SEED=PATH (a Manage data export), it is merged into the database before the UI shows; unset, nothing happens. */
+private fun seedFromExport(deps: AppDeps) {
+    val path = System.getProperty("aznd.seed") ?: System.getenv("AZND_SEED") ?: return
+    runCatching {
+        kotlinx.coroutines.runBlocking {
+            val pkg = deps.dataTransfer.parse(File(path).readText())
+            deps.dataTransfer.import(pkg, pkg.sections.map { it.id }.toSet(), replaceExisting = false)
+        }
+    }.onFailure { System.err.println("aznd: seed import failed: $it") }
 }
 
 /** The Toaster's latest message as a small snackbar over the window's bottom edge, for 2.5 s (3.5 s for long ones). */

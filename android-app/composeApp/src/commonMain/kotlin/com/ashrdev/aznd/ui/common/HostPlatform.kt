@@ -28,3 +28,6 @@ expect fun configuredScreenWidthDp(): Int
 /** Whether the on-screen keyboard is showing (Android: WindowInsets.isImeVisible). */
 @Composable
 expect fun imeVisible(): Boolean
+
+/** Whether this platform always uses the wide (landscape) layout whatever the window's shape (desktop). */
+expect val alwaysWideLayout: Boolean

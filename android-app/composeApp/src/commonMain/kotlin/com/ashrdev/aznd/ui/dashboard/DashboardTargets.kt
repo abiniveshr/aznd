@@ -9,7 +9,9 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -33,6 +35,7 @@ object DashboardTargets {
         DashWidgetType.BODY_MODEL -> Icons.Default.Accessibility
         DashWidgetType.SHORTCUT -> Icons.Default.TouchApp
         DashWidgetType.TOP_LIFT -> Icons.Default.EmojiEvents
+        DashWidgetType.LOOKBACK -> Icons.Default.Restore
     }
 
     fun icon(shortcut: DashShortcut): ImageVector = when (shortcut) {
@@ -43,6 +46,7 @@ object DashboardTargets {
         DashShortcut.NEW_STREAK -> Icons.Default.AddCircle
         DashShortcut.SAVED_DAYS -> Icons.Default.Bookmark
         DashShortcut.MACROS -> Icons.Default.Restaurant
+        DashShortcut.LOG_FOOD -> Icons.Default.Fastfood
         DashShortcut.BODY -> Icons.Default.Straighten
         DashShortcut.BODY_HISTORY -> Icons.Default.Timeline
         DashShortcut.SHARE -> Icons.Default.Share
@@ -67,6 +71,11 @@ object DashboardTargets {
         DashWidgetType.SHORTCUT -> shortcutRoute(w, data)
         DashWidgetType.TOP_LIFT -> data.liftFor(w)?.let { Destination.ExerciseProgress.createRoute(it.workoutId, it.exerciseId) }
             ?: Destination.Workouts.route
+        DashWidgetType.LOOKBACK -> when (w.lookback) {
+            DashLookbackMode.RECORDS -> data.liftFor(DashWidget(0, DashWidgetType.TOP_LIFT))
+                ?.let { Destination.ExerciseProgress.createRoute(it.workoutId, it.exerciseId) } ?: Destination.Workouts.route
+            else -> Destination.WorkoutHistoryList.route
+        }
     }
 
     private fun shortcutRoute(w: DashWidget, data: DashboardData): String = when (w.shortcut) {
@@ -77,6 +86,7 @@ object DashboardTargets {
         DashShortcut.NEW_STREAK -> Destination.StreakEditor.createRoute()
         DashShortcut.SAVED_DAYS -> Destination.SavedDays.route
         DashShortcut.MACROS -> Destination.Nutrition.route
+        DashShortcut.LOG_FOOD -> Destination.NutritionLog.createRoute(w.meal.label)
         DashShortcut.BODY -> Destination.Body.route
         DashShortcut.BODY_HISTORY -> Destination.BodyHistory.route
         DashShortcut.SHARE -> FlexPreset.HOME.route()

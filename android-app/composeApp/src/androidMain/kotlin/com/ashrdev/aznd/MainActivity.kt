@@ -2,6 +2,7 @@ package com.ashrdev.aznd
 
 import com.ashrdev.aznd.platform.settingsFactory
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -46,6 +47,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Phones (smallest width under 600dp) stay portrait; tablets, unfolded foldables and Chromebooks stay
+        // landscape. Android 17+ ignores the request on screens 600dp and wider for apps targeting API 37, so there
+        // the wide layout follows the window instead. Folding/unfolding recreates the activity and re-runs this.
+        requestedOrientation = if (resources.configuration.smallestScreenWidthDp >= 600)
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         super.onCreate(savedInstanceState)
         // Not after a rotation or restore: the same intent would navigate again.
         if (savedInstanceState == null) readResumeIntent(intent)

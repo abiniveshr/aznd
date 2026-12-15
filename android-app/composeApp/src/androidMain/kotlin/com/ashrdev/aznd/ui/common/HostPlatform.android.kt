@@ -47,3 +47,6 @@ actual fun configuredScreenWidthDp(): Int = LocalConfiguration.current.screenWid
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 actual fun imeVisible(): Boolean = WindowInsets.isImeVisible
+
+// Android: phones are locked to portrait and tablets to landscape (MainActivity), so the window's shape decides.
+actual val alwaysWideLayout: Boolean = false
