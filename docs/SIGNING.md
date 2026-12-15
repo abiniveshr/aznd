@@ -34,7 +34,7 @@ aznd.key.password=YOUR_PASSWORD
 ```
 
 ```sh
-cd android-app && ./gradlew :androidApp:assembleRelease
+cd core-app && ./gradlew :androidApp:assembleRelease
 ```
 
 Output: `androidApp/build/outputs/apk/release/androidApp-release.apk`. Check the signature with

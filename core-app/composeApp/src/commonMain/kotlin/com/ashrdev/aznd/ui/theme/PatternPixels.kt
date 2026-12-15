@@ -50,7 +50,7 @@ class PatternLayer(val scaleX: Float, val scaleY: Float, val rotate: Float, val 
 object PatternMath {
 
     /** Bump when the pattern maths changes so old bakes are rebuilt (see [PatternBake]). */
-    const val GENERATOR_VERSION: Int = 2
+    const val GENERATOR_VERSION: Int = 3
 
     /**
      * How [kind] is laid on a surface (see the file comment): the small organic patterns three times, each copy turned
@@ -548,13 +548,11 @@ object PatternMath {
     }
 
     /**
-     * Carbon fibre: a real 2x2 twill. Warp tows (running down) and weft tows (running across) of 8 px; a tow lies on top
-     * over two cells and under the next two, the over/under pattern stepping one cell sideways per row, which is what
-     * draws the diagonal ribs. Each tow is lit as a rounded cylinder with an anisotropic highlight: a narrow bright band
-     * along the tow whose place across it depends on the tow's direction (warp catches the light on its left, weft on
-     * its right), so the two directions shine differently and the weave reads as a checkered shimmer. Tows dip and darken
-     * where they go under, a hairline of resin dark runs between them, and fine fibre streaks run along each tow. The
-     * result is signed (white = highlight, black = shade), so the fill's intensity scales gloss and depth together.
+     * Carbon fibre, stylised rather than photographic: the 2x2 twill layout (warp tows running down, weft tows across,
+     * each over two cells and under the next two, stepping one cell per row so the diagonal ribs show), but every tow
+     * is a soft flat tone: warp a little lighter than weft, gently rounded toward its edges, a faint dip where it tucks
+     * under, and a soft seam between tows. No fibre streaks or sharp highlights, and a low overall contrast, so it reads
+     * as a quiet texture behind content. The result is signed (white = lighter, black = darker).
      */
     private fun carbon(): PatternPixels {
         val t = 10
@@ -582,26 +580,16 @@ object PatternMath {
         val along = if (warpTop) uy else ux
         // A tow lies on top over a run of two cells: p runs 0..1 along the whole run, and it tucks under at both ends.
         val p = ((if (warpTop) phase else phase - 2) + along) / 2f
-        // Rounded cross-section.
+        // Flat tone per direction, softly rounded toward the tow's edges.
         val c = 2f * across - 1f
-        val height = sqrt((1f - c * c).coerceAtLeast(0f))
-        // Anisotropic highlight band: warp tows shine on their left, weft on their right, with different strength.
-        val centre = if (warpTop) 0.32f else 0.68f
-        val d = (across - centre) / 0.2f
-        // The band fades toward the tucks and swells mid-run, as a tow bulges over the crossing ones.
-        val bulge = 0.78f + 0.22f * sin(PI.toFloat() * p)
-        val spec = exp(-d * d) * (if (warpTop) 1f else 0.6f) * bulge
-        val diffuse = -c * 0.3f
-        val edge = min(p, 1f - p)
-        val dip = 1f - smooth(0f, 0.2f, edge)
-        // Resin: a hairline gap between tows and darker edges.
-        val gap = 1f - smooth(0.0f, 0.16f, min(across, 1f - across))
-        // Fibre streaks along the tow, one value per streak column, stable per tow.
-        val streakKey = if (warpTop) (fx * 2.7f).toInt() else (fy * 2.7f).toInt()
-        val streak = (hash01(streakKey, if (warpTop) 1 else 2, 5) - 0.5f) * 0.3f
-        val body = 0.1f + 0.55f * height + diffuse
-        var v = (body - 0.42f) * 0.8f + spec * 0.9f - 0.7f * dip + streak * (0.35f + 0.65f * height)
-        v = v * (1f - 0.7f * gap) - 0.6f * gap
+        val round = 1f - c * c
+        val tone = if (warpTop) 0.26f else -0.10f
+        // A faint dip where the tow tucks under the crossing ones.
+        val dip = 1f - smooth(0f, 0.25f, min(p, 1f - p))
+        var v = tone * (0.65f + 0.35f * round) - 0.14f * dip
+        // A soft seam between neighbouring tows.
+        val seam = 1f - smooth(0f, 0.12f, min(across, 1f - across))
+        v = v * (1f - 0.5f * seam) - 0.18f * seam
         return v
     }
 

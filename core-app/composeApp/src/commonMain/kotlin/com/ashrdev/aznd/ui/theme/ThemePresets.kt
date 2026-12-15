@@ -45,8 +45,11 @@ object ThemePresets {
     private fun screenLight(lit: Long, base: Long) =
         GradientSpec.radial(c(lit), c(base), c(base), centerX = 0.5f, centerY = -0.05f, radius = 1.15f)
 
+    /** The built-in themes keep their textures in the background: every preset pattern is drawn at [SUBTLE] of its set strength. */
+    private const val SUBTLE = 0.5f
+
     private fun pat(kind: PatternKind, intensity: Float, tint: Long = 0xFFFFFFFF, scale: Float = kind.defaultScale, seed: Int = 1) =
-        PatternSpec(kind, c(tint), intensity, scale, seed)
+        PatternSpec(kind, c(tint), intensity * SUBTLE, scale, seed)
 
     private fun fill(g: GradientSpec, vararg p: PatternSpec) = FillStyle(FillBase.GRADIENT, g, p.toList())
     private fun solid(vararg p: PatternSpec) = FillStyle(FillBase.SOLID, patterns = p.toList())
@@ -57,7 +60,7 @@ object ThemePresets {
     private fun FillStyle.over(vararg l: GradientLayer) =
         copy(layers = l.map { it.copy(slot = patterns.size) }, gradientAnchor = FillAnchor.SCREEN)
 
-    private fun glossy(g: GradientSpec, opacity: Float, blend: FillBlend) = GradientLayer(g, opacity, blend)
+    private fun glossy(g: GradientSpec, opacity: Float, blend: FillBlend) = GradientLayer(g, opacity * 0.6f, blend)
 
     /** A clear-coat reflection: one soft diagonal band of light across the screen. */
     private val clearCoat = glossy(
@@ -115,6 +118,15 @@ object ThemePresets {
         ThemeColor.BOTTOM_BAR to solid(pat(PatternKind.NOISE, 0.045f)),
         ThemeColor.BUTTON to fill(greenButton, pat(PatternKind.NOISE, 0.06f)),
         ThemeColor.HIGHLIGHT to fill(glow(0xFF1B4331, 0xFF15372A, 0xFF12301F), pat(PatternKind.CELLS, 0.055f, 0xFFBFEBD3))
+    )
+
+    /**
+     * Slate: the clean default where the system has no wallpaper colours (desktop, iOS). Plain fills only (no patterns,
+     * gradients or screen light): cool greys stepping up from background to card, one calm blue accent.
+     */
+    private val slate = palette(
+        background = 0xFF101318, card = 0xFF1A1E25, topBar = 0xFF14171D, bottomBar = 0xFF161A20,
+        text = 0xFFE6E9EF, button = 0xFF5B8DEF, highlight = 0xFF22314A, outline = 0xFF566175
     )
 
     private val titaniumDark = palette(
@@ -179,6 +191,7 @@ object ThemePresets {
     private val mapEls = els(cal(CalendarHighlight.RING, 0.9f), GraphLook(fillOpacity = 0.12f, barOpacity = 0.6f, highlight = GraphHighlight.GUIDE))
     private val mistEls = els(cal(CalendarHighlight.HEAT, 0.9f), GraphLook(fillOpacity = 0.3f, barOpacity = 0.75f, highlight = GraphHighlight.RING))
     private val metalEls = els(cal(CalendarHighlight.GRADIENT, 0.75f), GraphLook(fillOpacity = 0.1f, barOpacity = 0.8f, highlight = GraphHighlight.GUIDE))
+    private val slateEls = els(cal(CalendarHighlight.FILL, 0.8f), GraphLook(fillOpacity = 0.16f, highlight = GraphHighlight.GUIDE))
     private val monoEls = els(cal(CalendarHighlight.RING, 1f), GraphLook(fillOpacity = 0f, barOpacity = 0.9f, highlight = GraphHighlight.RING))
 
     private fun built(id: String, name: String, design: Palette, elements: ElementStyles = ElementStyles()) = ThemeDef(
@@ -207,6 +220,7 @@ object ThemePresets {
             excluded = emptySet(),
             look = plain
         ),
+        built("slate", "Slate", slate, slateEls),
         built("carbon", "Carbon", redDarkTextured, carbonEls),
         built("map", "Map", blueDarkTextured, mapEls),
         built("mist", "Mist", greenDarkTextured, mistEls),

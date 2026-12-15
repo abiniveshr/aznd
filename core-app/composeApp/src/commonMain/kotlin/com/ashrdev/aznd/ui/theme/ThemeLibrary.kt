@@ -66,6 +66,7 @@ private class LibraryState(
 object ThemeLibrary {
     const val ID_WALLPAPER = "wallpaper"
     const val ID_CARBON = "carbon"
+    const val ID_SLATE = "slate"
     const val ID_MONO = "mono"
 
     private const val PREFS = "aznd_theme_library"
@@ -115,7 +116,7 @@ object ThemeLibrary {
     private fun startup(s: ThemeSettings, raw: JSONObject?) {
         val dynamicOk = dynamicColorSupported
         if (raw == null) {
-            activate(if (dynamicOk) ID_WALLPAPER else ID_CARBON)
+            activate(if (dynamicOk) ID_WALLPAPER else ID_SLATE)
             adoptActive(s)
             persist()
             return
