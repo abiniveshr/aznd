@@ -35,7 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import com.ashrdev.aznd.ui.common.AdvancedColorPickerDialog
+import com.ashrdev.aznd.ui.common.SupportingText
 import com.ashrdev.aznd.ui.common.CollapsibleCard
 import com.ashrdev.aznd.ui.common.MultiChoiceDropdown
 import com.ashrdev.aznd.ui.common.CollapsibleCard
@@ -47,29 +47,20 @@ import kotlin.math.roundToInt
 // Appearance -> Colours -> "Calendars" and "Graphs": each element family has its own colours, opacity and highlight style.
 // Pick one or several elements (chips) and every control changes all the picked ones at once (multi-select).
 
-/** A colour row: swatch of what is drawn now, "Theme" while it follows the theme, Edit / Auto. */
+/** A colour row: swatch of what is drawn now and one dropdown: Follows theme, any palette colour, or Custom.... */
 @Composable
 private fun ColourRow(label: String, custom: Int?, shown: Color, mixed: Boolean, onPick: (Int?) -> Unit) {
-    var picking by remember { mutableStateOf(false) }
-    if (picking) {
-        AdvancedColorPickerDialog(
-            title = label, initial = shown.toArgb(),
-            onDismiss = { picking = false }, onPick = { onPick(it); picking = false }
-        )
-    }
-    Row(Modifier.fillMaxWidth().clickable { picking = true }.padding(vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(28.dp).background(shown, RoundedCornerShape(6.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
-        )
-        Column(Modifier.weight(1f).padding(start = Space.md)) {
+    ColourDropdown(label, custom, shown, mixed, "Follows theme", onPick)
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, mixed: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             Text(label)
-            Text(
-                if (mixed) "Mixed" else if (custom == null) "Follows theme" else Color(custom).toHexString(),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (mixed) Text("Mixed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (custom != null || mixed) TextButton(onClick = { onPick(null) }) { Text("Auto") }
+        androidx.compose.material3.Switch(checked = checked && !mixed, onCheckedChange = onChange)
     }
 }
 
@@ -113,6 +104,9 @@ internal fun CalendarStyleCard(initial: CalendarKind? = null, startOpen: Boolean
                 if (mixed { it.type }) -1 else first.type.ordinal,
                 label = "Highlight type"
             ) { i -> edit { it.copy(type = CalendarHighlight.entries[i]) } }
+            SwitchRow("Harmonised heat gradient", first.heatGradient, mixed { it.heatGradient }) { v -> edit { it.copy(heatGradient = v) } }
+            SupportingText("Heat scale: the levels run through a gradient made from the palette's harmony instead of steps of the highlight colour's opacity.", maxLines = 4)
+            SwitchRow("Show legend", first.legend, mixed { it.legend }) { v -> edit { it.copy(legend = v) } }
             CalendarPreview(kinds.first())
         }
     }
@@ -145,12 +139,13 @@ internal fun GraphStyleCard(initial: GraphKind? = null, startOpen: Boolean = fal
             Text("Series colours (stacked / layered)", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                 shown.series.forEachIndexed { i, c ->
-                    var picking by remember { mutableStateOf(false) }
-                    if (picking) AdvancedColorPickerDialog(
-                        title = "Series ${i + 1}", initial = c.toArgb(), onDismiss = { picking = false },
-                        onPick = { argb -> picking = false; edit { it.copy(series = shown.series.map { s -> s.toArgb() }.toMutableList().also { l -> l[i] = argb }) } }
-                    )
-                    Box(Modifier.size(26.dp).background(c, RoundedCornerShape(6.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)).clickable { picking = true })
+                    var open by remember { mutableStateOf(false) }
+                    Box {
+                        Box(Modifier.size(26.dp).background(c, RoundedCornerShape(6.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)).clickable { open = true })
+                        ColourMenu(open, { open = false }, "Series ${i + 1}", c.toArgb(), null) { argb ->
+                            if (argb != null) edit { l -> l.copy(series = l.series.ifEmpty { shown.series.map { s -> s.toArgb() } }.toMutableList().also { s -> if (i < s.size) s[i] = argb }) }
+                        }
+                    }
                 }
                 if (first.series.isNotEmpty() || mixed { it.series }) TextButton({ edit { it.copy(series = emptyList()) } }) { Text("Auto") }
             }
@@ -176,7 +171,9 @@ internal fun CalendarPreview(kind: CalendarKind) {
             Box(
                 Modifier.weight(1f, fill = false).widthIn(max = 40.dp).aspectRatio(1f)
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
-                    .then(if (painted && level >= 0f) Modifier.background(c.highlight.copy(alpha = if (c.type == CalendarHighlight.HEAT) (0.25f + 0.25f * (level * 3).roundToInt()).coerceAtMost(1f) else fillAlpha), shape) else Modifier)
+                    .then(if (painted && level >= 0f) Modifier.background(
+                        if (c.type == CalendarHighlight.HEAT && c.heat.isNotEmpty()) c.heat[(level * 3).roundToInt().coerceIn(0, c.heat.lastIndex)]
+                        else c.highlight.copy(alpha = if (c.type == CalendarHighlight.HEAT) (0.25f + 0.25f * (level * 3).roundToInt()).coerceAtMost(1f) else fillAlpha), shape) else Modifier)
                     .then(if (c.type == CalendarHighlight.RING && level > 0f) Modifier.border(2.dp, c.highlight, shape) else Modifier)
                     .then(if (today) Modifier.border(1.dp, c.today, shape) else Modifier),
                 contentAlignment = Alignment.Center

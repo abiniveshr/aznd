@@ -232,3 +232,43 @@ private fun ChannelSlider(label: String, value: Int, onChange: (Int) -> Unit) {
         Text(value.toString(), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(32.dp))
     }
 }
+
+/** A palette colour offered where the theme editor lets a colour be picked. */
+class NamedColour(val name: String, val ref: Int, val argb: Int)
+
+/** The theme's palette while the theme editor is open (null elsewhere): colour pickers then offer it before "Custom...". */
+val LocalPaletteChoices = androidx.compose.runtime.compositionLocalOf<List<NamedColour>?> { null }
+
+/**
+ * A colour choice: in the theme editor a list of the palette's colours (swatch and name) and "Custom...", which opens the full picker;
+ * anywhere else the full picker. A palette colour is returned as a [com.ashrdev.aznd.ui.theme.ColourRef], a custom one as plain ARGB.
+ */
+@Composable
+fun PaletteAwareColourDialog(title: String, initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    val choices = LocalPaletteChoices.current
+    var custom by remember { mutableStateOf(choices == null) }
+    if (custom || choices == null) {
+        AdvancedColorPickerDialog(title, com.ashrdev.aznd.ui.theme.ColourRef.resolve(initial), onDismiss, onPick)
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                choices.forEach { c ->
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().clickable { onPick(c.ref) }.padding(vertical = Space.sm),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(24.dp).background(androidx.compose.ui.graphics.Color(c.argb), CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                        Text(c.name, Modifier.padding(start = Space.md))
+                    }
+                }
+                Text("Custom\u2026", Modifier.fillMaxWidth().clickable { custom = true }.padding(vertical = Space.sm))
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}

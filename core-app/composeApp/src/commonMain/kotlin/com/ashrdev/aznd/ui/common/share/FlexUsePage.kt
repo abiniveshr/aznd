@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -131,7 +132,9 @@ private fun UseTile(
     Card(modifier = modifier.clickable(onClick = onUse)) {
         Column(modifier = Modifier.fillMaxWidth().padding(Space.sm)) {
             Box {
-                CardThumbnail(preset, modifier = Modifier.fillMaxWidth().aspectRatio(0.8f))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CardThumbnail(preset, modifier = Modifier.widthIn(max = 240.dp).fillMaxWidth().aspectRatio(0.8f))
+                }
                 Box(modifier = Modifier.align(Alignment.TopEnd)) {
                     IconButton(onClick = { menu = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "More for ${preset.name}")

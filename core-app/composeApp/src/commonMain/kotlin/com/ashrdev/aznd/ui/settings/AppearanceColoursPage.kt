@@ -135,7 +135,7 @@ internal fun EditorColoursPage(bottomPadding: Dp, only: Set<ThemeColor>?, extra:
             .padding(start = Space.lg, end = Space.lg, top = Space.lg),
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
-        if (only == null) BaseColourSection()
+        if (only == null) ColoursSection()
         if (only == null || only.isNotEmpty()) when (def.kind) {
             ThemeKind.WALLPAPER -> InfoCard(
                 "Colours come from your wallpaper",
@@ -158,16 +158,6 @@ private fun TemplateColours(def: ThemeDef, shown: Palette, fillOpen: String?, on
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             SectionTitle("Colours")
-            if (!def.builtIn && only == null) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Variable base colour", modifier = Modifier.weight(1f))
-                    InfoButton(
-                        text = "Colours follow the base colour picked on the Theme page. You design in greys; each grey becomes the base colour at the same brightness.",
-                        title = "Variable base colour"
-                    )
-                    Switch(checked = def.variable, onCheckedChange = { ThemeLibrary.setVariable(it) })
-                }
-            }
             if (only != null && only.size > 1) GroupFillBlock(def, shown, ThemeColor.entries.filter { it in only }) else
             ThemeColor.entries.filter { only == null || it in only }.forEach { element ->
                 ElementBlock(
@@ -274,7 +264,10 @@ private fun GroupFillBlock(def: ThemeDef, shown: Palette, elements: List<ThemeCo
             fill = fills.first(),
             onChange = { c, f ->
                 ThemeLibrary.coalescing("fill:group") {
-                    for (e in elements) { ThemeLibrary.setElementColor(e, c); if (e.fillable) ThemeLibrary.setElementFill(e, f) }
+                    for (e in elements) {
+                        if (e !in def.refs || c != paletteOf(e).colorOf(e).toArgb()) ThemeLibrary.setElementColor(e, c)
+                        if (e.fillable) ThemeLibrary.setElementFill(e, f)
+                    }
                 }
             },
             onDismiss = { editing = false },
@@ -320,7 +313,8 @@ private fun ElementBlock(
             baseColor = color.toArgb(),
             fill = fill,
             onChange = { c, f ->
-                ThemeLibrary.setElementColor(element, c)
+                // An element on a palette colour keeps pointing at it unless the colour is changed here.
+                if (element !in def.refs || c != color.toArgb()) ThemeLibrary.setElementColor(element, c)
                 if (element.fillable) ThemeLibrary.setElementFill(element, f)
             },
             onDismiss = { editing = false },
@@ -372,6 +366,8 @@ private fun ElementBlock(
             )
         }
         ExpandableContent(expanded = open) {
+          Column {
+            ColourDropdown("Colour", def.refs[element] ?: color.toArgb(), color, false, null) { c -> if (c != null) ThemeLibrary.setElementColor(element, c) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -382,6 +378,7 @@ private fun ElementBlock(
                 ElementPreview(element, shown.resolved(ThemeColor.BACKGROUND), palette.resolved(element), 56.dp, Modifier.weight(1f))
                 OutlinedButton(onClick = { editing = true }) { Text("Edit") }
             }
+          }
         }
     }
 }

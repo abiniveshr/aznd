@@ -179,7 +179,7 @@ internal fun appShowsDark(): Boolean {
     }
 }
 
-internal fun opaque(argb: Int): Int = argb or (0xFF shl 24)
+internal fun opaque(argb: Int): Int = if (com.ashrdev.aznd.ui.theme.ColourRef.isRef(argb)) argb else argb or (0xFF shl 24)
 
 @Composable
 internal fun ThemeNameDialog(title: String, initial: String, onDismiss: () -> Unit, label: String = "Theme name", onConfirm: (String) -> Unit) {

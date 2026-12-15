@@ -148,7 +148,7 @@ fun FillEditor(
     val showPatterns = section != FillSection.COLOUR
     val color = baseColor
     val shownColor = if (grayscale) greyOf(color) else color
-    val shownFill = if (grayscale) greyFill(fill) else fill
+    val shownFill = (if (grayscale) greyFill(fill) else fill).let { com.ashrdev.aznd.ui.theme.ColourRef.resolveFill(it) }
     val patterns = fill.patterns
     // Each pattern keeps an id while others are added and removed, so open/closed state follows the card.
     var ids by remember { mutableStateOf(List(patterns.size) { it }) }
@@ -220,7 +220,7 @@ fun FillEditor(
     pickStop?.let { index ->
         val stop = fill.gradient.stops.getOrNull(index)
         if (stop != null) {
-            AdvancedColorPickerDialog(
+            PaletteAwareColourDialog(
                 title = "Gradient colour ${index + 1}",
                 initial = stop.color,
                 onDismiss = { pickStop = null },
@@ -234,7 +234,7 @@ fun FillEditor(
     pickTintFor?.let { id ->
         val layer = patterns.getOrNull(layerIds.indexOf(id))
         if (layer != null) {
-            AdvancedColorPickerDialog(
+            PaletteAwareColourDialog(
                 title = "Pattern colour",
                 initial = layer.tint,
                 onDismiss = { pickTintFor = null },
@@ -522,7 +522,7 @@ private fun GradientSection(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Color(if (grayscale) greyOf(stop.color) else stop.color))
+                        .background(Color(com.ashrdev.aznd.ui.theme.ColourRef.resolve(if (grayscale) greyOf(stop.color) else stop.color)))
                         .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                         .clickable {
                             if (grayscale) {
@@ -740,12 +740,12 @@ private fun PatternLayerCard(
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clip(CircleShape)
-                                    .background(Color(spec.tint))
+                                    .background(Color(com.ashrdev.aznd.ui.theme.ColourRef.resolve(spec.tint)))
                                     .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                                     .clickable(onClick = onPickTint)
                             )
                             Text("Pattern colour", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            TextButton(onClick = onPickTint) { Text("Custom") }
+                            TextButton(onClick = onPickTint) { Text("Colour") }
                         }
                     }
                 }

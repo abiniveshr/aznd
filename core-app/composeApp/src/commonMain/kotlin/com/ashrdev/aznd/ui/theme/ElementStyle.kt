@@ -36,7 +36,13 @@ data class CalendarLook(
     val today: Int? = null,
     val outline: Int? = null,
     val opacity: Float = 0.6f,
-    val type: CalendarHighlight = CalendarHighlight.FILL
+    val type: CalendarHighlight = CalendarHighlight.FILL,
+    /** Heat scale: the levels run through a gradient made from the theme's palette instead of one colour's opacity steps. */
+    val heatGradient: Boolean = false,
+    /** Whether calendars that have a legend (the streak calendars) show it. */
+    val legend: Boolean = true,
+    /** The heat levels low -> high when [heatGradient] is on; worked out from the palette when the theme is applied. */
+    val heatRamp: List<Int> = emptyList()
 )
 
 /**
@@ -92,12 +98,17 @@ private fun JSONObject.colorOrNull(key: String): Int? = if (has(key) && !isNull(
 private fun CalendarLook.toJson() = JSONObject().apply {
     day?.let { put("day", it) }; highlight?.let { put("highlight", it) }; today?.let { put("today", it) }; outline?.let { put("outline", it) }
     put("opacity", opacity.toDouble()); put("type", type.name)
+    put("heatGradient", heatGradient); put("legend", legend)
+    if (heatRamp.isNotEmpty()) put("heatRamp", JSONArray(heatRamp))
 }
 
 private fun calendarFromJson(o: JSONObject) = CalendarLook(
     day = o.colorOrNull("day"), highlight = o.colorOrNull("highlight"), today = o.colorOrNull("today"), outline = o.colorOrNull("outline"),
     opacity = o.optDouble("opacity", 0.6).toFloat().coerceIn(0f, 1f),
-    type = CalendarHighlight.entries.firstOrNull { it.name == o.optString("type") } ?: CalendarHighlight.FILL
+    type = CalendarHighlight.entries.firstOrNull { it.name == o.optString("type") } ?: CalendarHighlight.FILL,
+    heatGradient = o.optBoolean("heatGradient", false),
+    legend = o.optBoolean("legend", true),
+    heatRamp = o.optJSONArray("heatRamp")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList()
 )
 
 private fun GraphLook.toJson() = JSONObject().apply {
@@ -124,7 +135,8 @@ class ResolvedGraph(
 /** A calendar's colours with the theme's defaults filled in. */
 class ResolvedCalendar(
     val day: Color, val highlight: Color, val today: Color, val outline: Color,
-    val opacity: Float, val type: CalendarHighlight
+    val opacity: Float, val type: CalendarHighlight,
+    val heat: List<Color> = emptyList(), val legend: Boolean = true
 )
 
 fun AzndStyle.calendarOf(kind: CalendarKind): ResolvedCalendar {
@@ -134,7 +146,8 @@ fun AzndStyle.calendarOf(kind: CalendarKind): ResolvedCalendar {
         highlight = l.highlight?.let(::Color) ?: button,
         today = l.today?.let(::Color) ?: onCard.copy(alpha = 0.6f),
         outline = l.outline?.let(::Color) ?: button,
-        opacity = l.opacity, type = l.type
+        opacity = l.opacity, type = l.type,
+        heat = if (l.heatGradient) l.heatRamp.map(::Color) else emptyList(), legend = l.legend
     )
 }
 

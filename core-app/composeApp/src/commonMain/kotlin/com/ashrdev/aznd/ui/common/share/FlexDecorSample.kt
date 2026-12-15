@@ -37,7 +37,9 @@ internal fun FlexPosterSample(decor: Decor?, dark: Boolean, modifier: Modifier =
         }
     }
     val bmp: ImageBitmap? = frame?.image
-    Box(modifier.fillMaxWidth().aspectRatio(frame?.let { it.image.width.toFloat() / it.image.height } ?: 0.8f)) {
-        if (bmp != null) Image(bmp, contentDescription = "Sample poster", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+    com.ashrdev.aznd.ui.common.PreviewCap(modifier) {
+        Box(Modifier.fillMaxWidth().aspectRatio(frame?.let { it.image.width.toFloat() / it.image.height } ?: 0.8f)) {
+            if (bmp != null) Image(bmp, contentDescription = "Sample poster", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+        }
     }
 }

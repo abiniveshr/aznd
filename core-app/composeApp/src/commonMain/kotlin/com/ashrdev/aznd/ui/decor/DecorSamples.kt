@@ -38,6 +38,12 @@ fun WithDecor(decor: Decor?, screen: String, content: @Composable () -> Unit) {
 /** A stand-in for one element type, built from the real shared components, so the decor draws on it exactly as in the app. */
 @Composable
 fun DecorElementSample(type: String, modifier: Modifier = Modifier) {
+    // Samples are phone-sized stand-ins: on wide windows they stay regular sized (and centred) instead of stretching.
+    com.ashrdev.aznd.ui.common.PreviewCap(modifier) { DecorElementSampleBody(type, Modifier) }
+}
+
+@Composable
+private fun DecorElementSampleBody(type: String, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     when (type) {
         DecorTypes.CARD -> Card(modifier.fillMaxWidth()) { SampleText("Card", "Workout summary") }

@@ -194,7 +194,10 @@ object ThemePresets {
     private val slateEls = els(cal(CalendarHighlight.FILL, 0.8f), GraphLook(fillOpacity = 0.16f, highlight = GraphHighlight.GUIDE))
     private val monoEls = els(cal(CalendarHighlight.RING, 1f), GraphLook(fillOpacity = 0f, barOpacity = 0.9f, highlight = GraphHighlight.RING))
 
-    private fun built(id: String, name: String, design: Palette, elements: ElementStyles = ElementStyles()) = ThemeDef(
+    private fun built(
+        id: String, name: String, design: Palette, elements: ElementStyles = ElementStyles(),
+        strategy: HarmonyStrategy = HarmonyStrategy.MONOCHROMATIC, variation: MonoVariation = MonoVariation.LIGHTNESS
+    ) = ThemeDef(
         id = id,
         name = name,
         builtIn = true,
@@ -204,7 +207,10 @@ object ThemePresets {
         refBase = design.button.toArgb(),
         tintGreys = false,
         excluded = emptySet(),
-        look = template.copy(elements = elements)
+        look = template.copy(elements = elements),
+        // Primary is the theme's button colour; the buttons (and everything that follows the button colour) point at it.
+        colours = ColourPalette.around(design.button.toArgb(), strategy, variation),
+        refs = mapOf(ThemeColor.BUTTON to ColourRef.slot(0))
     )
 
     val builtIns: List<ThemeDef> = listOf(
@@ -221,9 +227,9 @@ object ThemePresets {
             look = plain
         ),
         built("slate", "Slate", slate, slateEls),
-        built("carbon", "Carbon", redDarkTextured, carbonEls),
-        built("map", "Map", blueDarkTextured, mapEls),
-        built("mist", "Mist", greenDarkTextured, mistEls),
+        built("carbon", "Carbon", redDarkTextured, carbonEls, HarmonyStrategy.ANALOGOUS),
+        built("map", "Map", blueDarkTextured, mapEls, HarmonyStrategy.SPLIT_COMPLEMENTARY),
+        built("mist", "Mist", greenDarkTextured, mistEls, HarmonyStrategy.ANALOGOUS),
         built("metal", "Metal", titaniumDarkTextured, metalEls),
         ThemeDef(
             id = "mono",
@@ -235,7 +241,8 @@ object ThemePresets {
             refBase = MONO_BASE,
             tintGreys = false,
             excluded = emptySet(),
-            look = mono.copy(elements = monoEls)
+            look = mono.copy(elements = monoEls),
+            colours = ColourPalette.around(MONO_BASE, HarmonyStrategy.MONOCHROMATIC, MonoVariation.OPACITY)
         )
     )
 

@@ -555,7 +555,11 @@ private fun DrawScope.drawDays(g: GridPaint, hovered: String?, decorations: List
                 CalendarHighlight.HEAT -> {
                     // four steps, like a contribution graph
                     val step = ((fillColor.alpha * 4f).coerceIn(0.5f, 4f)).let { kotlin.math.ceil(it) } / 4f
-                    drawRoundRect(fillColor.copy(alpha = step.coerceIn(0.25f, 1f)), origin, cellSize, corner)
+                    val ramp = colors.heat
+                    if (ramp.isNotEmpty()) {
+                        val level = (kotlin.math.ceil(step * 4f).toInt() - 1).coerceIn(0, ramp.lastIndex)
+                        drawRoundRect(ramp[level].fade(fade), origin, cellSize, corner)
+                    } else drawRoundRect(fillColor.copy(alpha = step.coerceIn(0.25f, 1f)), origin, cellSize, corner)
                 }
                 CalendarHighlight.RING -> if (decoration.fill != DayFill.None) {
                     val w = ringPx

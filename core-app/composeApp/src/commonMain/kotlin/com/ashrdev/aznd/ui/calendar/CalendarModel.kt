@@ -128,7 +128,9 @@ internal class CalendarColors(
     val todayColor: Color = onSurface.copy(alpha = 0.6f),
     val outlineColor: Color = primary,
     val highlightAlpha: Float = HIGHLIGHT_ALPHA,
-    val type: CalendarHighlight = CalendarHighlight.FILL
+    val type: CalendarHighlight = CalendarHighlight.FILL,
+    /** The heat scale's levels (low -> high) when the theme uses a harmonised gradient; empty: one colour's opacity steps. */
+    val heat: List<Color> = emptyList()
 ) {
     /**
      * The calendar's base colour: the theme's accent at full opacity, whatever opacity the theme gives it. The
@@ -169,7 +171,7 @@ internal fun rememberCalendarColors(kind: CalendarKind = LocalCalendarKind.curre
         CalendarColors(
             c.onSurface, c.primary, c.primaryContainer, c.onPrimaryContainer, c.background, c.onSurfaceVariant, c.onPrimary,
             highlightColor = look.highlight, dayText = look.day, todayColor = look.today, outlineColor = look.outline,
-            highlightAlpha = look.opacity, type = look.type
+            highlightAlpha = look.opacity, type = look.type, heat = look.heat
         )
     }
 }

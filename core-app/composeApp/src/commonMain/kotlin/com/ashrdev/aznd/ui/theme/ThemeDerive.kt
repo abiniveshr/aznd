@@ -21,16 +21,28 @@ object ThemeDerive {
         fills = fills
     )
 
-    fun mapFill(fill: FillStyle, transform: (Int) -> Int): FillStyle = fill.copy(
-        gradient = fill.gradient.copy(stops = fill.gradient.stops.map { GradientStop(it.position, (transform(it.color) and 0xFFFFFF) or (it.color and (0xFF shl 24))) }),
-        patterns = fill.patterns.map { it.copy(tint = transform(it.tint)) },
-        layers = fill.layers.map { l -> l.copy(gradient = l.gradient.copy(stops = l.gradient.stops.map { GradientStop(it.position, (transform(it.color) and 0xFFFFFF) or (it.color and (0xFF shl 24))) })) }
-    )
+    fun mapFill(fill: FillStyle, transform: (Int) -> Int): FillStyle {
+        // Palette references are not colours to shade: they are looked up later.
+        fun stop(s: GradientStop) = if (ColourRef.isRef(s.color)) s else GradientStop(s.position, (transform(s.color) and 0xFFFFFF) or (s.color and (0xFF shl 24)))
+        return fill.copy(
+            gradient = fill.gradient.copy(stops = fill.gradient.stops.map { stop(it) }),
+            patterns = fill.patterns.map { if (ColourRef.isRef(it.tint)) it else it.copy(tint = transform(it.tint)) },
+            layers = fill.layers.map { l -> l.copy(gradient = l.gradient.copy(stops = l.gradient.stops.map { stop(it) })) }
+        )
+    }
+
+    /** The element colours, fills and tints that point at palette colours, looked up. */
+    private fun withRefs(def: ThemeDef, p: Palette): Palette {
+        var out = p
+        for ((e, r) in def.refs) if (ColourRef.isRef(r)) out = out.withColor(e, Color(ColourRef.resolve(r, def.colours)))
+        out = out.copy(fills = out.fills.mapValues { (_, f) -> ColourRef.resolveFill(f, def.colours) })
+        return out.withDerivedTints()
+    }
 
     fun dark(def: ThemeDef, base: Int, shade: ContrastShade): Palette = when (def.kind) {
         ThemeKind.WALLPAPER -> DefaultDarkPalette
         ThemeKind.MONO -> paletteOf(ColorEngine.monoDark(base, shade == ContrastShade.SATURATION), false, emptyMap())
-        ThemeKind.TEMPLATE -> template(def, base)
+        ThemeKind.TEMPLATE -> withRefs(def, template(def, base))
     }
 
     private fun template(def: ThemeDef, base: Int): Palette {
@@ -141,7 +153,7 @@ object ThemeDerive {
     fun apply(current: ThemeSettings, def: ThemeDef, base: Int, shade: ContrastShade): ThemeSettings {
         val darkPalette = dark(def, base, shade)
         val lightPalette = lightOf(def, darkPalette)
-        return withLook(current, def.look).copy(
+        return withLook(current, resolveLook(def.look, def.colours)).copy(
             useDynamicColor = def.kind == ThemeKind.WALLPAPER,
             light = lightPalette,
             dark = darkPalette,

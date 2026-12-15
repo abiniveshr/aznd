@@ -52,7 +52,11 @@ data class ThemeDef(
     val refBase: Int,
     val tintGreys: Boolean,
     val excluded: Set<ThemeColor>,
-    val look: ThemeLook
+    val look: ThemeLook,
+    /** The theme's named colours; Primary is its base colour. */
+    val colours: ColourPalette = ColourPalette.monochromatic(refBase),
+    /** Elements whose colour is a palette slot (a [ColourRef]); the others use [design]. */
+    val refs: Map<ThemeColor, Int> = emptyMap()
 )
 
 private class LibraryState(
@@ -176,11 +180,21 @@ object ThemeLibrary {
     }
 
     private fun activate(id: String) {
-        val def = defOf(id) ?: shipped.first { it.id == ID_CARBON }
-        activeId = def.id
+        val found = defOf(id) ?: shipped.first { it.id == ID_CARBON }
+        activeId = found.id
+        // The base colour is the palette's Primary: when they differ (it was changed elsewhere), the base wins.
+        val base = bases[found.id]
+        val def = if (base != null && found.kind != ThemeKind.WALLPAPER && (base or OPAQUE) != found.colours.primary) found.copy(colours = found.colours.withPrimary(base)) else found
         saved = def
         _working.value = def
         _dirty.value = false
+        ColourRef.active = def.colours
+    }
+
+    /** Keeps the base colour (what the theme is derived from) equal to the palette's Primary. */
+    private fun syncBase(def: ThemeDef) {
+        ColourRef.active = def.colours
+        if (def.kind != ThemeKind.WALLPAPER) bases = bases + (activeId to def.colours.primary)
     }
 
     private fun newId(): String {
@@ -217,6 +231,7 @@ object ThemeLibrary {
         _canUndo.value = history.isNotEmpty()
         _working.value = prev
         _dirty.value = prev != saved
+        syncBase(prev)
         publish()
         persist()
     }
@@ -245,6 +260,7 @@ object ThemeLibrary {
         }
         _working.value = next
         _dirty.value = next != saved
+        syncBase(next)
         publish()
         persist()
     }
@@ -258,8 +274,18 @@ object ThemeLibrary {
 
     fun setBase(color: Int) {
         bases = bases + (activeId to color)
+        // Primary is the base colour: it follows (this is not an editor edit, so it is not undoable or "unsaved").
+        _working.value = _working.value.let { it.copy(colours = it.colours.withPrimary(color)) }
+        saved = saved.let { it.copy(colours = it.colours.withPrimary(color)) }
+        ColourRef.active = _working.value.colours
         publish()
         persist()
+    }
+
+    /** Changes the palette (the editor's Colours section); every element that references a palette colour follows. */
+    fun editColours(transform: (ColourPalette) -> ColourPalette) {
+        val def = _working.value
+        changed(def.copy(colours = transform(def.colours)))
     }
 
     fun setBaseFor(id: String, color: Int) {
@@ -299,6 +325,17 @@ object ThemeLibrary {
     fun setElementColor(element: ThemeColor, shown: Int) {
         val def = _working.value
         if (def.kind != ThemeKind.TEMPLATE) return
+        if (ColourRef.isRef(shown)) {
+            changed(def.copy(refs = def.refs + (element to shown)))
+            return
+        }
+        if (element in def.refs) {
+            // Leaving a palette colour for a custom one: freeze what is shown, then set it.
+            val sp = shownDark(def)
+            val frozen = def.design.withColor(element, sp.colorOf(element)).withFill(element, sp.fillOf(element))
+            changed(def.copy(refs = def.refs - element, excluded = if (def.variable) def.excluded + element else def.excluded, design = frozen.withColor(element, Color(shown))))
+            return
+        }
         val follows = def.variable && element !in def.excluded
         val next = when {
             follows && !def.tintGreys -> {
@@ -404,6 +441,7 @@ object ThemeLibrary {
     fun discard() {
         _working.value = saved
         _dirty.value = false
+        syncBase(saved)
         publish()
     }
 
@@ -489,9 +527,10 @@ object ThemeLibrary {
         val base: Int
         val shade: ContrastShade
         if (o.has("theme")) {
-            val t = defFromJson(o.getJSONObject("theme"), id)
+            val baseIn = parseColor(o.optString("base"))?.or(OPAQUE)
+            val t = defFromJson(o.getJSONObject("theme"), id, baseIn)
             def = t.copy(id = id, builtIn = false)
-            base = parseColor(o.optString("base"))?.or(OPAQUE) ?: def.refBase
+            base = baseIn ?: def.refBase
             shade = shadeNamed(o.optString("shade"))
         } else {
             def = legacyDef(themeFromJson(text), id, "Imported theme")
@@ -540,13 +579,17 @@ object ThemeLibrary {
     }
 
     private fun stateFromJson(o: JSONObject): LibraryState {
+        val bases = HashMap<String, Int>()
+        o.optJSONObject("bases")?.let { b ->
+            b.keys().forEach { k -> parseColor(b.optString(k))?.let { bases[k] = it or OPAQUE } }
+        }
         val overrides = LinkedHashMap<String, ThemeDef>()
         o.optJSONArray("overrides")?.let { a ->
             for (i in 0 until a.length()) {
                 val t = a.optJSONObject(i) ?: continue
                 val id = t.optString("id")
                 val original = shipped.firstOrNull { it.id == id } ?: continue
-                overrides[id] = defFromJson(t, id).copy(builtIn = true, kind = original.kind)
+                overrides[id] = defFromJson(t, id, bases[id], original).copy(builtIn = true, kind = original.kind)
             }
         }
         val users = ArrayList<ThemeDef>()
@@ -555,12 +598,8 @@ object ThemeLibrary {
                 val t = a.optJSONObject(i) ?: continue
                 val id = t.optString("id")
                 if (id.isEmpty() || shipped.any { it.id == id } || users.any { it.id == id }) continue
-                users += defFromJson(t, id).copy(builtIn = false)
+                users += defFromJson(t, id, bases[id]).copy(builtIn = false)
             }
-        }
-        val bases = HashMap<String, Int>()
-        o.optJSONObject("bases")?.let { b ->
-            b.keys().forEach { k -> parseColor(b.optString(k))?.let { bases[k] = it or OPAQUE } }
         }
         val shades = HashMap<String, ContrastShade>()
         o.optJSONObject("shades")?.let { b ->
@@ -632,14 +671,31 @@ object ThemeLibrary {
         put("tintGreys", tintGreys)
         put("excluded", JSONArray().also { a -> excluded.forEach { a.put(it.name) } })
         put("look", look.toJson())
+        put("palette", colours.toJson())
+        put("refs", JSONObject().also { r -> refs.forEach { (e, c) -> r.put(e.name, c) } })
     }
 
-    private fun defFromJson(o: JSONObject, id: String): ThemeDef {
+    private fun defFromJson(o: JSONObject, id: String, base: Int? = null, original: ThemeDef? = null): ThemeDef {
         val carbon = shipped.first { it.id == ID_CARBON }
         val excluded = HashSet<ThemeColor>()
         o.optJSONArray("excluded")?.let { a ->
             for (i in 0 until a.length()) ThemeColor.entries.firstOrNull { it.name == a.optString(i) }?.let { excluded += it }
         }
+        val refBase = (parseColor(o.optString("refBase")) ?: carbon.refBase) or OPAQUE
+        val refs = LinkedHashMap<ThemeColor, Int>()
+        val refsJson = o.optJSONObject("refs")
+        if (refsJson != null) {
+            for (e in ThemeColor.entries) {
+                val c = if (refsJson.has(e.name)) refsJson.optInt(e.name) else continue
+                if (ColourRef.isRef(c)) refs[e] = c
+            }
+        } else if (original != null) {
+            original.refs.forEach { (e, c) -> if (e !in excluded) refs[e] = c }
+        }
+        // Old themes have no palette: Primary is the base colour and the rest are monochromatic.
+        val colours = ColourPalette.fromJson(o.optJSONObject("palette"))
+            ?: original?.colours?.let { if (base != null) it.withPrimary(base) else it }
+            ?: ColourPalette.monochromatic(base?.or(OPAQUE) ?: refBase)
         return greyFollowing(ThemeDef(
             id = id,
             name = o.optString("name", "Theme").ifEmpty { "Theme" },
@@ -647,10 +703,12 @@ object ThemeLibrary {
             kind = ThemeKind.entries.firstOrNull { it.name == o.optString("kind") } ?: ThemeKind.TEMPLATE,
             design = paletteFrom(o.optJSONObject("design"), DefaultDarkPalette),
             variable = o.optBoolean("variable", false),
-            refBase = (parseColor(o.optString("refBase")) ?: carbon.refBase) or OPAQUE,
+            refBase = refBase,
             tintGreys = o.optBoolean("tintGreys", true),
             excluded = excluded,
-            look = lookFromJson(o.optJSONObject("look"), carbon.look)
+            look = lookFromJson(o.optJSONObject("look"), carbon.look),
+            colours = colours,
+            refs = refs
         ))
     }
 }

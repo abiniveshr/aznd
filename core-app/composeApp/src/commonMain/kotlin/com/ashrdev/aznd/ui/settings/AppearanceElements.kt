@@ -67,7 +67,7 @@ internal fun ElementCard(title: String, onEdit: (() -> Unit)?, content: @Composa
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     if (onEdit != null) TextButton(onClick = onEdit) { Text("Edit", maxLines = 1) }
                 }
-                CompositionLocalProvider(LocalDecorOverride provides page) { content() }
+                CompositionLocalProvider(LocalDecorOverride provides page) { com.ashrdev.aznd.ui.common.PreviewCap { content() } }
             }
         }
     }

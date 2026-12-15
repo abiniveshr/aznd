@@ -342,7 +342,7 @@ object ColorEngine {
         return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
     }
 
-    private fun mixToward(from: Int, to: Int, t: Double): Int {
+    fun mixToward(from: Int, to: Int, t: Double): Int {
         fun ch(shift: Int): Int {
             val a = (from shr shift) and 0xFF
             val b = (to shr shift) and 0xFF

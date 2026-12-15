@@ -136,6 +136,8 @@ fun ThemeEditorScreen(target: EditorTarget, onClose: () -> Unit, onHome: () -> U
         }
     )
 
+    val choices = remember(working.colours) { working.colours.slots.mapIndexed { i, s -> com.ashrdev.aznd.ui.common.NamedColour(s.name, ColourRef.slot(i), s.argb) } }
+    androidx.compose.runtime.CompositionLocalProvider(com.ashrdev.aznd.ui.common.LocalPaletteChoices provides choices) {
     ScreenScaffold(
         title = working.name,
         onTitleClick = if (working.builtIn) null else ({ renaming = true }),
@@ -176,6 +178,7 @@ fun ThemeEditorScreen(target: EditorTarget, onClose: () -> Unit, onHome: () -> U
             EditorPreviewStrip(scope)
             pages(Modifier.weight(1f))
         }
+    }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.streaks
 
+import com.ashrdev.aznd.ui.theme.calendarOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -106,6 +107,8 @@ fun rememberStreakDecorator(
 /** Key to the symbols used by [StreakCalendar]. */
 @Composable
 fun StreakCalendarLegend(modifier: Modifier = Modifier) {
+    // The calendar look's "Show legend" switch (on by default, as before).
+    if (!com.ashrdev.aznd.ui.theme.LocalAzndStyle.current.calendarOf(com.ashrdev.aznd.ui.theme.CalendarKind.STREAK).legend) return
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             "\u2605 milestone reached    \u2606 milestone coming up",
