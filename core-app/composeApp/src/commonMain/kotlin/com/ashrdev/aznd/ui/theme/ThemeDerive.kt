@@ -31,10 +31,62 @@ object ThemeDerive {
         )
     }
 
+    /**
+     * The palette colour each element takes: the ones picked by hand ([ThemeDef.refs]) plus, while the palette drives the theme,
+     * the automatic ones (see [PaletteRoles]). Only elements that follow the theme are assigned automatically, so a colour the
+     * user fixed is never overwritten. Recomputed whenever the palette changes, so a new harmony re-assigns them.
+     */
+    fun effectiveRefs(def: ThemeDef): Map<ThemeColor, Int> {
+        if (!def.autoRoles || def.kind != ThemeKind.TEMPLATE) return def.refs
+        val colours = def.colours.slots.map { it.argb }
+        fun follows(e: ThemeColor) = def.variable && e !in def.excluded && e !in def.autoOff
+        val auto = LinkedHashMap<ThemeColor, Int>()
+        val highlight = PaletteRoles.highlightSlot(colours)
+        if (highlight >= 0 && follows(ThemeColor.HIGHLIGHT)) auto[ThemeColor.HIGHLIGHT] = ColourRef.tonedSlot(highlight)
+        val outline = PaletteRoles.outlineSlot(colours)
+        if (outline >= 0 && follows(ThemeColor.OUTLINE)) auto[ThemeColor.OUTLINE] = ColourRef.tonedSlot(outline)
+        return auto + def.refs
+    }
+
+    /**
+     * [e] as the theme designed it, turned to the hue of palette colour [slot] and kept at its own brightness (so a highlight card
+     * stays a dark card and text on it stays readable), then given the same minimum steps from the other surfaces as a followed colour.
+     */
+    private fun tonedElement(def: ThemeDef, p: Palette, e: ThemeColor, slot: Int): Palette {
+        val mode = def.look.templateShade
+        fun shade(c: Int) = ColorEngine.shadeOf(c, slot, def.refBase, def.tintGreys, mode)
+        val bg = p.background.toArgb()
+        val card = p.card.toArgb()
+        val c = shade(def.design.colorOf(e).toArgb()).let {
+            when (e) {
+                ThemeColor.CARD -> ColorEngine.separate(it, bg, ColorEngine.MIN_SURFACE_STEP)
+                ThemeColor.TOP_BAR, ThemeColor.BOTTOM_BAR -> ColorEngine.separate(it, bg, ColorEngine.MIN_SURFACE_STEP * 0.6)
+                ThemeColor.HIGHLIGHT -> ColorEngine.separate(
+                    ColorEngine.separate(it, card, ColorEngine.MIN_ROLE_STEP * 0.6, bg), bg, ColorEngine.MIN_ROLE_STEP * 0.6
+                )
+                ThemeColor.BUTTON -> ColorEngine.ensureContrast(it, bg, ColorEngine.ACCENT_CONTRAST)
+                ThemeColor.OUTLINE -> ColorEngine.ensureContrast(
+                    ColorEngine.separate(it, card, ColorEngine.MIN_ROLE_STEP * 0.7, bg), bg, ColorEngine.ACCENT_CONTRAST
+                )
+                else -> it
+            }
+        }
+        var out = p.withColor(e, Color(c))
+        def.design.fills[e]?.let { source -> out = out.withFill(e, mapFill(source) { shade(it) }) }
+        return out
+    }
+
     /** The element colours, fills and tints that point at palette colours, looked up. */
     private fun withRefs(def: ThemeDef, p: Palette): Palette {
         var out = p
-        for ((e, r) in def.refs) if (ColourRef.isRef(r)) out = out.withColor(e, Color(ColourRef.resolve(r, def.colours)))
+        val refs = effectiveRefs(def)
+        // In element order, so the surfaces are settled before the roles that are kept apart from them.
+        for (e in ThemeColor.entries) {
+            val r = refs[e] ?: continue
+            if (!ColourRef.isRef(r)) continue
+            val slot = ColourRef.resolve(r, def.colours)
+            out = if (ColourRef.isToned(r)) tonedElement(def, out, e, slot) else out.withColor(e, Color(slot))
+        }
         out = out.copy(fills = out.fills.mapValues { (_, f) -> ColourRef.resolveFill(f, def.colours) })
         return out.withDerivedTints()
     }
@@ -153,7 +205,7 @@ object ThemeDerive {
     fun apply(current: ThemeSettings, def: ThemeDef, base: Int, shade: ContrastShade): ThemeSettings {
         val darkPalette = dark(def, base, shade)
         val lightPalette = lightOf(def, darkPalette)
-        return withLook(current, resolveLook(def.look, def.colours)).copy(
+        return withLook(current, resolveLook(def.look, def.colours, def.autoRoles && def.kind != ThemeKind.WALLPAPER)).copy(
             useDynamicColor = def.kind == ThemeKind.WALLPAPER,
             light = lightPalette,
             dark = darkPalette,

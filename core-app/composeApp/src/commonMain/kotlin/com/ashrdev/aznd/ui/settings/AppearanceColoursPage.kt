@@ -50,6 +50,7 @@ import com.ashrdev.aznd.ui.theme.ResolvedFill
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.theme.ThemeColor
 import com.ashrdev.aznd.ui.theme.ThemeDef
+import com.ashrdev.aznd.ui.theme.ThemeDerive
 import com.ashrdev.aznd.ui.theme.ThemeKind
 import com.ashrdev.aznd.ui.theme.ThemeLibrary
 import com.ashrdev.aznd.ui.theme.ThemeStore
@@ -265,7 +266,7 @@ private fun GroupFillBlock(def: ThemeDef, shown: Palette, elements: List<ThemeCo
             onChange = { c, f ->
                 ThemeLibrary.coalescing("fill:group") {
                     for (e in elements) {
-                        if (e !in def.refs || c != paletteOf(e).colorOf(e).toArgb()) ThemeLibrary.setElementColor(e, c)
+                        if (e !in ThemeDerive.effectiveRefs(def) || c != paletteOf(e).colorOf(e).toArgb()) ThemeLibrary.setElementColor(e, c)
                         if (e.fillable) ThemeLibrary.setElementFill(e, f)
                     }
                 }
@@ -314,7 +315,7 @@ private fun ElementBlock(
             fill = fill,
             onChange = { c, f ->
                 // An element on a palette colour keeps pointing at it unless the colour is changed here.
-                if (element !in def.refs || c != color.toArgb()) ThemeLibrary.setElementColor(element, c)
+                if (element !in ThemeDerive.effectiveRefs(def) || c != color.toArgb()) ThemeLibrary.setElementColor(element, c)
                 if (element.fillable) ThemeLibrary.setElementFill(element, f)
             },
             onDismiss = { editing = false },
@@ -367,7 +368,12 @@ private fun ElementBlock(
         }
         ExpandableContent(expanded = open) {
           Column {
-            ColourDropdown("Colour", def.refs[element] ?: color.toArgb(), color, false, null) { c -> if (c != null) ThemeLibrary.setElementColor(element, c) }
+            ColourDropdown(
+                "Colour", ThemeDerive.effectiveRefs(def)[element] ?: color.toArgb(), color, false,
+                autoLabel = if (def.autoRoles) "Auto (from palette)" else null,
+                tintable = element != ThemeColor.TEXT && element != ThemeColor.BUTTON,
+                onPick = { c -> if (c == null) ThemeLibrary.setElementAuto(element) else ThemeLibrary.setElementColor(element, c) }
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

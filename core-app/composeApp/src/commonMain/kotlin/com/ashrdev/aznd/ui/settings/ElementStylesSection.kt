@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
 /** A colour row: swatch of what is drawn now and one dropdown: Follows theme, any palette colour, or Custom.... */
 @Composable
 private fun ColourRow(label: String, custom: Int?, shown: Color, mixed: Boolean, onPick: (Int?) -> Unit) {
-    ColourDropdown(label, custom, shown, mixed, "Follows theme", onPick)
+    ColourDropdown(label, custom, shown, mixed, "Follows theme", onPick = onPick)
 }
 
 @Composable

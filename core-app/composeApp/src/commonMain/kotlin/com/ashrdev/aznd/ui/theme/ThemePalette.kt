@@ -116,11 +116,16 @@ data class ColourPalette(
 object ColourRef {
     private const val TAG = 0x01C0DE00
 
+    /** A palette colour that keeps the element's own brightness: the slot's hue on the colour the theme designed (see [ThemeDerive]). */
+    private const val TONED_TAG = 0x01C0DF00
+
     /** The palette the editor is showing; only for drawing swatches of references. */
     var active: ColourPalette? = null
 
     fun slot(index: Int): Int = TAG or (index and 0xFF)
-    fun isRef(c: Int): Boolean = (c and 0xFFFFFF00.toInt()) == TAG
+    fun tonedSlot(index: Int): Int = TONED_TAG or (index and 0xFF)
+    fun isToned(c: Int): Boolean = (c and 0xFFFFFF00.toInt()) == TONED_TAG
+    fun isRef(c: Int): Boolean = (c and 0xFFFFFF00.toInt()) == TAG || isToned(c)
     fun indexOf(c: Int): Int = c and 0xFF
 
     fun resolve(c: Int, p: ColourPalette? = active): Int =
@@ -130,7 +135,7 @@ object ColourRef {
 
     /** What to show for [c]: "Primary", or its hex. */
     fun name(c: Int, p: ColourPalette? = active): String =
-        if (isRef(c)) p?.slots?.getOrNull(indexOf(c))?.name ?: "Palette colour" else hex(c)
+        if (isRef(c)) (p?.slots?.getOrNull(indexOf(c))?.name ?: "Palette colour") + (if (isToned(c)) " (tinted)" else "") else hex(c)
 
     private fun hex(c: Int): String = "#" + (c and 0xFFFFFF).toString(16).uppercase().padStart(6, '0')
 
@@ -147,16 +152,19 @@ object ColourRef {
 }
 
 /** [look] with every palette reference replaced by the palette's colour, ready to be drawn. */
-fun resolveLook(look: ThemeLook, p: ColourPalette): ThemeLook {
+fun resolveLook(look: ThemeLook, p: ColourPalette, auto: Boolean = false): ThemeLook {
     fun r(c: Int?) = ColourRef.resolve(c, p)
+    // With the palette driving the theme, a calendar's today marker and a graph's series that were left to the theme take palette colours.
+    val autoToday = if (auto && p.size > 1) p.colour(PaletteRoles.todaySlot(p.size)) else null
+    val autoSeries = if (auto) PaletteRoles.series(p.slots.map { it.argb }) else emptyList()
     val cals = look.elements.calendars.mapValues { (_, c) ->
         c.copy(
-            day = r(c.day), highlight = r(c.highlight), today = r(c.today), outline = r(c.outline),
+            day = r(c.day), highlight = r(c.highlight), today = r(c.today) ?: autoToday, outline = r(c.outline),
             heatRamp = if (c.heatGradient) Harmony.ramp(p.slots.map { it.argb }, 4) else emptyList()
         )
     }
     val graphs = look.elements.graphs.mapValues { (_, g) ->
-        g.copy(line = r(g.line), grid = r(g.grid), axis = r(g.axis), series = g.series.map { ColourRef.resolve(it, p) })
+        g.copy(line = r(g.line), grid = r(g.grid), axis = r(g.axis), series = if (g.series.isEmpty()) autoSeries else g.series.map { ColourRef.resolve(it, p) })
     }
     val shapes = look.shapes.mapValues { (_, s) -> s.copy(borderColor = r(s.borderColor), textColor = r(s.textColor)) }
     val inner = look.innerCard.copy(color = ColourRef.resolve(look.innerCard.color, p), fill = ColourRef.resolveFill(look.innerCard.fill, p))

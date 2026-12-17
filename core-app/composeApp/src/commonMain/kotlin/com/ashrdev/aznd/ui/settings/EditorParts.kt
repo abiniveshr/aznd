@@ -108,6 +108,13 @@ internal fun ColoursSection() {
             IconButton({ ThemeLibrary.editColours { it.withCount(it.size + 1) } }, enabled = p.size < Harmony.MAX_COLOURS) { Icon(Icons.Default.Add, contentDescription = "More colours") }
         }
         OutlinedButton(onClick = { ThemeLibrary.editColours { it.generated() } }) { Text("Generate") }
+        if (working.kind == ThemeKind.TEMPLATE) {
+            SwitchRow("Assign theme colours from the palette", working.autoRoles) { ThemeLibrary.setAutoRoles(it) }
+            SupportingText(
+                "Buttons use Primary. Highlight cards and outlines take Secondary and Tertiary while they sit close to Primary on the colour wheel, so a wide harmony never turns a big surface into a clash. The calendar's today marker and the graph colours use the whole palette. Pick a colour by hand for an element to take it out of this, or choose Auto to give it back.",
+                maxLines = 8
+            )
+        }
         val followsBase = working.kind == ThemeKind.MONO || (working.kind == ThemeKind.TEMPLATE && working.variable)
         if (followsBase) {
             val shade = remember(working.id, working.colours) { ThemeLibrary.shadeOf(working.id) }
@@ -126,22 +133,29 @@ internal fun ColoursSection() {
 
 /** The menu of a colour choice: Follows theme (when [autoLabel] is given), each palette colour (swatch and name) and Custom... [onPick] gets null for Follows theme. */
 @Composable
-internal fun ColourMenu(expanded: Boolean, onDismiss: () -> Unit, title: String, initial: Int, autoLabel: String?, onPick: (Int?) -> Unit) {
+internal fun ColourMenu(
+    expanded: Boolean, onDismiss: () -> Unit, title: String, initial: Int, autoLabel: String?,
+    tintable: Boolean = false, onPick: (Int?) -> Unit
+) {
     val working by ThemeLibrary.working.collectAsState()
     var custom by remember { mutableStateOf(false) }
     if (custom) AdvancedColorPickerDialog(title, opaque(ColourRef.resolve(initial, working.colours)), { custom = false }, { c -> custom = false; onPick(c) })
     DropdownMenu(expanded, onDismiss) {
         if (autoLabel != null) DropdownMenuItem({ Text(autoLabel) }, { onDismiss(); onPick(null) })
         working.colours.slots.forEachIndexed { i, s ->
-            DropdownMenuItem(
+            @Composable
+            fun item(label: String, ref: Int) = DropdownMenuItem(
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(20.dp).background(Color(s.argb), CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
-                        Text(s.name, Modifier.padding(start = Space.md))
+                        Text(label, Modifier.padding(start = Space.md))
                     }
                 },
-                onClick = { onDismiss(); onPick(ColourRef.slot(i)) }
+                onClick = { onDismiss(); onPick(ref) }
             )
+            item(s.name, ColourRef.slot(i))
+            // For a surface: the palette colour's hue at the brightness the theme designed, so it stays a dark card with readable text.
+            if (tintable) item("${s.name} (tinted)", ColourRef.tonedSlot(i))
         }
         DropdownMenuItem({ Text("Custom\u2026") }, { onDismiss(); custom = true })
     }
@@ -152,7 +166,7 @@ internal fun ColourMenu(expanded: Boolean, onDismiss: () -> Unit, title: String,
  * theme" or "Mixed") that opens a dropdown of the palette colours and Custom.... [value] is a [ColourRef], an ARGB or null (follows the theme).
  */
 @Composable
-internal fun ColourDropdown(label: String, value: Int?, shown: Color, mixed: Boolean, autoLabel: String?, onPick: (Int?) -> Unit) {
+internal fun ColourDropdown(label: String, value: Int?, shown: Color, mixed: Boolean, autoLabel: String?, tintable: Boolean = false, onPick: (Int?) -> Unit) {
     val working by ThemeLibrary.working.collectAsState()
     var open by remember { mutableStateOf(false) }
     val drawn = if (value != null) Color(ColourRef.resolve(value, working.colours)) else shown
@@ -168,7 +182,7 @@ internal fun ColourDropdown(label: String, value: Int?, shown: Color, mixed: Boo
             }
             Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose $label")
         }
-        ColourMenu(open, { open = false }, label, drawn.toArgb(), autoLabel, onPick)
+        ColourMenu(open, { open = false }, label, drawn.toArgb(), autoLabel, tintable, onPick)
     }
 }
 

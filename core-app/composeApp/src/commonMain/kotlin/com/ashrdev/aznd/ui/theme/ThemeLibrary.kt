@@ -56,7 +56,11 @@ data class ThemeDef(
     /** The theme's named colours; Primary is its base colour. */
     val colours: ColourPalette = ColourPalette.monochromatic(refBase),
     /** Elements whose colour is a palette slot (a [ColourRef]); the others use [design]. */
-    val refs: Map<ThemeColor, Int> = emptyMap()
+    val refs: Map<ThemeColor, Int> = emptyMap(),
+    /** The palette drives the theme: elements that follow it take palette colours by the rule in [PaletteRoles]. */
+    val autoRoles: Boolean = true,
+    /** Elements the user took out of [autoRoles] by picking a colour or a fill by hand. */
+    val autoOff: Set<ThemeColor> = emptySet()
 )
 
 private class LibraryState(
@@ -288,6 +292,20 @@ object ThemeLibrary {
         changed(def.copy(colours = transform(def.colours)))
     }
 
+    /** Turns the automatic palette assignment on or off for the whole theme. */
+    fun setAutoRoles(on: Boolean) {
+        val def = _working.value
+        if (def.autoRoles != on) changed(def.copy(autoRoles = on))
+    }
+
+    /** Gives [element] back to the automatic palette assignment (it follows the theme again, with no hand-picked colour). */
+    fun setElementAuto(element: ThemeColor) {
+        if (_working.value.kind != ThemeKind.TEMPLATE) return
+        if (element in _working.value.excluded) setFollow(element, true)
+        val def = _working.value
+        changed(def.copy(refs = def.refs - element, autoOff = def.autoOff - element))
+    }
+
     fun setBaseFor(id: String, color: Int) {
         if (defOf(id) == null) return
         bases = bases + (id to color)
@@ -323,7 +341,8 @@ object ThemeLibrary {
     }
 
     fun setElementColor(element: ThemeColor, shown: Int) {
-        val def = _working.value
+        // A colour picked by hand takes the element out of the automatic palette assignment.
+        val def = _working.value.let { if (!ColourRef.isRef(shown) && element !in it.autoOff) it.copy(autoOff = it.autoOff + element) else it }
         if (def.kind != ThemeKind.TEMPLATE) return
         if (ColourRef.isRef(shown)) {
             changed(def.copy(refs = def.refs + (element to shown)))
@@ -350,7 +369,7 @@ object ThemeLibrary {
     }
 
     fun setElementFill(element: ThemeColor, shown: FillStyle) {
-        val def = _working.value
+        val def = _working.value.let { if (element !in it.autoOff) it.copy(autoOff = it.autoOff + element) else it }
         if (def.kind != ThemeKind.TEMPLATE || !element.fillable) return
         val follows = def.variable && element !in def.excluded
         val next = when {
@@ -673,6 +692,8 @@ object ThemeLibrary {
         put("look", look.toJson())
         put("palette", colours.toJson())
         put("refs", JSONObject().also { r -> refs.forEach { (e, c) -> r.put(e.name, c) } })
+        put("autoRoles", autoRoles)
+        put("autoOff", JSONArray().also { a -> autoOff.forEach { a.put(it.name) } })
     }
 
     private fun defFromJson(o: JSONObject, id: String, base: Int? = null, original: ThemeDef? = null): ThemeDef {
@@ -680,6 +701,10 @@ object ThemeLibrary {
         val excluded = HashSet<ThemeColor>()
         o.optJSONArray("excluded")?.let { a ->
             for (i in 0 until a.length()) ThemeColor.entries.firstOrNull { it.name == a.optString(i) }?.let { excluded += it }
+        }
+        val autoOff = HashSet<ThemeColor>()
+        o.optJSONArray("autoOff")?.let { a ->
+            for (i in 0 until a.length()) ThemeColor.entries.firstOrNull { it.name == a.optString(i) }?.let { autoOff += it }
         }
         val refBase = (parseColor(o.optString("refBase")) ?: carbon.refBase) or OPAQUE
         val refs = LinkedHashMap<ThemeColor, Int>()
@@ -708,7 +733,10 @@ object ThemeLibrary {
             excluded = excluded,
             look = lookFromJson(o.optJSONObject("look"), carbon.look),
             colours = colours,
-            refs = refs
+            refs = refs,
+            // Themes saved before the palette drove the theme get it too (their own hand-picked colours stay as they are).
+            autoRoles = o.optBoolean("autoRoles", true),
+            autoOff = autoOff
         ))
     }
 }
