@@ -1,6 +1,7 @@
 package com.ashrdev.aznd.ui.dashboard
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,8 +30,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.Dp
@@ -150,9 +166,22 @@ internal fun WidgetRow(
     handleModifier: Modifier,
     options: @Composable () -> Unit
 ) {
+    // The tap that opens the options is taken here, on the row, *outside* the hold-to-reorder ([dragModifier]) and only where the title is:
+    // a clickable on the title itself is a child of the row, sees every press first and consumes it, so the hold could never start
+    // (and a hold ended as a tap, opening and closing the options). Out here the reorder gets the press first; once it has taken the
+    // hold the tap sees a consumed press and does nothing.
+    val toggle by rememberUpdatedState(onToggle)
+    var rowAt by remember { mutableStateOf(Offset.Zero) }
+    var titleBox by remember { mutableStateOf(Rect.Zero) }
     Card(modifier = Modifier.fillMaxWidth(), highlight = expanded) {
         Row(
-            modifier = dragModifier.padding(horizontal = Space.xs, vertical = Space.xs),
+            modifier = Modifier
+                .onGloballyPositioned { rowAt = it.positionInRoot() }
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { p -> if (titleBox.contains(rowAt + p)) toggle() })
+                }
+                .then(dragModifier)
+                .padding(horizontal = Space.xs, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -165,7 +194,14 @@ internal fun WidgetRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClick = onToggle)
+                    .onGloballyPositioned { titleBox = it.boundsInRoot() }
+                    .semantics {
+                        role = Role.Button
+                        onClick(label = if (expanded) "Close options" else "Open options") {
+                            toggle()
+                            true
+                        }
+                    }
                     .padding(vertical = Space.sm)
             ) {
                 Text(widget.type.label, style = MaterialTheme.typography.titleMedium)

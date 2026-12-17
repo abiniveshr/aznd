@@ -79,6 +79,8 @@ fun buildDesktopDeps(): AppDeps {
 }
 
 fun main() {
+    // Dev aid: AZND_DRAG_TRACE=1 prints each step of a hold-and-drag to the console.
+    if (System.getenv("AZND_DRAG_TRACE") != null) com.ashrdev.aznd.ui.common.holdDragTrace = { System.err.println("aznd drag: $it") }
     FileKit.init(appId = "aznd")
     val deps = buildDesktopDeps()
     seedFromExport(deps)

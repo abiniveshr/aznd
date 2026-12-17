@@ -4,10 +4,8 @@ import com.ashrdev.aznd.platform.currentAppServices
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,12 +47,20 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -62,8 +68,11 @@ import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.data.workout.WorkoutWithExercises
 import com.ashrdev.aznd.domain.GraphMode
 import com.ashrdev.aznd.ui.common.BarPage
+import com.ashrdev.aznd.ui.common.HoldDragHandler
 import com.ashrdev.aznd.ui.common.PrimaryAction
 import com.ashrdev.aznd.ui.common.ScreenScaffold
+import com.ashrdev.aznd.ui.common.holdDragTrace
+import com.ashrdev.aznd.ui.common.holdToDrag
 import com.ashrdev.aznd.ui.common.rememberSubPageBar
 import com.ashrdev.aznd.ui.common.share.FLEX_DROP_HOVER_MS
 import com.ashrdev.aznd.ui.common.share.FLEX_LIFT_GROW
@@ -98,6 +107,9 @@ private val LiftShadow = FLEX_LIFT_SHADOW
 private val EdgeZone = 64.dp
 private const val EDGE_SPEED = 14f
 private const val FLIP_MS = 450L
+
+// One notch of the mouse wheel while a tile is held scrolls the page this many dp.
+private const val WHEEL_DP = 56f
 
 private const val NO_ROOM = "Not enough room there: a tile would be cut off"
 private const val PAGE_FULL = "That page is full"
@@ -291,8 +303,12 @@ private fun TilingPage(
 ) {
     val scope = rememberCoroutineScope()
     val toaster = currentAppServices().toaster
-    val dens = LocalDensity.current
+    // Read live: the gestures are set up once, but the density can change under them (window moved to another screen, UI scale).
+    val dens by rememberUpdatedState(LocalDensity.current)
     val look = store.look
+    val haptic = LocalHapticFeedback.current
+    // Esc puts a held tile back: the host takes the keyboard focus while one is held.
+    val focus = remember { FocusRequester() }
 
     // Where each page's grid is, how it is laid out, and how it scrolls: read by the gestures.
     val grids = remember { HashMap<Int, LayoutCoordinates>() }
@@ -398,6 +414,49 @@ private fun TilingPage(
         }
     }
 
+    // The hold-and-drag itself (see holdToDrag): a hold on touch, a plain press-and-drag with the mouse.
+    val gesture = remember {
+        object : HoldDragHandler {
+            private fun miss(why: String): Triple<Int, DashCell, Offset>? {
+                holdDragTrace?.invoke("no tile: $why")
+                return null
+            }
+
+            private fun cellAt(position: Offset): Triple<Int, DashCell, Offset>? {
+                val pid = currentPreset() ?: return miss("no current page")
+                val at = gridPoint(pid, position) ?: return miss("page $pid has no grid position yet")
+                val a = arranged[pid] ?: return miss("page $pid is not laid out yet")
+                val cell = a.hit(at.x, at.y) ?: return miss("nothing at $at (dp in the grid)")
+                return Triple(pid, cell, at)
+            }
+
+            override fun canGrab(position: Offset) = cellAt(position) != null
+
+            override fun begin(position: Offset, mouse: Boolean): Boolean {
+                val (pid, cell, at) = cellAt(position) ?: return false
+                val widget = store.preset(pid)?.widgets?.firstOrNull { it.id == cell.id } ?: return false
+                startDrag(pid, widget, cell, position, at)
+                if (!mouse) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                runCatching { focus.requestFocus() }
+                return true
+            }
+
+            override fun move(position: Offset) = moveDrag(position)
+
+            override fun end(apply: Boolean) = endDrag(apply)
+
+            override fun wheel(delta: Offset) {
+                val pid = drag.presetId
+                val sc = scrolls[pid] ?: return
+                if (!drag.active || delta.y == 0f) return
+                scope.launch {
+                    sc.scrollBy(delta.y * WHEEL_DP * dens.density)
+                    moveDrag(drag.finger)
+                }
+            }
+        }
+    }
+
     // The zone held long enough: work out the layout it would leave, off the main thread.
     LaunchedEffect(drag.spot) {
         val aimed = drag.spot
@@ -488,37 +547,14 @@ private fun TilingPage(
                         arranged[pid]?.hit(at.x, at.y)?.let { tapNow(pid, it.id) }
                     })
                 }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val long = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                        val pid = currentPreset() ?: return@awaitEachGesture
-                        val at = gridPoint(pid, long.position) ?: return@awaitEachGesture
-                        val cell = arranged[pid]?.hit(at.x, at.y) ?: return@awaitEachGesture
-                        val widget = store.preset(pid)?.widgets?.firstOrNull { it.id == cell.id } ?: return@awaitEachGesture
-                        long.consume()
-                        startDrag(pid, widget, cell, long.position, at)
-                        try {
-                            // Taken before the pages and their scrolling see it (the Initial pass),
-                            // so nothing under the finger scrolls while a tile is held.
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == long.id }
-                                if (change == null) {
-                                    endDrag(false)
-                                    break
-                                }
-                                change.consume()
-                                if (!change.pressed) {
-                                    endDrag(true)
-                                    break
-                                }
-                                moveDrag(change.position)
-                            }
-                        } finally {
-                            endDrag(false)
-                        }
-                    }
+                .holdToDrag(gesture)
+                .focusRequester(focus)
+                .focusable()
+                .onPreviewKeyEvent { e ->
+                    if (drag.active && e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
+                        endDrag(false)
+                        true
+                    } else false
                 }
         ) {
             DashBackground(look)

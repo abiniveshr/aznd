@@ -1,6 +1,7 @@
 package com.ashrdev.aznd.ui.common.share
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,19 +36,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.ui.components.Button
+import com.ashrdev.aznd.ui.common.onSecondaryClick
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.theme.Space
 
 /**
  * The Presets page of the Flex screen: every card preset, each with a small picture of the poster (generic placeholders, see
  * [FlexPlaceholderContent]); on Home ([grouped]) the presets of each section are a grid of two large pictures with the name under each,
- * in a screen's list they are rows. Tapping a row or picture uses the preset ([onUse], see [FlexUseHost]). Nothing is edited here: presets are
+ * in a screen's list they are rows. Tapping a row or picture uses the preset ([onUse], see [FlexUseHost]); holding it (right-click on desktop) opens its editor ([onEditPreset]),
+ * like the row's menu. Nothing is edited here: presets are
  * made and changed in Settings -> Flex ([FlexPresetsPage]). A row's menu has Edit preset ([onEditPreset], opens Settings -> Flex
  * straight in that preset's editor) and the list ends with an Edit presets button ([onEditPresets], opens Settings -> Flex); with
  * no presets the button is all there is. A screen's Share button shows this page with the presets assigned to it.
@@ -121,6 +126,7 @@ internal fun FlexPresetGroupHeader(group: FlexPresetGroup) {
 }
 
 /** A preset on Home: its large picture (placeholders, never the person's data) with the ⋮ menu on it and the name under it. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UseTile(
     preset: FlexCardPreset,
@@ -129,7 +135,9 @@ private fun UseTile(
     modifier: Modifier = Modifier
 ) {
     var menu by remember { mutableStateOf(false) }
-    Card(modifier = modifier.clickable(onClick = onUse)) {
+    val haptic = LocalHapticFeedback.current
+    val hold = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onEdit() }
+    Card(modifier = modifier.combinedClickable(onClick = onUse, onLongClick = hold).onSecondaryClick(hold)) {
         Column(modifier = Modifier.fillMaxWidth().padding(Space.sm)) {
             Box {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -158,6 +166,7 @@ private fun UseTile(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UseRow(
     preset: FlexCardPreset,
@@ -165,9 +174,12 @@ private fun UseRow(
     onEdit: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val hold = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onEdit() }
     Card(modifier = Modifier
         .fillMaxWidth()
-        .clickable(onClick = onUse)
+        .combinedClickable(onClick = onUse, onLongClick = hold)
+        .onSecondaryClick(hold)
     ) {
         Row(
             modifier = Modifier
