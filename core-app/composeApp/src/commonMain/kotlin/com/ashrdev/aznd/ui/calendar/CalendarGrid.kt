@@ -222,9 +222,9 @@ internal fun CalendarGrid(
                             hitTest = hitTest,
                             onTap = onDayTap,
                             onDoubleTap = onDayDoubleTap,
-                            peekOnTap = peekOnTap,
-                            onOpen = onDayOpen
+                            peekOnTap = peekOnTap
                         )
+                        .hoverPeek(hover, showHover, hitTest)
                         .pinchSteps { zoomIn, centroid, density ->
                             onPinch(zoomIn, geometry.monthNear(centroid, density))
                         }
@@ -343,6 +343,14 @@ private class GridPaint(
  * (ascent and descent, font padding, line height) and a digit's advance is wider than its glyph, so centring the box leaves the
  * number a little high or to one side. [place] puts the glyphs' own bounds on the cell's centre instead, at any size or font.
  */
+// Ink bounds come back in whole pixels; measuring at 8x and dividing keeps small numbers (the year view) centred to a fraction of a pixel.
+private const val INK_SCALE = 8f
+
+// Half the height of a digit as a share of the text size, for when the glyphs cannot be measured.
+private const val DIGIT_HALF_HEIGHT = 0.36f
+
+private fun IntArray.hasInk() = this[2] > this[0] && this[3] > this[1]
+
 private class DayNumberLayouts(
     private val measurer: TextMeasurer,
     base: TextStyle,
@@ -363,8 +371,8 @@ private class DayNumberLayouts(
     }
     // Vertical ink of the digits against the baseline (same for every number, so a row of numbers shares one baseline).
     private val inkMid = FloatArray(styles.size) { kind ->
-        val r = inkBounds(faces[kind], textSizePx, "0123456789")
-        (r[1] + r[3]) / 2f
+        val r = inkBounds(faces[kind], textSizePx * INK_SCALE, "0123456789")
+        if (r.hasInk()) (r[1] + r[3]) / 2f / INK_SCALE else -textSizePx * DIGIT_HALF_HEIGHT
     }
     private val inkCentreX = FloatArray(styles.size * 32) { Float.NaN }
 
@@ -386,14 +394,13 @@ private class DayNumberLayouts(
     fun place(day: Int, bold: Boolean, underline: Boolean, cx: Float, cy: Float): Offset {
         val kind = kindOf(bold, underline)
         val index = kind * 32 + day
+        val layout = get(day, bold, underline)
         var mid = inkCentreX[index]
         if (mid.isNaN()) {
-            val text = day.toString()
-            val r = inkBounds(faces[kind], textSizePx, text)
-            mid = (r[0] + r[2]) / 2f
+            val r = inkBounds(faces[kind], textSizePx * INK_SCALE, day.toString())
+            mid = if (r.hasInk()) (r[0] + r[2]) / 2f / INK_SCALE else layout.size.width / 2f
             inkCentreX[index] = mid
         }
-        val layout = get(day, bold, underline)
         return Offset(cx - mid, cy - inkMid[kind] - layout.firstBaseline)
     }
 }

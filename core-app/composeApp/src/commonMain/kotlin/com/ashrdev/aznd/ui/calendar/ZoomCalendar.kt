@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,8 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,6 +54,14 @@ import kotlinx.datetime.isoDayNumber
 
 private const val SWIPE_THRESHOLD_PX = 120f
 private const val ZOOM_ANIM_MS = 220
+private const val WHEEL_ZOOM_COOLDOWN_MS = 300L
+
+// Wide (desktop) windows: controls go under the grid, and the whole calendar is padded and fitted to the window.
+private val WideWindowWidth = 840.dp
+private val MinFittedGridHeight = 360.dp
+private val CalendarPadding = 24.dp
+private val HeaderHeight = 48.dp
+private val ScreenBottomPadding = 16.dp
 
 @Composable
 fun ZoomCalendar(
@@ -99,23 +112,55 @@ fun ZoomCalendar(
     val hover = remember { DayHoverState() }
     val openDay = onDayDoubleClick ?: onDayClick
     Box(modifier = modifier.onGloballyPositioned { hover.hostRoot = it.positionInRoot() }) {
-    Column {
-        CalendarHeader(
-            title = view.title(),
-            shortTitle = if (view.zoom == CalendarZoom.MONTH) "${view.firstMonth().shortName()} ${view.year}" else view.title(),
-            canGoPrevious = previous != null,
-            canGoNext = next != null,
-            onPrevious = goPrevious,
-            onNext = goNext,
-            onTitleClick = { pickerOpen = true },
-            onZoomOut = if (state.zoom != CalendarZoom.YEAR) {
-                { state.zoom = state.zoom.zoomedOut() }
-            } else null
-        )
+    val windowSize = LocalWindowInfo.current.containerSize
+    val wide = with(LocalDensity.current) { windowSize.width.toDp() } >= WideWindowWidth
+    val header: @Composable () -> Unit = {
+            CalendarHeader(
+                title = view.title(),
+                shortTitle = if (view.zoom == CalendarZoom.MONTH) "${view.firstMonth().shortName()} ${view.year}" else view.title(),
+                canGoPrevious = previous != null,
+                canGoNext = next != null,
+                onPrevious = goPrevious,
+                onNext = goNext,
+                onTitleClick = { pickerOpen = true },
+                onZoomIn = if (state.zoom != CalendarZoom.MONTH) {
+                    { state.zoom = state.zoom.zoomedIn() }
+                } else null,
+                onZoomOut = if (state.zoom != CalendarZoom.YEAR) {
+                    { state.zoom = state.zoom.zoomedOut() }
+                } else null
+            )
+    }
+    Column(modifier = Modifier.padding(vertical = if (wide) CalendarPadding else 0.dp)) {
+        if (!wide) header()
+
+        // The lowest position seen is the unscrolled one, so scrolling the page does not resize the grid.
+        var gridTop by remember { mutableStateOf(0f) }
 
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { gridTop = maxOf(gridTop, it.positionInRoot().y) }
+                .pointerInput(Unit) {
+                    // Desktop: Ctrl + wheel zooms (up = in, down = out). A plain wheel is left for scrolling the page.
+                    var lastWheelZoom = 0L
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type != PointerEventType.Scroll || !event.keyboardModifiers.isCtrlPressed) continue
+                            val change = event.changes.firstOrNull() ?: continue
+                            val dy = change.scrollDelta.y
+                            if (dy == 0f) continue
+                            change.consume()
+                            val now = change.uptimeMillis
+                            if (now - lastWheelZoom < WHEEL_ZOOM_COOLDOWN_MS) continue
+                            lastWheelZoom = now
+                            if (dy < 0f) {
+                                if (state.zoom != CalendarZoom.MONTH) state.zoom = state.zoom.zoomedIn()
+                            } else if (state.zoom != CalendarZoom.YEAR) state.zoom = state.zoom.zoomedOut()
+                        }
+                    }
+                }
                 .then(
                     if (swipeNavigation) {
                         Modifier.pointerInput(previous, next) {
@@ -134,7 +179,12 @@ fun ZoomCalendar(
                 )
         ) {
             val natural = naturalCalendarGridHeight(maxWidth)
-            val gridHeight = if (maxGridHeight.isSpecified) minOf(natural, maxGridHeight) else natural
+            val limited = if (maxGridHeight.isSpecified) minOf(natural, maxGridHeight) else natural
+            val room = with(LocalDensity.current) { (windowSize.height - gridTop).toDp() } -
+                HeaderHeight - CalendarPadding - ScreenBottomPadding
+            val gridHeight = if (wide && gridTop > 0f) {
+                minOf(limited, maxOf(room, MinFittedGridHeight))
+            } else limited
 
             AnimatedContent(
                 targetState = view,
@@ -197,6 +247,8 @@ fun ZoomCalendar(
                 )
             }
         }
+
+        if (wide) header()
     }
     if (dayTooltip != null) DayPeek(hover, dayTooltip, openDay, Modifier.matchParentSize())
     }
@@ -221,6 +273,7 @@ private fun CalendarHeader(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onTitleClick: () -> Unit,
+    onZoomIn: (() -> Unit)?,
     onZoomOut: (() -> Unit)?
 ) {
     val measurer = rememberTextMeasurer()
@@ -240,7 +293,15 @@ private fun CalendarHeader(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (balanced) Spacer(modifier = Modifier.size(48.dp))
+            if (balanced) {
+                if (onZoomIn != null) {
+                    IconButton(onClick = onZoomIn) {
+                        Icon(Icons.Default.ZoomIn, contentDescription = "Zoom in")
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(48.dp))
+                }
+            }
             IconButton(onClick = onPrevious, enabled = canGoPrevious) {
                 Icon(Icons.Default.ChevronLeft, contentDescription = "Previous")
             }
