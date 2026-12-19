@@ -6,7 +6,7 @@ with your own Apple ID when it installs it. Requires iOS / iPadOS **15.0 or late
 ## 1. Get the .ipa
 
 Building the app needs a Mac with Xcode (Linux can compile-check the iOS code with
-`./gradlew -Paznd.ios=true :composeApp:compileKotlinIosArm64`, but can't link the app):
+`./gradlew -Paznd.ios=true :shared:compileKotlinIosArm64`, but can't link the app):
 
 ```sh
 brew install xcodegen
@@ -20,7 +20,7 @@ mkdir -p ipa/Payload && cp -R build/ios/Build/Products/Release-iphoneos/aznd.app
 
 For day-to-day development on a Mac, open `iosApp/aznd.xcodeproj` (after `xcodegen generate`), pick
 your team under *Signing & Capabilities*, and run on a device or simulator. The Xcode build phase calls
-Gradle (`:composeApp:embedAndSignAppleFrameworkForXcode`) to build the shared Kotlin framework.
+Gradle (`:shared:embedAndSignAppleFrameworkForXcode`) to build the shared Kotlin framework.
 
 ## 2. One-time setup on Linux
 

@@ -46,3 +46,16 @@ aznd.zip
 **/.idea/*
 !**/.idea/codeStyles/
 !**/.idea/inspectionProfiles/
+
+# ---- Merged from the former core-app/.gitignore ----
+.gradle
+/build
+/captures
+.externalNativeBuild
+.cxx
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml

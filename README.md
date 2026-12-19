@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="banner.png" alt="aznd" width="640">
+  <img src="branding/banner.png" alt="aznd" width="640">
 </p>
 
 <p align="center">
@@ -68,23 +68,24 @@ Kotlin Multiplatform / Compose Multiplatform codebase.
 
 ## Getting started
 
-The Gradle project lives in [`core-app/`](core-app/). Build, run and release steps for every platform are
-in [`core-app/GUIDE.md`](core-app/GUIDE.md).
+The Gradle project is the repo root. Build, run and release steps for every platform are
+in [`docs/GUIDE.md`](docs/GUIDE.md).
 
 ```sh
-cd core-app
 ./gradlew :androidApp:assembleDebug   # Android debug APK
-./gradlew :composeApp:run             # Linux desktop
+./gradlew :desktopApp:run             # Linux desktop
 ```
 
 - iOS: [`docs/IOS_SIDELOAD.md`](docs/IOS_SIDELOAD.md)
 - Release signing and verified commits: [`docs/SIGNING.md`](docs/SIGNING.md)
-- Test data: [`TEST.md`](TEST.md)
+- Test data: [`docs/TEST.md`](docs/TEST.md)
 
 ## Repository
 
 ```
-core-app/    Gradle project: shared app code (composeApp) and the Android shell (androidApp)
+shared/      all app code (commonMain) plus platform code in androidMain / desktopMain / iosMain
+androidApp/  Android app shell
+desktopApp/  Linux desktop app shell (window, packaging)
 iosApp/      iOS app shell (XcodeGen)
 branding/    logo and banner masters (SVG) and the script that renders them
 docs/        guides
@@ -128,7 +129,7 @@ values looked up in the Indian nutrition set.
 - 1–5: custom calendar module, nutrition page and its overhaul
 - 8–12: Flex and UI refinement, picker drop-downs, decor, test data script
 - 14: migrated to Kotlin Multiplatform (Android, Linux desktop, iOS), release signing, repo clean-up
-- 15: dashboard rework (pages, Lookback, phone/tablet/desktop layouts, orientation lock), colour palette generator, `core-app` rename
+- 15: dashboard rework (pages, Lookback, phone/tablet/desktop layouts, orientation lock), colour palette generator, `core-app` rename (since flattened: `shared`, `androidApp`, `desktopApp`)
 
 </details>
 

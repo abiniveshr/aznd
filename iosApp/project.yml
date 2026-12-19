@@ -51,12 +51,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.ashrdev.aznd
         PRODUCT_NAME: aznd
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # Framework built by Gradle (embedAndSignAppleFrameworkForXcode), static, named ComposeApp.
-        FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../core-app/composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
-        OTHER_LDFLAGS: [$(inherited), -framework, ComposeApp]
+        # Framework built by Gradle (embedAndSignAppleFrameworkForXcode), static, named Shared.
+        FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        OTHER_LDFLAGS: [$(inherited), -framework, Shared]
     preBuildScripts:
       - name: Build shared Kotlin framework
         basedOnDependencyAnalysis: false
         script: |
-          cd "$SRCROOT/../core-app"
-          ./gradlew :composeApp:embedAndSignAppleFrameworkForXcode
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode

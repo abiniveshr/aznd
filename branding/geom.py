@@ -86,10 +86,10 @@ def main():
     open(P('branding', 'logo.svg'), 'w').write(svg(lp, 2000, 2000, 'aznd logo'))
     open(P('branding', 'banner.svg'), 'w').write(svg(bp, 6400, 2000, 'aznd wordmark'))
     logo = raster(lp, 2000, 2000)
-    logo.convert('RGB').save(P('core-app/composeApp/src/androidMain/res/drawable/logo.png'))
-    raster(bp, 6400, 2000).save(P('banner.png'))
+    logo.convert('RGB').save(P('shared/src/androidMain/res/drawable/logo.png'))
+    raster(bp, 6400, 2000).save(P('branding/banner.png'))
     logo.convert('RGB').resize((1024, 1024), Image.LANCZOS).save(P('iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'))
-    logo.convert('RGB').resize((512, 512), Image.LANCZOS).convert('RGBA').save(P('core-app/androidApp/src/main/ic_launcher-playstore.png'))
+    logo.convert('RGB').resize((512, 512), Image.LANCZOS).convert('RGBA').save(P('androidApp/src/main/ic_launcher-playstore.png'))
     print('written under', repo)
 
 if __name__ == '__main__':

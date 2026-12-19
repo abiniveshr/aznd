@@ -1,5 +1,5 @@
 import SwiftUI
-import ComposeApp
+import Shared
 
 // The whole app is the shared Compose UI; this file only hosts it.
 @main
