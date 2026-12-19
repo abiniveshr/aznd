@@ -65,7 +65,9 @@ data class LoggerSession(
     val workoutId: Long,
     val bodyweightKg: Double,
     val photoUri: String? = null,
-    val startedAt: Long = 0L
+    val startedAt: Long = 0L,
+    /** The session note, as typed on the last page. */
+    val notes: String = ""
 )
 
 /** A set that was just deleted: the rows from before the delete, so Undo can put it back. */
@@ -93,6 +95,8 @@ class LoggerActions(
     val onDelete: (Long) -> Unit,
     val onDrop: (Long) -> Unit,
     val onSuperset: (Long) -> Unit,
+    /** A partner with the chosen exercise under each of these sets. */
+    val onSupersetWith: (rowIds: List<Long>, exercise: Exercise) -> Unit = { _, _ -> },
     val onField: (rowId: Long, field: LogField, text: String) -> Unit,
     val onSuggest: (rowId: Long, suggestion: Suggestion) -> Unit,
     val onFillPrevious: (rowId: Long, previous: SetRow) -> Unit = { _, _ -> },
@@ -102,13 +106,11 @@ class LoggerActions(
     val onDeleteCard: (rowIds: List<Long>) -> Unit,
     /** Warm-up / top-set flag (null clears it). */
     val onTag: (rowId: Long, tag: SetTag?) -> Unit = { _, _ -> },
-    /** Tapping a collapsed set: it opens, and the set that was open collapses. */
-    val onOpen: (rowId: Long) -> Unit = {},
-    /** The keyboard's Done on the open set's last box: once that set is complete, the next unfinished one opens. */
+    /** The keyboard's Done on a set's last box: once that set is complete, it counts as done (the rest starts). */
     val onAdvance: (rowId: Long) -> Unit = {},
-    /** The open set's Done: on to the next unfinished set (and the rest starts). */
+    /** The set's tick: it is done (the rest starts). */
     val onNext: (rowId: Long) -> Unit = {},
-    /** The open set's Skip (it has partial or no data): on to the next set without a rest. */
+    /** Done without a rest. */
     val onSkipSet: (rowId: Long) -> Unit = {},
     /** The rest after a set: seconds, null = back to the default, 0 = delete it. */
     val onRest: (rowId: Long, sec: Int?) -> Unit = { _, _ -> },
@@ -145,6 +147,12 @@ class LoggerViewModel(
     private val _state = MutableStateFlow(BuilderState())
     val state: StateFlow<BuilderState> = _state.asStateFlow()
 
+    private val _exerciseNotes = MutableStateFlow<Map<Long, String>>(emptyMap())
+    /** Exercise id -> the note written on that exercise's page in this session. */
+    val exerciseNotes: StateFlow<Map<Long, String>> = _exerciseNotes.asStateFlow()
+    private val dirtyExerciseNotes = LinkedHashSet<Long>()
+    private var sessionNotesDirty = false
+
     private val _previous = MutableStateFlow<List<SetRow>>(emptyList())
     /** Rows of the previous COMPLETED session of the same workout (for the "Previous:" lines). */
     val previousRows: StateFlow<List<SetRow>> = _previous.asStateFlow()
@@ -155,6 +163,8 @@ class LoggerViewModel(
     val settings: StateFlow<WorkoutSettings> = settingsStore.settings
 
     private val histories = MutableStateFlow<Map<Long, List<SessionHistory>>>(emptyMap())
+    /** Exercise id -> its completed sessions, newest first as loaded (the large layout's history panel). */
+    val exerciseHistory: StateFlow<Map<Long, List<SessionHistory>>> = histories.asStateFlow()
     private val requestedHistory = HashSet<Long>()
 
     /** Row id -> tappable weight hint. Empty when "Target reps" is off. Never auto-filled. */
@@ -183,14 +193,6 @@ class LoggerViewModel(
             }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     }
-
-    private val _focused = MutableStateFlow<Long?>(null)
-    /**
-     * The set the user opened last (tapped, typed into, or moved to with the keyboard's Done). Each
-     * card shows this set open when it is one of its own, otherwise its first unfinished set; see
-     * openRowId. Typing pins the set, so it does not collapse the moment its last value goes in.
-     */
-    val focusedRow: StateFlow<Long?> = _focused.asStateFlow()
 
     /** Photos / videos taken on this session's sets (the camera button of the open set). */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -249,7 +251,8 @@ class LoggerViewModel(
                 }
                 _previous.value = repository.previousSessionRows(workoutId)
                 _state.value = BuilderState(repository.observeSessionRows(id).first())
-                _session.value = LoggerSession(id, workoutId, s.bodyweightKgSnapshot, s.photoUri, s.startedAt)
+                _exerciseNotes.value = repository.exerciseNotes(id)
+                _session.value = LoggerSession(id, workoutId, s.bodyweightKgSnapshot, s.photoUri, s.startedAt, s.notes.orEmpty())
                 ensureHistory()
                 _phase.value = LoggerPhase.Active
             }
@@ -280,6 +283,31 @@ class LoggerViewModel(
         viewModelScope.launch {
             flush()
             writer.withLock { repository.setSessionPhoto(s.id, uri) }
+        }
+    }
+
+    /** The session note (typed on the last page); written shortly after the last keystroke. */
+    fun setSessionNotes(text: String) {
+        val s = _session.value ?: return
+        if (closing) return
+        _session.value = s.copy(notes = text)
+        sessionNotesDirty = true
+        scheduleFlush()
+    }
+
+    /** The note on one exercise of this session (blank removes it). */
+    fun setExerciseNote(exerciseId: Long, text: String) {
+        if (closing) return
+        _exerciseNotes.update { if (text.isBlank()) it - exerciseId else it + (exerciseId to text) }
+        dirtyExerciseNotes += exerciseId
+        scheduleFlush()
+    }
+
+    private fun scheduleFlush() {
+        pendingFlush?.cancel()
+        pendingFlush = viewModelScope.launch {
+            delay(VALUE_FLUSH_DELAY_MS)
+            flush()
         }
     }
 
@@ -383,7 +411,6 @@ class LoggerViewModel(
                     dirtyValues.clear()
                     val idMap = repository.syncSessionRows(sess.id, _state.value.rows)
                     _state.update { it.remapIds(idMap) }
-                    _focused.update { f -> f?.let { idMap[it] ?: it } }
                     realIds.putAll(idMap)
                     _rest.update { r -> r?.copy(rowId = idMap[r.rowId] ?: r.rowId, nextHeadId = r.nextHeadId?.let { idMap[it] ?: it }) }
                     _deleted.update { it?.remap(idMap) }
@@ -394,6 +421,17 @@ class LoggerViewModel(
                         val r = _state.value.rows.firstOrNull { it.id == id } ?: continue
                         repository.updateSetValues(id, r.weightKg, r.reps, r.durationSec, r.rpe)
                     }
+                }
+            }
+            if (!sealed) {
+                if (sessionNotesDirty) {
+                    sessionNotesDirty = false
+                    repository.setSessionNotes(sess.id, _session.value?.notes.orEmpty())
+                }
+                if (dirtyExerciseNotes.isNotEmpty()) {
+                    val ids = dirtyExerciseNotes.toList()
+                    dirtyExerciseNotes.clear()
+                    for (ex in ids) repository.setExerciseNote(sess.id, ex, _exerciseNotes.value[ex].orEmpty())
                 }
             }
             if (seal) sealed = true
@@ -422,19 +460,17 @@ class LoggerViewModel(
         onDelete = ::deleteSet,
         onDrop = { row -> structural { it.addDrop(row) } },
         onSuperset = { row -> structural { it.addSuperset(row) } },
+        onSupersetWith = { rows, ex -> structural { it.addSupersetWith(rows, ex.id) } },
         onField = { row, field, text ->
-            _focused.value = row
             valueEdit(row) { it.setField(row, field, text) }
         },
         onSuggest = { row, s ->
             val ex = exerciseOf(row)
             if (ex != null) {
-                _focused.value = row
                 valueEdit(row) { it.applySuggestion(row, ex.type, s.fieldKg) }
             }
         },
         onFillPrevious = { row, prev ->
-            _focused.value = row
             valueEdit(row) { it.fillFromPrevious(row, prev) }
         },
         onUndoDelete = ::undoDelete,
@@ -443,10 +479,6 @@ class LoggerViewModel(
         onDeleteCard = { ids -> structural { it.deleteRows(ids) } },
         // The flag is part of the row, not a typed value: a full row sync writes it.
         onTag = { row, tag -> structural { it.setTag(row, tag) } },
-        onOpen = { row ->
-            _focused.value = row
-            _restHold.value = false
-        },
         onAdvance = { row -> advance(row) },
         onNext = { row -> advance(row, force = true) },
         onSkipSet = { row -> advance(row, force = true, rest = false) },
@@ -460,12 +492,12 @@ class LoggerViewModel(
     /** A set counts as complete once all its data is entered (no button); see completionOf. */
     private fun isComplete(row: SetRow): Boolean {
         val type = row.exerciseId?.let { ex -> exercises.value.firstOrNull { it.id == ex }?.type } ?: return false
-        return completionOf(row, type, settings.value.trackRpe) == SetCompletion.COMPLETE
+        return completionOf(row, type, rpeOn = false) == SetCompletion.COMPLETE
     }
 
     /**
-     * Moves the open set on to the next unfinished set of the same card: only once [rowId] is complete, unless
-     * [force] (the tick, which the user taps knowing the set may be partial).
+     * Marks the set done: starts its rest, and when it was the exercise's last unfinished set tells the screen to move on.
+     * Only once [rowId] is complete, unless [force] (the tick, which the user taps knowing the set may be partial).
      */
     private fun advance(rowId: Long, force: Boolean = false, rest: Boolean = true) {
         val row = _state.value.rows.firstOrNull { it.id == rowId } ?: return
@@ -473,9 +505,8 @@ class LoggerViewModel(
         val cards = SetTree.cards(_state.value.rows)
         val cardIndex = cards.indexOfFirst { c -> c.rows.any { it.id == rowId } }
         val card = cards.getOrNull(cardIndex) ?: return
-        // Null when the card is finished: every set then shows collapsed.
+        // Null when no unfinished set is left in the card.
         val next = nextOpenAfter(card.rows, rowId, ::isComplete)
-        _focused.value = next
         // Done starts the rest after this set (only the last set of a group has one, see hasRestSlot).
         val index = card.rows.indexOfFirst { it.id == rowId }
         val restSec = if (rest && hasRestSlot(card.rows, index)) restSecOf(row, settings.value.defaultRestSec) else 0
@@ -494,34 +525,28 @@ class LoggerViewModel(
     val rest: StateFlow<RestTimer?> = _rest.asStateFlow()
     private var restJob: Job? = null
 
-    private val _restHold = MutableStateFlow(false)
-    /**
-     * True while a rest runs and the user has not opened a set since: every set shows collapsed, and the next set opens
-     * only when the rest is over (or skipped). Tapping a set during the rest opens it at once.
-     */
-    val restHold: StateFlow<Boolean> = _restHold.asStateFlow()
-
     private val _exerciseDone = MutableStateFlow(ExerciseDone(-1, 0))
     /** Bumped when the last set of card [ExerciseDone.cardIndex] is done; the screen swipes to the next card. */
     val exerciseDone: StateFlow<ExerciseDone> = _exerciseDone.asStateFlow()
 
+    /** The top bar's timer: a rest that belongs to no set ([sec] seconds from now). */
+    fun startRestNow(sec: Int) {
+        if (sec > 0) runRest(RestTimer(Long.MIN_VALUE, nowMillis() + sec * 1000L, sec, fullscreen = false, nextHeadId = null))
+    }
+
     private fun startRest(rowId: Long, sec: Int, nextHead: Long?) {
-        _restHold.value = true
         runRest(RestTimer(rowId, nowMillis() + sec * 1000L, sec, fullscreen = false, nextHeadId = nextHead))
     }
 
     private fun runRest(t: RestTimer?) {
         restJob?.cancel()
         _rest.value = t
-        if (t == null) _restHold.value = false
         if (t != null) {
             restJob = viewModelScope.launch {
                 delay((t.endsAt - nowMillis()).coerceAtLeast(0))
                 // Same rest (ids may have been swapped for real ones meanwhile, the end time is not).
                 if (_rest.value?.endsAt == t.endsAt) {
                     _rest.value = null
-                    // Rest over: the next set opens.
-                    _restHold.value = false
                 }
             }
         }

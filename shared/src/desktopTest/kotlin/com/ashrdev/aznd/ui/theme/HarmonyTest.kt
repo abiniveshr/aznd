@@ -106,4 +106,39 @@ class HarmonyTest {
         assertEquals(4, ramp.size)
         assertTrue(ColorEngine.lightness(ramp.first()) < ColorEngine.lightness(ramp.last()))
     }
+
+    private val seeds = listOf(0xFF2E7DFF, 0xFFE53935, 0xFFFF8A1F, 0xFFFFD21F, 0xFF2EAD4F, 0xFF18B5A8, 0xFF8A4DFF, 0xFFF0508C, 0xFF8A8A92, 0xFF14161F, 0xFFF2EFE6)
+        .map { it.toInt() }
+
+    @Test fun generatedColoursAreDistinctFromEachOther() {
+        for (seed in seeds) for (s in HarmonyStrategy.entries) {
+            val out = gen(s, 6, listOf(seed))
+            for (i in out.indices) for (j in i + 1 until out.size) {
+                assertTrue(ColorEngine.deltaE(out[i], out[j]) >= 0.04, "$s seed ${seed.toString(16)}: slots $i and $j are near copies")
+            }
+        }
+    }
+
+    @Test fun generatedColoursAreNeitherNeonNorOlive() {
+        for (seed in seeds) for (s in HarmonyStrategy.entries) {
+            if (s == HarmonyStrategy.MONOCHROMATIC) continue
+            for (c in gen(s, 8, listOf(seed)).drop(1)) {
+                val lch = ColorEngine.toOklch(c)
+                assertTrue(lch[1] <= 0.17, "$s seed ${seed.toString(16)}: chroma ${lch[1]} is neon")
+                if (lch[2] in 80.0..145.0 && lch[1] > 0.04) assertTrue(lch[0] >= 0.5, "$s seed ${seed.toString(16)}: a dark yellow-green turns olive")
+            }
+        }
+    }
+
+    @Test fun neutralAnchorsGetSoftAccents() {
+        val grey = 0xFF8A8A92.toInt()
+        val out = gen(HarmonyStrategy.TRIADIC, 6, listOf(grey))
+        assertEquals(grey, out[0])
+        assertTrue(out.drop(1).any { ColorEngine.toOklch(it)[1] > 0.03 })
+    }
+
+    @Test fun monochromeSpreadsAcrossLightnessInsteadOfOneEnd() {
+        val ls = gen(HarmonyStrategy.MONOCHROMATIC, 6).map { ColorEngine.lightness(it) }
+        assertTrue(ls.any { it > ls[0] + 0.1 } && ls.any { it < ls[0] - 0.1 })
+    }
 }

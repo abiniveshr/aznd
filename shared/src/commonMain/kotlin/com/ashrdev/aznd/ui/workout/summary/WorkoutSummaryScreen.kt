@@ -354,6 +354,7 @@ private fun SummaryPage(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                data.notes?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 data.totals.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier

@@ -162,6 +162,8 @@ object DashDefaults {
     fun widgetsOf(t: DashTemplate, largeDevice: Boolean = false): List<DashWidget> = when (t) {
         DashTemplate.OVERVIEW -> buildList {
             add(DashWidgetType.CALORIES.new())
+            // Large windows: the ring has a graph of the same food beside it, and the pair takes the room the text tiles leave.
+            if (largeDevice) add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.CALORIES)))
             add(DashWidgetType.STREAK.new(rank = 1))
             if (largeDevice) add(DashWidgetType.STREAK.new(rank = 2))
             add(DashWidgetType.LATEST_WORKOUT.new())
@@ -173,7 +175,8 @@ object DashDefaults {
         DashTemplate.STATISTICS -> buildList {
             add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODYWEIGHT)))
             add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.VOLUME)))
-            add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODY_FAT)))
+            // Three graphs side by side on a wide window are each tall and narrow, and most people log no body fat: two graphs and the four lifts.
+            if (!largeDevice) add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODY_FAT)))
             for (r in 1..(if (largeDevice) 4 else 2)) add(DashWidgetType.TOP_LIFT.new(rank = r))
         }
         DashTemplate.LOOKBACK -> buildList {
@@ -181,27 +184,33 @@ object DashDefaults {
             if (largeDevice) {
                 add(DashWidgetType.LOOKBACK.new(lookback = DashLookbackMode.MONTH_VS_MONTH))
                 add(DashWidgetType.LOOKBACK.new(lookback = DashLookbackMode.RECORDS))
+                // The year of days and the volume behind the recaps: the pictures that fill what the three text tiles leave.
+                add(DashWidgetType.STREAK.new(rank = 1, streakView = DashStreakView.YEAR))
+                add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.VOLUME)))
             }
         }
         // "calories" (Calories eaten) is the graph series that is about food.
-        DashTemplate.NUTRITION -> listOf(
-            DashWidgetType.CALORIES.new(),
-            DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.CALORIES)),
-            DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.LOG_FOOD, meal = DashMeal.LUNCH)
-        )
+        DashTemplate.NUTRITION -> buildList {
+            add(DashWidgetType.CALORIES.new())
+            add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.CALORIES)))
+            add(DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.LOG_FOOD, meal = DashMeal.LUNCH))
+            if (largeDevice) add(DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.MACROS))
+        }
         DashTemplate.STRENGTH -> buildList {
             for (r in 1..4) add(DashWidgetType.TOP_LIFT.new(rank = r))
             add(DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.VOLUME)))
             add(DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.WORKOUTS))
+            if (largeDevice) add(DashWidgetType.SHORTCUT.new(shortcut = DashShortcut.WORKOUT_HISTORY))
         }
         DashTemplate.BODY -> listOf(
             DashWidgetType.BODY_MODEL.new(model = DashModel.STRENGTH),
             DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODY_FAT)),
             DashWidgetType.GRAPH.new(variables = listOf(DashboardSeries.BODYWEIGHT))
         )
+        // Large windows show the streak as its month of days, a picture that sits beside the ring and fills the page with it.
         DashTemplate.MINIMAL -> listOf(
             DashWidgetType.CALORIES.new(),
-            DashWidgetType.STREAK.new(rank = 1)
+            DashWidgetType.STREAK.new(rank = 1, streakView = if (largeDevice) DashStreakView.MONTH else DashStreakView.NUMBER)
         )
     }.mapIndexed { i, w -> w.copy(id = i + 1) }
 
@@ -230,8 +239,9 @@ object DashDefaults {
         model: DashModel = DashModel.STRENGTH,
         lookback: DashLookbackMode = DashLookbackMode.RECENT,
         span: DashLookbackSpan = DashLookbackSpan.WEEK,
-        meal: DashMeal = DashMeal.LUNCH
-    ) = DashWidget(0, this, rank = rank, variables = variables, shortcut = shortcut, model = model, lookback = lookback, span = span, meal = meal)
+        meal: DashMeal = DashMeal.LUNCH,
+        streakView: DashStreakView = DashStreakView.NUMBER
+    ) = DashWidget(0, this, rank = rank, variables = variables, shortcut = shortcut, model = model, lookback = lookback, span = span, meal = meal, streakView = streakView)
 
     fun fresh(type: DashWidgetType, existing: List<DashWidget>): DashWidget {
         val id = (existing.maxOfOrNull { it.id } ?: 0) + 1

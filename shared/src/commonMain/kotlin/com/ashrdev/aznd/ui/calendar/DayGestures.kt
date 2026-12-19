@@ -37,7 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerType
+import com.ashrdev.aznd.ui.common.isMouseLike
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -136,7 +136,7 @@ internal fun Modifier.dayGestures(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             // A mouse already has its tooltip from hover ([hoverPeek]); only a finger or pen peeks by pressing and sliding.
-            val peek = currentShowHover && down.type != PointerType.Mouse
+            val peek = currentShowHover && !down.type.isMouseLike
             val first = currentHit(down.position, size, this) ?: run {
                 // A touch beside the days closes an open card.
                 if (hover.pinned) hover.clear()
@@ -235,7 +235,7 @@ internal fun Modifier.hoverPeek(hover: DayHoverState, showHover: Boolean, hitTes
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Main)
                 val change = event.changes.firstOrNull() ?: continue
-                if (change.type != PointerType.Mouse || !currentShow) continue
+                if (!change.type.isMouseLike || !currentShow) continue
                 when (event.type) {
                     PointerEventType.Exit -> if (hover.hoverOnly) hover.clear()
                     PointerEventType.Enter, PointerEventType.Move -> {

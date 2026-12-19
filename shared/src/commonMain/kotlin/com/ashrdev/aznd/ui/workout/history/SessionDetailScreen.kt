@@ -58,9 +58,11 @@ fun SessionDetailScreen(
     var data by remember { mutableStateOf<SessionWithSets?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
+    var exerciseNotes by remember { mutableStateOf(emptyMap<String, String>()) }
 
     LaunchedEffect(sessionId) {
         data = viewModel.getSession(sessionId)
+        exerciseNotes = viewModel.exerciseNotes(sessionId)
         loaded = true
     }
 
@@ -107,12 +109,23 @@ fun SessionDetailScreen(
             item.session.photoUri?.let { uri ->
                 item { PhotoCard(uri) }
             }
+            item.session.notes?.takeIf { it.isNotBlank() }?.let { note ->
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(Space.lg)) {
+                            Text("Session notes", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(note, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
             grouped.forEach { (exerciseName, sets) ->
                 item {
                     ExerciseGroupCard(
                         session = item.session,
                         exerciseName = exerciseName,
                         sets = sets,
+                        note = exerciseNotes[exerciseName],
                         expanded = exerciseName in expanded,
                         onToggle = {
                             expanded = if (exerciseName in expanded) expanded - exerciseName
@@ -130,6 +143,7 @@ private fun ExerciseGroupCard(
     session: SessionEntity,
     exerciseName: String,
     sets: List<LoggedSetEntity>,
+    note: String?,
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
@@ -146,6 +160,9 @@ private fun ExerciseGroupCard(
                 Column {
                     Text(exerciseName, style = MaterialTheme.typography.titleMedium)
                     Text("${sets.size} sets", style = MaterialTheme.typography.bodySmall)
+                    if (!note.isNullOrBlank()) {
+                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {

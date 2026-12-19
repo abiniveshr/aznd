@@ -64,7 +64,9 @@ data class SessionEntity(
     val workoutName: String,
     val startedAt: Long,
     val finishedAt: Long,
-    val photoUri: String? = null
+    val photoUri: String? = null,
+    /** The session note (copied from the live workout when it is finished). */
+    val notes: String? = null
 )
 
 @Entity(

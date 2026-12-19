@@ -30,7 +30,9 @@ internal class DashFlow(
     val gap: Float,
     /** The text scale of the page: what the tiles' content sizes (their shapes') are multiplied by. */
     val scale: Float,
-    val columns: Int = 0
+    val columns: Int = 0,
+    /** Large devices: pictures may grow past their usual best height to take the room a short page leaves (see [up]). */
+    val fill: Boolean = false
 ) {
     private val colW = if (columns > 0) (width - gap * (columns - 1)) / columns else 0f
     val rootUnits: Float = if (columns > 0) columns.toFloat() else width
@@ -58,6 +60,13 @@ internal class DashFlow(
     private fun picHi(p: DashShape.Picture, w: Float): Float = max(picLo(p, w), min(p.shape.maxH, w / p.shape.ratioMin))
     private fun picPref(p: DashShape.Picture, w: Float): Float = (w / p.shape.ratio).coerceIn(picLo(p, w), picHi(p, w))
 
+    /** The tallest a picture grows to when the page has room to fill: a little narrower in shape than it is ever drawn by choice, and not capped in height. */
+    private fun picFill(p: DashShape.Picture, w: Float): Float =
+        // The year of days is a band of squares: it never grows past its own shape.
+        if (p.solo) picHi(p, w) else max(picHi(p, w), w / (p.shape.ratioMin * FILL_RATIO))
+
+    private fun picTop(p: DashShape.Picture, w: Float): Float = if (fill) picFill(p, w) else picHi(p, w)
+
     // ---- widths ---------------------------------------------------------------------------------------------------
 
     private fun unitsOf(px: Float): Float = if (columns > 0) ceil((px + gap) / (colW + gap) - 1e-3f) else px
@@ -74,7 +83,11 @@ internal class DashFlow(
             }
         }
         is TileGroup ->
-            if (n.vertical) n.children.maxOf { minU(it) }
+            if (n.vertical) {
+                val m = n.children.maxOf { minU(it) }
+                // A stack of text tiles beside a picture keeps a comfortable share of the page, not the narrowest it could squeeze into.
+                if (columns > 0 && n.children.size > 1 && !hasPicture(n)) max(m, STACK_COLUMNS) else m
+            }
             else n.children.sumOf { minU(it).toDouble() }.toFloat() + (if (columns > 0) 0f else gap * (n.children.size - 1))
     }
 
@@ -130,7 +143,7 @@ internal class DashFlow(
 
     /** How much taller [n] can be made, by growing its pictures. */
     fun up(n: TileNode, u: Float): Float = when (n) {
-        is TileLeaf -> pic(n.id)?.let { picHi(it, px(u)) - picPref(it, px(u)) } ?: 0f
+        is TileLeaf -> pic(n.id)?.let { picTop(it, px(u)) - picPref(it, px(u)) } ?: 0f
         is TileGroup ->
             if (n.vertical) n.children.sumOf { up(it, u).toDouble() }.toFloat()
             else elastic(n, u, true)
@@ -145,7 +158,6 @@ internal class DashFlow(
     }
 
     private fun elastic(g: TileGroup, u: Float, growing: Boolean): Float {
-        if (beside(g)) return 0f
         val sizes = widths(g, u)
         val h = rowHeight(g, sizes)
         var room = Float.MAX_VALUE
@@ -158,7 +170,10 @@ internal class DashFlow(
             }
             any = true
             val p = (c as? TileLeaf)?.let { pic(it.id) }
-            room = min(room, if (p == null) 0f else if (growing) picHi(p, px(sizes[i])) - h else h - picLo(p, px(sizes[i])))
+            // A stack of pictures beside a picture grows and shrinks as far as its own pictures can.
+            val reachUp = if (p != null) picTop(p, px(sizes[i])) else natural(c, sizes[i]) + up(c, sizes[i])
+            val reachDown = if (p != null) picLo(p, px(sizes[i])) else natural(c, sizes[i]) - down(c, sizes[i])
+            room = min(room, if (growing) reachUp - h else h - reachDown)
         }
         return if (any) max(room, 0f) else 0f
     }
@@ -227,6 +242,12 @@ internal class DashFlow(
     companion object {
         /** A tile's content is drawn this much smaller than its measured need, so a rounding in the font never cuts a word. */
         const val TEXT_SLACK = 0.97f
+
+        /** How much narrower than its usual narrowest shape a picture may be stretched to fill a page's height. */
+        const val FILL_RATIO = 0.7f
+
+        /** The columns a stack of text tiles beside a picture has at least (of 12). */
+        const val STACK_COLUMNS = 4f
 
         /** Splits [total] units over items: each [mins] at least; pictures take the rest up to [caps]; the text takes what is left, evenly. */
         fun distribute(mins: FloatArray, caps: FloatArray, pic: BooleanArray, total: Float, discrete: Boolean): FloatArray {

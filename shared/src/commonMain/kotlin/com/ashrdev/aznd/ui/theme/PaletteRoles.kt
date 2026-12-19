@@ -11,7 +11,7 @@ package com.ashrdev.aznd.ui.theme
  */
 object PaletteRoles {
     /** The widest hue distance from Primary, in degrees, at which a colour may tint a highlight card or an outline. */
-    const val NEAR_HUE = 60.0
+    const val NEAR_HUE = 85.0
 
     /** Below this chroma a colour is grey and has no hue worth comparing. */
     private const val GREYISH = 0.03

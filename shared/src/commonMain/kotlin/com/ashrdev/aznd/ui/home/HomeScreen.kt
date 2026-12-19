@@ -5,6 +5,12 @@ import com.ashrdev.aznd.ui.decor.decorated
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.graphicsLayer
+import com.ashrdev.aznd.ui.theme.Space
+import kotlin.math.abs
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -30,6 +36,7 @@ import com.ashrdev.aznd.ui.common.SlidingPageActions
 import com.ashrdev.aznd.ui.common.SlidingPageTitle
 import com.ashrdev.aznd.ui.common.TrayBackStep
 import com.ashrdev.aznd.ui.common.TrayMemory
+import com.ashrdev.aznd.ui.common.besideRail
 import com.ashrdev.aznd.ui.common.bottomBarClearance
 import com.ashrdev.aznd.ui.common.isRailLayout
 import com.ashrdev.aznd.ui.common.railWidth
@@ -82,6 +89,7 @@ fun HomeScreen(
             pagerState.scrollToPage(homePageTarget.coerceIn(0, pages.lastIndex))
         }
     }
+    val rail = isRailLayout()
     val tray = rememberTrayState()
     // Only whether the tray is open is read while composing; its drag is read where the scrim draws.
     val trayOpen by remember { derivedStateOf { tray.value > 0f } }
@@ -90,9 +98,13 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val bottomClearance = bottomBarClearance()
 
+    // The dashboard's own pager lives here so the top bar's page tabs can follow and drive it (large devices).
+    val dashboardPager = rememberPagerState(pageCount = { dashboardStore.activePresets.size })
+    val dashboardPageNames = dashboardStore.activePresets.map { it.name }
     val dashboardData = rememberDashboardData(workoutViewModel, streakViewModel, dashboardViewModel, dashboardStore, nutritionTargets)
 
     val pagePosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+    val onDashboard by remember { derivedStateOf { pagerState.currentPage == homeIndex } }
 
     fun goToPage(index: Int) {
         scope.launch { pagerState.animateScrollToPage(index) }
@@ -122,23 +134,34 @@ fun HomeScreen(
             modifier = barModifier
         )
     }
-    val rail = isRailLayout()
     Box(
         modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND)
     ) {
     Scaffold(
-        modifier = Modifier.fillMaxSize().padding(end = railWidth()).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN, behind = true).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN),
+        modifier = Modifier.fillMaxSize().besideRail(railWidth()).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN, behind = true).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             AppTopBar(
                 // Title and the Dashboard-only Tune button follow the swipe instead of popping at 50 %.
                 title = {
-                    SlidingPageTitle(
-                        pageCount = pages.size,
-                        position = pagePosition,
-                        title = { pages[it].title }
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SlidingPageTitle(
+                            pageCount = pages.size,
+                            position = pagePosition,
+                            title = { pages[it].title }
+                        )
+                        // Beside the Dashboard title: its pages as tabs, fading out as you swipe to History or Apps.
+                        if (rail && dashboardPageNames.size > 1 && onDashboard) {
+                            Spacer(Modifier.width(Space.xl))
+                            DashPageTabs(
+                                names = dashboardPageNames,
+                                position = { dashboardPager.currentPage + dashboardPager.currentPageOffsetFraction },
+                                onSelect = { i -> scope.launch { dashboardPager.animateScrollToPage(i) } },
+                                modifier = Modifier.graphicsLayer { alpha = (1f - 2f * abs(pagePosition() - homeIndex)).coerceIn(0f, 1f) }
+                            )
+                        }
+                    }
                 },
                 actions = {
                     SlidingPageActions(pageCount = pages.size, position = pagePosition) { page ->
@@ -171,6 +194,7 @@ fun HomeScreen(
                         store = dashboardStore,
                         data = dashboardData,
                         onNavigate = onNavigate,
+                        pager = dashboardPager,
                         // Long press: edit mode for the page you're on.
                         onEdit = { presetId, widget -> onNavigate(Destination.DashboardEdit.createRoute(presetId, widget)) },
                         bottomPadding = bottomClearance
@@ -187,6 +211,6 @@ fun HomeScreen(
             }
         }
     }
-    if (rail) barAndScrim(Modifier.align(Alignment.CenterEnd))
+    if (rail) barAndScrim(Modifier.align(Alignment.CenterStart))
     }
 }

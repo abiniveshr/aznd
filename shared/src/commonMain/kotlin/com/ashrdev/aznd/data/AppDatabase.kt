@@ -49,6 +49,7 @@ import com.ashrdev.aznd.data.workout.LoggedSet
 import com.ashrdev.aznd.data.workout.LoggedSetEntity
 import com.ashrdev.aznd.data.workout.SessionDao
 import com.ashrdev.aznd.data.workout.SessionEntity
+import com.ashrdev.aznd.data.workout.SessionExerciseNote
 import com.ashrdev.aznd.data.workout.SetMedia
 import com.ashrdev.aznd.data.workout.TemplateDao
 import com.ashrdev.aznd.data.workout.TemplateSet
@@ -84,6 +85,7 @@ import com.ashrdev.aznd.domain.workout.SetRow
         LoggedSession::class,
         LoggedSet::class,
         SetMedia::class,
+        SessionExerciseNote::class,
         BodyWeightEntry::class,
         BodyMeasurement::class,
         FoodEntry::class,

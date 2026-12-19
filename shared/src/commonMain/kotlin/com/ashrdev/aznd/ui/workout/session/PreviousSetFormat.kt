@@ -31,3 +31,25 @@ fun formatPreviousSet(type: ExerciseType, row: SetRow, showRpe: Boolean): String
     val rpe = if (showRpe) row.rpe?.let { ", RPE ${formatNumber(it)}" }.orEmpty() else ""
     return core + rpe
 }
+
+/**
+ * The previous session's set in the table's narrow PREVIOUS column: "82.5kg x 8", "12" (bodyweight reps), "45s",
+ * "+10kg x 12", "-20kg x 10" (assisted). Null when that set had nothing logged.
+ */
+fun formatPreviousCompact(type: ExerciseType, row: SetRow): String? {
+    val w = row.weightKg
+    val reps = row.reps?.takeIf { it > 0 }
+    val sec = row.durationSec?.takeIf { it > 0 }
+    val kg = when (type) {
+        ExerciseType.WEIGHTED -> w?.takeIf { it != 0.0 }?.let { "${formatNumber(it)}kg" }
+        ExerciseType.BODYWEIGHT_REPS, ExerciseType.TIME_HELD -> w?.takeIf { it > 0.0 }?.let { "+${formatNumber(it)}kg" }
+        ExerciseType.ASSISTED_BODYWEIGHT -> w?.takeIf { it != 0.0 }?.let { "-${formatNumber(abs(it))}kg" }
+    }
+    val main = if (type == ExerciseType.TIME_HELD) sec?.let { "${it}s" } else reps?.toString()
+    return when {
+        kg != null && main != null -> "$kg x $main"
+        main != null -> main
+        kg != null -> kg
+        else -> null
+    }
+}

@@ -52,7 +52,32 @@ data class LoggedSession(
      */
     val legacySessionId: Long? = null,
     /** content:// URI of the photo attached from the live workout screen, if any. */
-    val photoUri: String? = null
+    val photoUri: String? = null,
+    /** The note for the whole session, written on the live workout's last page. */
+    val notes: String? = null
+)
+
+/**
+ * The note on one exercise of a session (the "Note" chip on the exercise's page). One row per exercise and session;
+ * deleting the session deletes its notes.
+ */
+@Entity(
+    tableName = "session_exercise_note",
+    foreignKeys = [
+        ForeignKey(
+            entity = LoggedSession::class,
+            parentColumns = ["id"],
+            childColumns = ["sessionId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["sessionId", "exerciseId"], unique = true)]
+)
+data class SessionExerciseNote(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val exerciseId: Long,
+    val note: String
 )
 
 /** One row of a session. Assisted rows store NEGATIVE weightKg. */

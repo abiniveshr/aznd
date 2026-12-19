@@ -101,6 +101,10 @@ class WorkoutViewModel(
     suspend fun getSession(id: Long): SessionWithSets? =
         dao.getSession(id)
 
+    /** Exercise name -> the note written on it in that session (empty when there is none). */
+    suspend fun exerciseNotes(historyId: Long): Map<String, String> =
+        training.exerciseNotesOfHistory(historyId)
+
     suspend fun getPreviousSession(workoutId: Long): SessionWithSets? =
         dao.getLatestSessionForWorkout(workoutId)
 

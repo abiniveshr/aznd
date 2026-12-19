@@ -268,7 +268,8 @@ class WorkoutSummaryViewModel(
                 lastTimeId = lastTime?.session?.id,
                 fallbackThenId = ordered.firstOrNull()?.session?.id,
                 overallPicks = overallPicks,
-                exercisePicks = exercisePicks
+                exercisePicks = exercisePicks,
+                notes = session.notes?.takeIf { it.isNotBlank() }
             )
         )
     }

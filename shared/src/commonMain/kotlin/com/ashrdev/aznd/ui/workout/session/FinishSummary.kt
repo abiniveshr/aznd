@@ -1,27 +1,12 @@
 package com.ashrdev.aznd.ui.workout.session
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.ashrdev.aznd.data.workout.Exercise
 import com.ashrdev.aznd.domain.workout.LoggedSetData
 import com.ashrdev.aznd.domain.workout.SessionStatsCalculator
 import com.ashrdev.aznd.domain.workout.SetRow
 import com.ashrdev.aznd.domain.workout.StatsExercise
-import com.ashrdev.aznd.domain.workout.formatKcal
-import com.ashrdev.aznd.domain.workout.formatWeightKg
-import com.ashrdev.aznd.ui.components.AlertDialog
-import com.ashrdev.aznd.ui.workout.formatDuration
-import com.ashrdev.aznd.ui.theme.Space
 
-/** The numbers shown before a session is finished. */
+/** The numbers of the running session: the stats strip and the end page. */
 class FinishSummary(
     val durationSeconds: Int,
     val exercises: Int,
@@ -64,38 +49,4 @@ fun buildFinishSummary(session: LoggerSession, rows: List<SetRow>, exercises: Li
         volumeKg = stat?.volumeKg ?: 0.0,
         kcal = stat?.kcal ?: 0.0
     )
-}
-
-/** Finish: summary with "Finish" / "Keep going". */
-@Composable
-fun FinishSummaryDialog(
-    summary: FinishSummary,
-    onFinish: () -> Unit,
-    onKeepGoing: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onKeepGoing,
-        title = { Text("Finish this workout?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                SummaryLine("Duration", formatDuration(summary.durationSeconds))
-                SummaryLine("Exercises", summary.exercises.toString())
-                SummaryLine("Sets", summary.sets.toString())
-                SummaryLine("Volume", formatWeightKg(summary.volumeKg))
-                SummaryLine("Estimated", formatKcal(summary.kcal))
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onFinish) { Text("Finish") }
-        },
-        dismissButton = { TextButton(onClick = onKeepGoing) { Text("Keep going") } }
-    )
-}
-
-@Composable
-private fun SummaryLine(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleSmall)
-    }
 }

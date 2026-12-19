@@ -35,6 +35,18 @@ data class BuilderState(
     fun addDrop(rowId: Long): BuilderState = mutate { SetTree.addDrop(rows, rowId, it) }
     fun addSuperset(rowId: Long): BuilderState = mutate { SetTree.addSuperset(rows, rowId, it) }
     fun duplicate(rowId: Long): BuilderState = mutate { SetTree.duplicate(rows, rowId, it) }
+
+    /** A SUPERSET partner with [exerciseId] under each of [rowIds] (the sets of one exercise: they then alternate). */
+    fun addSupersetWith(rowIds: List<Long>, exerciseId: Long): BuilderState {
+        var st = this
+        for (id in rowIds) {
+            val before = st.rows.mapTo(HashSet()) { it.id }
+            st = st.addSuperset(id)
+            val added = st.rows.firstOrNull { it.id !in before }?.id ?: continue
+            st = st.pickRowExercise(added, exerciseId)
+        }
+        return st
+    }
     fun delete(rowId: Long): BuilderState = mutate { SetTree.delete(rows, rowId) }
 
     /** Drag-to-reorder: the card at [from] moves to [to] (indexes into [cards]). */

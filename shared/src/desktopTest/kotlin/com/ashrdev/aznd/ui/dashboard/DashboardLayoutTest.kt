@@ -158,15 +158,33 @@ class DashboardLayoutTest {
     }
 
     @Test
-    fun textTilesAreCompactNextToAPictureStack() {
+    fun aShortPageOnALargeDeviceGrowsItsPicturesToTheWindow() {
+        for ((w, h) in listOf(1888f to 950f, 1248f to 700f)) for (t in listOf(DashTemplate.OVERVIEW, DashTemplate.NUTRITION, DashTemplate.MINIMAL, DashTemplate.BODY, DashTemplate.LOOKBACK)) {
+            val widgets = DashDefaults.widgetsOf(t, true)
+            val tl = tiles(widgets)
+            val a = DashboardLayout.arrange(tl, w, h, gap, BENTO_COLUMNS)
+            val name = "${t.label} at ${w.toInt()}x${h.toInt()}"
+            assertEquals(0f, a.top, 0.01f, "$name starts at the top")
+            assertEquals(0f, a.cells.minOf { it.y }, 0.01f, "$name has no band above")
+            val bottom = a.cells.maxOf { it.y + it.h }
+            // Either the page fills the window, or (when it needs more) it scrolls.
+            assertTrue(bottom >= h - 1f, "$name leaves ${h - bottom} unfilled")
+            // Text tiles stay near their content: nothing is a hollow bar.
+            for (c in a.cells) {
+                val st = (tl.toMap()[c.id] as? DashShape.Stat)?.shape ?: continue
+                val k = st.columns.indexOf(c.columns).coerceAtLeast(0)
+                assertTrue(c.h <= st.heights[k] * c.scale * 1.6f + 1f, "$name: text tile ${c.id} is ${c.h} tall for ${st.heights[k] * c.scale}")
+            }
+        }
+    }
+
+    @Test
+    fun aPictureIsNeverBesideAHollowStackOnALargeDevice() {
         val a = DashboardLayout.arrange(tiles(DashDefaults.widgets(true)), 1248f, 700f, gap, BENTO_COLUMNS)
         val ring = a.cell(1)!!
-        val others = a.cells.filter { it.id != 1 }
-        // The ring sits beside a stack of text tiles that is as tall as the ring.
-        val beside = others.filter { overlap(it.y, it.y + it.h, ring.y, ring.y + ring.h) > 0.5f }
-        assertTrue(beside.size >= 2, "text tiles beside the ring")
-        assertEquals(ring.y + ring.h, beside.maxOf { it.y + it.h }, 0.5f)
-        assertEquals(ring.y, beside.minOf { it.y }, 0.5f)
+        val graph = a.cell(2)!!
+        assertEquals(ring.y, graph.y, 0.5f)
+        assertEquals(ring.h, graph.h, 0.5f)
     }
 
     @Test

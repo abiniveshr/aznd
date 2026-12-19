@@ -71,7 +71,9 @@ data class SummaryData(
     val lastTimeId: Long? = null,
     val fallbackThenId: Long? = null,
     val overallPicks: Map<String, ComparePick> = emptyMap(),
-    val exercisePicks: Map<String, Map<String, ComparePick>> = emptyMap()
+    val exercisePicks: Map<String, Map<String, ComparePick>> = emptyMap(),
+    /** The note written on the live workout's last page. */
+    val notes: String? = null
 )
 
 private const val COMPARE_DATE_PATTERN = "d MMM yyyy"

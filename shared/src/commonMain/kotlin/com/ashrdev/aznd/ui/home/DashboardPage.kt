@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,7 @@ import com.ashrdev.aznd.ui.dashboard.DashPageDots
 import com.ashrdev.aznd.ui.dashboard.DashPreset
 import com.ashrdev.aznd.ui.dashboard.DashboardData
 import com.ashrdev.aznd.ui.common.isLargeDevice
+import com.ashrdev.aznd.ui.common.isRailLayout
 import com.ashrdev.aznd.ui.dashboard.DashboardStore
 import com.ashrdev.aznd.ui.dashboard.DashboardTargets
 import com.ashrdev.aznd.ui.dashboard.LocalDashLook
@@ -53,12 +55,15 @@ fun DashboardPage(
     onNavigate: (String) -> Unit,
     onEdit: (presetId: Int, widget: Int) -> Unit,
     bottomPadding: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The vertical pager of the pages; Home holds it so the top bar's tabs can follow and drive it. */
+    pager: PagerState = rememberPagerState { store.activePresets.size }
 ) {
     val largeDevice = isLargeDevice()
     SideEffect { store.adoptLargeDevice(largeDevice) }
     val pages = store.activePresets
-    val pager = rememberPagerState { pages.size }
+    // Where the rail layout is used the pages are tabs in the top bar; the dots are for phones.
+    val tabs = isRailLayout()
     ProvideDashLook(store.look) {
         Box(modifier.fillMaxSize()) {
             DashBackground(store.look)
@@ -70,7 +75,7 @@ fun DashboardPage(
                 val preset = pages.getOrNull(index) ?: return@VerticalPager
                 PresetPage(preset, data, bottomPadding, onNavigate, onEdit)
             }
-            if (pages.size > 1) {
+            if (pages.size > 1 && !tabs) {
                 DashPageDots(
                     count = pages.size,
                     position = { pager.currentPage + pager.currentPageOffsetFraction },

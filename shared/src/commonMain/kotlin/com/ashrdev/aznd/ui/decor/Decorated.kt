@@ -80,9 +80,9 @@ fun Modifier.decorated(
         if (!behind) drawIntoCanvas {
             val c = it
             c.save()
-            // A bar of (rail height) x (rail width): its x runs up the rail, its y runs right from the rail's left edge.
-            c.translate(0f, size.height)
-            c.rotate(-90f)
+            // A bar of (rail height) x (rail width): its x runs down the rail, its y runs left from the rail's right (inner) edge.
+            c.translate(size.width, 0f)
+            c.rotate(90f)
             DecorRender.draw(c, env, list, size.height, size.width, cornerPx)
             c.restore()
         }

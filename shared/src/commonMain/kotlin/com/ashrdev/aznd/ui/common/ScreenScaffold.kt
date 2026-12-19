@@ -123,14 +123,14 @@ fun ScreenScaffold(
     TrayBackStep(tray)
     val backArrow = rememberBackArrowAction(onBack)
 
-    // Landscape: the rail sits on the right edge at full height, so the page (top bar included) gives it its width.
+    // Landscape: the rail sits on the left edge at full height, so the page (top bar included) gives it its width.
     Box(
         modifier = Modifier.fillMaxSize().themedFill(ThemeColor.BACKGROUND)
     ) {
     Scaffold(
         // The screen's fill (gradient / pattern included) is painted by the wrapper; Material's own
         // container is see-through, so its content colour is set by hand.
-        modifier = Modifier.padding(end = sideRail).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN, behind = true).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN),
+        modifier = Modifier.besideRail(sideRail).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN, behind = true).decorated(com.ashrdev.aznd.ui.decor.DecorTypes.SCREEN),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
@@ -210,7 +210,7 @@ fun ScreenScaffold(
             settingsEnabled = settingsEnabled,
             manageDataEnabled = manageDataEnabled,
             subPages = subPages,
-            modifier = Modifier.align(Alignment.CenterEnd)
+            modifier = Modifier.align(Alignment.CenterStart)
         )
     }
     }

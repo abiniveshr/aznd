@@ -7,7 +7,9 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -24,7 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -199,18 +203,43 @@ fun rememberReorderState(
     return state
 }
 
-/** Hold, then drag. Put it on the part of the item that should act as the handle (often the whole card). */
+/**
+ * Hold, then drag (touch and pen); with a mouse, press and drag past a small slop with no hold, while a still click stays a click.
+ * Put it on the part of the item that should act as the handle (often the whole card).
+ */
 fun Modifier.dragReorderOnLongPress(state: ReorderState, key: Any): Modifier =
     pointerInput(state, key) {
-        detectDragGesturesAfterLongPress(
-            onDragStart = { state.start(key) },
-            onDrag = { change, amount ->
-                change.consume()
-                state.drag(amount.y)
-            },
-            onDragEnd = { state.end() },
-            onDragCancel = { state.end() }
-        )
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val id = down.id
+            if (down.type.isMouseLike) {
+                val slop = 5.dp.toPx()
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: return@awaitEachGesture
+                    if (!change.pressed) return@awaitEachGesture
+                    if ((change.position - down.position).getDistance() >= slop) {
+                        change.consume()
+                        break
+                    }
+                }
+            } else {
+                awaitLongPressOrCancellation(id) ?: return@awaitEachGesture
+            }
+            state.start(key)
+            try {
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: break
+                    if (!change.pressed) {
+                        change.consume()
+                        break
+                    }
+                    change.consume()
+                    state.drag(change.positionChangeIgnoreConsumed().y)
+                }
+            } finally {
+                state.end()
+            }
+        }
     }
 
 /**

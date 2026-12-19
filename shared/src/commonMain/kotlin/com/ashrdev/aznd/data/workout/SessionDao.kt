@@ -33,6 +33,24 @@ interface SessionDao {
     @Query("UPDATE logged_session SET photoUri = :uri WHERE id = :id")
     suspend fun setPhoto(id: Long, uri: String?)
 
+    @Query("UPDATE logged_session SET notes = :notes WHERE id = :id")
+    suspend fun setNotes(id: Long, notes: String?)
+
+    @Query("UPDATE sessions SET notes = :notes WHERE id = :historyId")
+    suspend fun setHistoryNotes(historyId: Long, notes: String?)
+
+    // ---- exercise notes ----
+
+    @Query("INSERT OR REPLACE INTO session_exercise_note (id, sessionId, exerciseId, note) " +
+        "VALUES ((SELECT id FROM session_exercise_note WHERE sessionId = :sessionId AND exerciseId = :exerciseId), :sessionId, :exerciseId, :note)")
+    suspend fun putExerciseNote(sessionId: Long, exerciseId: Long, note: String)
+
+    @Query("DELETE FROM session_exercise_note WHERE sessionId = :sessionId AND exerciseId = :exerciseId")
+    suspend fun deleteExerciseNote(sessionId: Long, exerciseId: Long)
+
+    @Query("SELECT * FROM session_exercise_note WHERE sessionId = :sessionId")
+    suspend fun exerciseNotesFor(sessionId: Long): List<SessionExerciseNote>
+
     @Query("UPDATE logged_session SET legacySessionId = :legacyId WHERE id = :id")
     suspend fun setLegacySessionId(id: Long, legacyId: Long)
 

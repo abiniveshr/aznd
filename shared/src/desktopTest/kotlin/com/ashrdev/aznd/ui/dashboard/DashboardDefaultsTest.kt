@@ -152,8 +152,9 @@ class DashboardDefaultsTest {
         assertEquals(4, s.presets[1].widgets.count { it.type == DashWidgetType.TOP_LIFT })
         assertEquals(
             listOf(DashLookbackMode.RECENT, DashLookbackMode.MONTH_VS_MONTH, DashLookbackMode.RECORDS),
-            s.presets[2].widgets.map { it.lookback }
+            s.presets[2].widgets.filter { it.type == DashWidgetType.LOOKBACK }.map { it.lookback }
         )
+        assertEquals(listOf(DashWidgetType.STREAK, DashWidgetType.GRAPH), s.presets[2].widgets.filter { it.type != DashWidgetType.LOOKBACK }.map { it.type })
         s.resetDashboard()
         assertEquals(DashDefaults.presets(true).map { it.widgets }, s.presets.map { it.widgets })
     }

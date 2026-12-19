@@ -18,6 +18,13 @@ import androidx.compose.ui.unit.dp
 var holdDragTrace: ((String) -> Unit)? = null
 
 /**
+ * Whether a pointer behaves like a mouse: anything that is not a finger, pen or eraser. Some platforms (X11 or Wayland via XWayland)
+ * report a mouse as [PointerType.Unknown], so this is the one place that decides, rather than comparing with [PointerType.Mouse].
+ */
+val PointerType.isMouseLike: Boolean
+    get() = this != PointerType.Touch && this != PointerType.Stylus && this != PointerType.Eraser
+
+/**
  * What a surface does with a hold-and-drag (see [holdToDrag]). Positions are in px within the surface the modifier is on.
  * The surface keeps one of these for its lifetime (the gesture restarts when the instance changes).
  */
@@ -48,7 +55,7 @@ interface HoldDragHandler {
 fun Modifier.holdToDrag(handler: HoldDragHandler): Modifier = pointerInput(handler) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        val mouse = down.type == PointerType.Mouse
+        val mouse = down.type.isMouseLike
         holdDragTrace?.invoke("down ${down.type} at ${down.position}")
         var start = down.position
         var first: Offset? = null

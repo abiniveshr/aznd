@@ -107,8 +107,8 @@ suspend fun Animatable<Float, AnimationVector1D>.settleTo(target: Float) {
     animateTo(target, TrayMotion)
 }
 
-// Landscape (window wider than tall): the bar becomes a vertical rail on the right edge and the
-// tray opens sideways, to the rail's left.
+// Landscape (window wider than tall) and on large windows: the bar becomes a vertical rail on the left edge, its items
+// pinned to the top, and the tray opens sideways, to the rail's right.
 val RailTabWidth = 80.dp
 val RailTabHeight = 64.dp
 
@@ -120,14 +120,19 @@ fun isRailLayout(): Boolean {
 }
 
 @Composable
-private fun navInsetEnd(): Dp =
-    WindowInsets.navigationBars.only(WindowInsetsSides.End).asPaddingValues().calculateRightPadding(LayoutDirection.Ltr)
+private fun navInsetStart(): Dp =
+    WindowInsets.navigationBars.only(WindowInsetsSides.Start).asPaddingValues().calculateLeftPadding(LayoutDirection.Ltr)
 
-// Width of the closed rail (handle strip + tab column + the right system inset); 0 in portrait.
+// Width of the closed rail (handle strip + tab column + the left system inset); 0 in portrait.
 @Composable
 fun railWidth(hasMainRow: Boolean = true): Dp =
     if (!isRailLayout()) 0.dp
-    else HandleAreaHeight + (if (hasMainRow) RailTabWidth else 0.dp) + navInsetEnd()
+    else HandleAreaHeight + (if (hasMainRow) RailTabWidth else 0.dp) + navInsetStart()
+
+/** The page beside the rail: it starts where the rail ends and keeps clear of a system bar on its far edge. */
+@Composable
+fun Modifier.besideRail(width: Dp): Modifier =
+    this.padding(start = width).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
 
 // Height of the bar when closed, including the gesture-navigation inset underneath it. In the
 // landscape rail layout only the bottom inset is left.
@@ -266,8 +271,8 @@ fun BottomBarShell(
 // Provided inside the rail so tab rows draw as vertical columns.
 val LocalBarRail = compositionLocalOf { false }
 
-// The landscape bar: a full-height surface on the right edge. Left to right: pull handle, the tab column,
-// then the tray (opens by growing the rail to the left).
+// The landscape bar: a full-height surface on the left edge, its items at the top. Left to right: the tab column,
+// the tray (it opens by growing the rail to the right), then the pull handle on the rail's inner edge.
 @Composable
 private fun RailShell(
     tray: Animatable<Float, AnimationVector1D>,
@@ -286,10 +291,10 @@ private fun RailShell(
     val trayWidthPx = with(density) { trayWidth.toPx() }
     val dragState = rememberDraggableState { delta ->
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            tray.snapTo((tray.value - delta / trayWidthPx).coerceIn(0f, 1f))
+            tray.snapTo((tray.value + delta / trayWidthPx).coerceIn(0f, 1f))
         }
     }
-    val shape = MaterialTheme.shapes.large.copy(topEnd = ZeroCornerSize, bottomEnd = ZeroCornerSize)
+    val shape = MaterialTheme.shapes.large.copy(topStart = ZeroCornerSize, bottomStart = ZeroCornerSize)
     val outline = style.shapes[com.ashrdev.aznd.ui.theme.ShapeElement.BOTTOM_BAR]?.borderColor?.let { androidx.compose.ui.graphics.Color(it) } ?: style.outline
     val borderDp = style.bottomBarBorder
     Surface(
@@ -297,10 +302,10 @@ private fun RailShell(
             .fillMaxHeight()
             .then(
                 if (borderDp <= 0.dp) Modifier else Modifier.drawBehind {
-                    drawLine(outline, Offset(borderDp.toPx() / 2f, 0f), Offset(borderDp.toPx() / 2f, size.height), borderDp.toPx())
+                    drawLine(outline, Offset(size.width - borderDp.toPx() / 2f, 0f), Offset(size.width - borderDp.toPx() / 2f, size.height), borderDp.toPx())
                 }
             )
-            // The bottom bar's decorations stand on end along the rail's left edge.
+            // The bottom bar's decorations stand on end along the rail's inner (right) edge.
             .decorated(com.ashrdev.aznd.ui.decor.DecorTypes.BOTTOM_BAR, vertical = true),
         shape = shape,
         color = style.bottomBar,
@@ -311,14 +316,14 @@ private fun RailShell(
             modifier = Modifier
                 .azndFill(style.fill(ThemeColor.BOTTOM_BAR))
                 .fillMaxHeight()
-                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
                     onDragStopped = { velocity ->
                         val target = when {
-                            velocity < -FLING_VELOCITY -> 1f
-                            velocity > FLING_VELOCITY -> 0f
+                            velocity > FLING_VELOCITY -> 1f
+                            velocity < -FLING_VELOCITY -> 0f
                             tray.value >= 0.5f -> 1f
                             else -> 0f
                         }
@@ -326,6 +331,50 @@ private fun RailShell(
                     }
                 )
         ) {
+            if (row1 != null) {
+                Box(Modifier.width(RailTabWidth).fillMaxHeight().padding(top = Space.sm), contentAlignment = Alignment.TopCenter) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalBarRail provides true) { row1() }
+                }
+            }
+            val openManageData = LocalManageData.current
+            val trayOpen by remember(tray) { derivedStateOf { tray.value >= TRAY_OPEN_FOR_TAPS } }
+            val mutedTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            val normal = MaterialTheme.colorScheme.onSurfaceVariant
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .layout { measurable, constraints ->
+                        val w = (trayWidthPx * tray.value).roundToInt()
+                            .coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val placeable = measurable.measure(Constraints(w, w, constraints.minHeight, constraints.maxHeight))
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }
+                    .clipToBounds(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier.requiredWidth(trayWidth).fillMaxHeight().padding(top = Space.sm),
+                    verticalArrangement = Arrangement.Top,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val collapse: () -> Unit = { scope.launch { tray.settleTo(0f) } }
+                    if (onHome != null) {
+                        RailTile(Icons.Default.Home, "Home", normal, if (trayOpen) ({ collapse(); onHome() }) else null)
+                    }
+                    if (onHome == null && onShare != null) {
+                        RailTile(Icons.Default.IosShare, "Flex", normal, if (trayOpen) ({ collapse(); onShare() }) else null)
+                    }
+                    RailTile(
+                        Icons.Default.Settings, "Settings", if (settingsEnabled) normal else mutedTint,
+                        if (trayOpen && settingsEnabled) ({ collapse(); onOpenSettings() }) else null
+                    )
+                    val mdOn = manageDataEnabled && openManageData != null
+                    RailTile(
+                        Icons.Default.ImportExport, "Manage data", if (mdOn) normal else mutedTint,
+                        if (trayOpen && mdOn) ({ collapse(); openManageData?.openForCurrentScreen() }) else null
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .width(HandleAreaHeight)
@@ -347,50 +396,6 @@ private fun RailShell(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f))
                 )
-            }
-            if (row1 != null) {
-                Box(Modifier.width(RailTabWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalBarRail provides true) { row1() }
-                }
-            }
-            val openManageData = LocalManageData.current
-            val trayOpen by remember(tray) { derivedStateOf { tray.value >= TRAY_OPEN_FOR_TAPS } }
-            val mutedTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-            val normal = MaterialTheme.colorScheme.onSurfaceVariant
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .layout { measurable, constraints ->
-                        val w = (trayWidthPx * tray.value).roundToInt()
-                            .coerceIn(constraints.minWidth, constraints.maxWidth)
-                        val placeable = measurable.measure(Constraints(w, w, constraints.minHeight, constraints.maxHeight))
-                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                    }
-                    .clipToBounds(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier.requiredWidth(trayWidth).fillMaxHeight(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    val collapse: () -> Unit = { scope.launch { tray.settleTo(0f) } }
-                    if (onHome != null) {
-                        RailTile(Icons.Default.Home, "Home", normal, if (trayOpen) ({ collapse(); onHome() }) else null)
-                    }
-                    if (onHome == null && onShare != null) {
-                        RailTile(Icons.Default.IosShare, "Flex", normal, if (trayOpen) ({ collapse(); onShare() }) else null)
-                    }
-                    RailTile(
-                        Icons.Default.Settings, "Settings", if (settingsEnabled) normal else mutedTint,
-                        if (trayOpen && settingsEnabled) ({ collapse(); onOpenSettings() }) else null
-                    )
-                    val mdOn = manageDataEnabled && openManageData != null
-                    RailTile(
-                        Icons.Default.ImportExport, "Manage data", if (mdOn) normal else mutedTint,
-                        if (trayOpen && mdOn) ({ collapse(); openManageData?.openForCurrentScreen() }) else null
-                    )
-                }
             }
         }
     }

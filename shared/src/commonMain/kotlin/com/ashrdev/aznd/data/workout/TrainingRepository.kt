@@ -194,6 +194,28 @@ class TrainingRepository(
 
     suspend fun sessionOfHistory(historyId: Long): LoggedSession? = sessions.getByLegacySession(historyId)
 
+    // ---- notes ----
+
+    /** The note for the whole session (blank clears it). */
+    suspend fun setSessionNotes(sessionId: Long, text: String) = sessions.setNotes(sessionId, text.trim().ifEmpty { null })
+
+    /** The note on one exercise of the session (blank deletes it). */
+    suspend fun setExerciseNote(sessionId: Long, exerciseId: Long, text: String) {
+        if (text.isBlank()) sessions.deleteExerciseNote(sessionId, exerciseId) else sessions.putExerciseNote(sessionId, exerciseId, text)
+    }
+
+    /** Exercise id -> note, for one session. */
+    suspend fun exerciseNotes(sessionId: Long): Map<Long, String> =
+        sessions.exerciseNotesFor(sessionId).associate { it.exerciseId to it.note }
+
+    /** The exercise notes of the session behind a history row, by exercise name (the history rows only know names). */
+    suspend fun exerciseNotesOfHistory(historyId: Long): Map<String, String> {
+        val notes = sessions.getByLegacySession(historyId)?.let { exerciseNotes(it.id) }.orEmpty()
+        if (notes.isEmpty()) return emptyMap()
+        val names = exercisesById(notes.keys)
+        return notes.mapNotNull { (id, text) -> names[id]?.name?.let { it to text } }.toMap()
+    }
+
     suspend fun setHistoryPhoto(historyId: Long, uri: String?) {
         sessions.setHistoryPhoto(historyId, uri)
         sessions.getByLegacySession(historyId)?.let { sessions.setPhoto(it.id, uri) }
@@ -272,7 +294,8 @@ class TrainingRepository(
                 workoutName = workoutName,
                 startedAt = session.startedAt,
                 finishedAt = finishedAt,
-                photoUri = session.photoUri
+                photoUri = session.photoUri,
+                notes = session.notes
             )
         )
         val logged = rows
