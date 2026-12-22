@@ -88,6 +88,7 @@ import com.ashrdev.aznd.ui.routines.RoutineDetailScreen
 import com.ashrdev.aznd.ui.routines.RoutineEditorScreen
 import com.ashrdev.aznd.ui.routines.RoutinesScreen
 import com.ashrdev.aznd.ui.settings.AppearanceScreen
+import com.ashrdev.aznd.ui.settings.BodyModelSettingsScreen
 import com.ashrdev.aznd.ui.settings.PerformanceScreen
 import com.ashrdev.aznd.ui.settings.PerformanceStore
 import com.ashrdev.aznd.ui.settings.SettingsScreen
@@ -314,7 +315,15 @@ fun App(deps: AppDeps, resumeSessionId: Long?, onResumeHandled: () -> Unit) {
                         onOpenDashboard = { navigateTo(Destination.DashboardSettings.route) },
                         onOpenFlex = { navigateTo(Destination.FlexSettings.createRoute()) },
                         onOpenPerformance = { navigateTo(Destination.Performance.route) },
+                        onOpenBodyModel = { navigateTo(Destination.BodyModelSettings.route) },
                         workoutSettings = workoutSettings
+                    )
+                }
+                composable(Destination.BodyModelSettings.route) {
+                    BodyModelSettingsScreen(
+                        onBack = goBack,
+                        onHome = goHome,
+                        onOpenSettings = openSettings
                     )
                 }
                 composable(Destination.Performance.route) {
@@ -766,7 +775,8 @@ fun App(deps: AppDeps, resumeSessionId: Long?, onResumeHandled: () -> Unit) {
                         onOpenCompositionHistory = { metric -> navigateTo(Destination.BodyCompositionHistory.createRoute(metric)) },
                         onBack = goBack,
                         onHome = goHome,
-                        onOpenSettings = openSettings
+                        onOpenSettings = openSettings,
+                        sex = nutritionTargets.profile.sex
                     )
                 }
                 composable(
@@ -781,7 +791,8 @@ fun App(deps: AppDeps, resumeSessionId: Long?, onResumeHandled: () -> Unit) {
                         onBack = goBack,
                         onHome = goHome,
                         onOpenSettings = openSettings,
-                        initialPage = backStackEntry.arguments.intArg("page") ?: 1
+                        initialPage = backStackEntry.arguments.intArg("page") ?: 1,
+                        sex = nutritionTargets.profile.sex
                     )
                 }
                 composable(Destination.CustomExerciseList.route) {

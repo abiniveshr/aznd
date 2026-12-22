@@ -1,0 +1,16 @@
+3D body model
+
+Z-Anatomy, the libre 3D atlas of anatomy (CC BY-SA 4.0)
+https://github.com/Z-Anatomy/Models-of-human-anatomy
+
+BodyParts3D, (c) The Database Center for Life Science (CC BY-SA 2.1 JP)
+https://dbarchive.biosciencedbc.jp/en/bodyparts3d/
+
+GLB conversion: anatomy-explorer
+https://github.com/ArianArsenal/anatomy-explorer
+
+Rigging, shape keys, joint / attachment / grip estimates and motion clips:
+Dynamic Human Anatomy Engine contributors (CC BY-SA 4.0)
+
+Modified for aznd (reduced-detail meshes, muscle region splits, re-sampled skin weights,
+baked normal maps, binary export). The model files are licensed under CC BY-SA 4.0.

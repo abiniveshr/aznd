@@ -1,0 +1,117 @@
+material {
+    name : BodyFade,
+    shadingModel : lit,
+    blending : fade,
+    culling : back,
+    depthWrite : false,
+    specularAntiAliasing : true,
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    requires : [ uv0, custom1, custom2, custom3 ],
+    variables : [ rest, strand ],
+    parameters : [
+        { type : float3, name : baseColor },
+        { type : float, name : alpha },
+        { type : float, name : useNm },
+        { type : float, name : roughness },
+        { type : float, name : holo },
+        { type : float3, name : rimColor },
+        { type : sampler2d, name : nm }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.rest = float4(getCustom1().xyz, getCustom3().x);
+        material.strand = getCustom2();
+    }
+}
+
+fragment {
+    // millimetres between two bundles and between two strands. Lengths are in millimetres and in high precision throughout: on phones a plain float
+    // has 16 bits, and the squares of what one pixel covers in metres are zero there
+    #define BUNDLE 7.5
+    #define STRAND 2.7
+
+    // muscle fibres: rounded strands of uneven width along the fibre coordinates, height and its slope across both of them
+    highp float2 hash2(highp float2 p) {
+        p = fract(p * float2(0.1031, 0.1030) + 0.37);
+        p += dot(p, p.yx + 33.33);
+        return fract((p.xx + p.yx) * p.yy + float2(0.0, 0.41)) * 2.0 - 1.0;
+    }
+
+    highp float3 strands(highp float2 p, highp float shift) {
+        p += 17.0 + 0.35 * sin(shift * 6.0 + p.yx * 0.7);
+        highp float2 i = floor(p);
+        highp float2 f = p - i;
+        highp float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        highp float2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+        highp float2 g00 = hash2(i);
+        highp float2 g10 = hash2(i + float2(1.0, 0.0));
+        highp float2 g01 = hash2(i + float2(0.0, 1.0));
+        highp float2 g11 = hash2(i + float2(1.0, 1.0));
+        highp float a = dot(g00, f);
+        highp float b = dot(g10, f - float2(1.0, 0.0));
+        highp float c = dot(g01, f - float2(0.0, 1.0));
+        highp float d = dot(g11, f - float2(1.0, 1.0));
+        highp float n = a + u.x * (b - a) + u.y * (c - a) + u.x * u.y * (a - b - c + d);
+        highp float2 dn = g00 + u.x * (g10 - g00) + u.y * (g01 - g00) + u.x * u.y * (g00 - g10 - g01 + g11) + du * (float2(b, c) - a + u.yx * (a - b - c + d));
+        highp float h = sqrt(n * n + 0.004);
+        return float3(h, n / h * dn);
+    }
+
+    void material(inout MaterialInputs material) {
+        if (materialParams.useNm > 0.5) {
+            // the map holds normals of the resting body: turn them the way the surface has turned since, and drop them where they do not belong to this surface
+            float3 o = texture(materialParams_nm, getUV0()).xyz * 2.0 - 1.0;
+            float3 m = normalize(float3(o.x, o.z, -o.y));
+            float3 r = normalize(variable_rest.xyz);
+            mat3 tbn = getWorldTangentFrame();
+            float3 g = normalize(tbn[2]);
+            float3 h = r + g;
+            float3 t = m - h * (dot(m, h) / max(1.0 + dot(r, g), 0.05)) + g * (2.0 * dot(m, r));
+            float3 nw = normalize(mix(g, t, smoothstep(0.45, 0.8, dot(m, r))));
+            material.normal = normalize(float3(dot(tbn[0], nw), dot(tbn[1], nw), dot(tbn[2], nw)));
+        }
+        // what lies on the fibres: bundles and the finer strands in them, faded out where they get smaller than the pixels
+        highp float3 fibre = float3(variable_strand.xy * 1000.0, variable_strand.z);
+        highp float3 px = dFdx(getWorldPosition()) * 1000.0;
+        highp float3 py = dFdy(getWorldPosition()) * 1000.0;
+        highp float2 ax = dFdx(fibre.xy);
+        highp float2 ay = dFdy(fibre.xy);
+        highp float3 up = normalize(getWorldGeometricNormalVector());
+        highp float3 r1 = cross(py, up);
+        highp float3 r2 = cross(up, px);
+        highp float area = dot(px, r1);
+        area = area < 0.0 ? min(area, -1e-3) : max(area, 1e-3);
+        highp float3 ga = (ax.x * r1 + ay.x * r2) / area;
+        highp float3 gb = (ax.y * r1 + ay.y * r2) / area;
+        highp float wide = max(length(ax) + length(ay), 1e-3);
+        float flesh = 1.0 - variable_rest.w;
+        float s1 = (1.0 - smoothstep(0.18, 0.55, wide / BUNDLE)) * (0.25 + 0.75 * flesh);
+        float s2 = (1.0 - smoothstep(0.18, 0.55, wide / STRAND)) * (0.45 + 0.55 * flesh);
+        highp float3 h1 = strands(fibre.xy / BUNDLE, fibre.z * 9.0);
+        highp float3 h2 = strands(fibre.xy / STRAND + 5.3, fibre.z * 21.0 + 2.0);
+        highp float2 slope = h1.yz * (s1 * 0.34) + h2.yz * (s2 * 0.30);
+        highp float3 tilt = ga * slope.x + gb * slope.y;
+        highp float steep = length(tilt);
+        bool fibred = any(greaterThan(abs(fibre.xy), float2(1e-3)));
+        tilt *= fibred ? min(1.0, 0.55 / max(steep, 1e-3)) : 0.0;
+        float groove = 1.0 - 0.30 * s1 * (1.0 - smoothstep(0.05, 0.22, h1.x)) - 0.22 * s2 * (1.0 - smoothstep(0.05, 0.22, h2.x));
+        groove = fibred ? mix(1.0, groove, 0.35 + 0.65 * flesh) : 1.0;
+        mat3 frame = getWorldTangentFrame();
+        float3 nb = normalize(frame * material.normal);
+        nb = normalize(nb - (tilt - nb * dot(tilt, nb)));
+        material.normal = normalize(float3(dot(frame[0], nb), dot(frame[1], nb), dot(frame[2], nb)));
+        prepareMaterial(material);
+        float3 colour = mix(materialParams.baseColor, float3(0.80, 0.74, 0.62) * (0.35 + 0.65 * max(materialParams.baseColor.r, max(materialParams.baseColor.g, materialParams.baseColor.b))), 0.85 * variable_rest.w) * groove;
+        float facing = abs(dot(normalize(getWorldGeometricNormalVector()), normalize(getWorldViewVector())));
+        float rim = 1.0 - clamp(facing, 0.0, 1.0);
+        rim = rim * rim;
+        float a = materialParams.alpha;
+        a = mix(a, a * (0.15 + 0.85 * rim) + rim * 0.35 * materialParams.holo, materialParams.holo);
+        material.baseColor = float4(colour, clamp(a, 0.0, 1.0));
+        material.roughness = materialParams.roughness;
+        material.metallic = 0.0;
+        material.emissive = float4(materialParams.rimColor * rim * materialParams.holo * 0.5, 0.0);
+    }
+}

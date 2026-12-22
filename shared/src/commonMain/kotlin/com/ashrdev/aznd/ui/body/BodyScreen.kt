@@ -38,11 +38,16 @@ import com.ashrdev.aznd.domain.GraphRange
 import com.ashrdev.aznd.domain.GraphStyle
 import com.ashrdev.aznd.domain.GraphWindow
 import com.ashrdev.aznd.domain.body.MeasurementSite
+import com.ashrdev.aznd.domain.nutrition.Sex
+import com.ashrdev.aznd.ui.settings.PerformanceStore
 import com.ashrdev.aznd.domain.workout.Muscle
 import com.ashrdev.aznd.domain.workout.displayName
 import com.ashrdev.aznd.platform.nowMillis
 import com.ashrdev.aznd.ui.common.BarPage
+import com.ashrdev.aznd.ui.body3d.BodyPartInfo
+import com.ashrdev.aznd.ui.body3d.BodyShape
 import com.ashrdev.aznd.ui.common.BodyModelPlaceholder
+import com.ashrdev.aznd.ui.common.BodyModelSplit
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.StatsGraph
 import com.ashrdev.aznd.ui.common.rememberGraphRangeState
@@ -66,7 +71,7 @@ private val BodyPages = listOf(
  *  - Strength: the body model; pick a muscle to open its stats.
  *  - Measure (swipe left): height and tape measurements, also shown on the model.
  *  - Composition (swipe right): bodyweight, body fat % and the lean mass worked out from them.
- * The model is a placeholder (drawn figure + dropdowns) until the real 3D view exists.
+ * The model is the 3D body (or the flat figure when the Performance setting says 2D), beside the list on large devices.
  */
 @Composable
 fun BodyScreen(
@@ -76,7 +81,8 @@ fun BodyScreen(
     onBack: () -> Unit,
     onHome: () -> Unit,
     onOpenSettings: () -> Unit,
-    initialPage: Int = PAGE_STRENGTH
+    initialPage: Int = PAGE_STRENGTH,
+    sex: Sex? = null
 ) {
     val weights by viewModel.weights.collectAsState()
     val all by viewModel.measurements.collectAsState()
@@ -120,6 +126,7 @@ fun BodyScreen(
                     all = all,
                     range = range,
                     bottomPadding = modelPageBottom,
+                    sex = sex,
                     onLog = { site, cm, at -> viewModel.addMeasurement(site, cm, at) },
                     onDelete = { measurementToDelete = it }
                 )
@@ -153,15 +160,28 @@ private fun StrengthPage(bottomPadding: Dp, onOpenMuscle: (Muscle) -> Unit) {
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.lg)
-    ) {
-        item(key = "model") {
-            BodyModelPlaceholder(title = "Strength")
+    val onPick: (BodyPartInfo?) -> Unit = { info -> info?.muscle?.let(onOpenMuscle) }
+    BodyModelSplit(
+        bottomPadding = bottomPadding,
+        model = { inSidePane ->
+            BodyModelPlaceholder(
+                title = "Strength",
+                onPick = onPick,
+                fillHeight = inSidePane,
+                allowPitch = inSidePane
+            )
         }
-        item(key = "regions") { RegionDropdownGrid(regions) }
+    ) { modelShown ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
+        ) {
+            if (!modelShown) {
+                item(key = "model") { BodyModelPlaceholder(title = "Strength", onPick = onPick) }
+            }
+            item(key = "regions") { RegionDropdownGrid(regions) }
+        }
     }
 }
 
@@ -187,6 +207,7 @@ private fun MeasurePage(
     all: List<BodyMeasurement>?,
     range: GraphRange,
     bottomPadding: Dp,
+    sex: Sex?,
     onLog: (MeasurementSite, Double, Long) -> Unit,
     onDelete: (BodyMeasurement) -> Unit
 ) {
@@ -206,25 +227,47 @@ private fun MeasurePage(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(Space.lg)
-    ) {
-        item(key = "model") {
+    val match = PerformanceStore.matchMeasurements
+    val shape = remember(all, sex, match) {
+        if (!match) return@remember BodyShape.forSex(if (sex == Sex.FEMALE) 1f else 0f)
+        val latestBySite = HashMap<MeasurementSite, Double>()
+        all?.forEach { e ->
+            val s = MeasurementSite.fromName(e.site) ?: return@forEach
+            if (s != MeasurementSite.BODY_FAT && s !in latestBySite) latestBySite[s] = e.valueCm
+        }
+        BodyShape.fromMeasurements(sex, latestBySite)
+    }
+    val detail = "${site.label}: ${latest?.let { "${GraphWindow.formatValue(it.valueCm)} ${site.unit}" } ?: "not logged yet"}"
+
+    BodyModelSplit(
+        bottomPadding = bottomPadding,
+        model = { inSidePane ->
             BodyModelPlaceholder(
                 title = "Measurements",
-                detail = "${site.label}: ${latest?.let { "${GraphWindow.formatValue(it.valueCm)} ${site.unit}" } ?: "not logged yet"}"
+                detail = detail,
+                shape = shape,
+                fillHeight = inSidePane,
+                allowPitch = inSidePane
             )
         }
-        item(key = "regions") { RegionDropdownGrid(regions) }
-        measurementSection(
-            site = site,
-            all = all,
-            range = range,
-            onLog = { cm, at -> onLog(site, cm, at) },
-            onDelete = onDelete
-        )
+    ) { modelShown ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = Space.lg, end = Space.lg, top = Space.lg, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(Space.lg)
+        ) {
+            if (!modelShown) {
+                item(key = "model") { BodyModelPlaceholder(title = "Measurements", detail = detail, shape = shape) }
+            }
+            item(key = "regions") { RegionDropdownGrid(regions) }
+            measurementSection(
+                site = site,
+                all = all,
+                range = range,
+                onLog = { cm, at -> onLog(site, cm, at) },
+                onDelete = onDelete
+            )
+        }
     }
 }
 

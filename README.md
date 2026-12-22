@@ -135,4 +135,5 @@ values looked up in the Indian nutrition set.
 
 ## License
 
-See [LICENSE](LICENSE).
+See [LICENSE](LICENSE). The 3D body model is CC BY-SA 4.0 (Z-Anatomy, BodyParts3D and others); see
+[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).

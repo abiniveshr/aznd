@@ -1,0 +1,172 @@
+package com.ashrdev.aznd.ui.body3d
+
+import com.ashrdev.aznd.domain.body.MeasurementSite
+import com.ashrdev.aznd.domain.nutrition.Sex
+
+/**
+ * Proportions of the body model. [sex] blends the male preset (0) into the female one (1); [height] is the
+ * standing height in metres; every other value is a multiplier around 1.0 applied on top of that blend.
+ */
+data class BodyShape(
+    val sex: Float = 0f,
+    val height: Float = BodyPresets.male.height,
+    val muscularity: Float = 1f,
+    val shoulderWidth: Float = 1f,
+    val chestGirth: Float = 1f,
+    val waistGirth: Float = 1f,
+    val hipGirth: Float = 1f,
+    val hipWidth: Float = 1f,
+    val neckGirth: Float = 1f,
+    val armLength: Float = 1f,
+    val legLength: Float = 1f,
+    val upperArmGirthL: Float = 1f,
+    val upperArmGirthR: Float = 1f,
+    val forearmGirthL: Float = 1f,
+    val forearmGirthR: Float = 1f,
+    val thighGirthL: Float = 1f,
+    val thighGirthR: Float = 1f,
+    val calfGirthL: Float = 1f,
+    val calfGirthR: Float = 1f,
+    /**
+     * Per-muscle morph weight on top of the measurement sites, keyed by muscle name without region suffix ("biceps_brachii", "deltoid",
+     * "latissimus_dorsi", ...) and optionally with a side ("biceps_brachii_left"; a side entry wins). 1 = nothing extra, 1.5 = the muscle's elite hypertrophy shape
+     * on top of the site weight, above that it continues linearly up to the largest shape, 0.5 = the starved shape. Muscles inside
+     * a measurement site still end at the site's circumference (the site weight is solved with the extras included), so the extras redistribute growth
+     * within the site; muscles no site drives grow by their extra alone.
+     */
+    val muscleGrowth: Map<String, Float> = emptyMap(),
+    /**
+     * Belly profiles (origin end, insertion end, peak position, peak magnitude, fullness) of single muscles, same keys as [muscleGrowth]. The morphs have no
+     * per-region sub-morphs, so a non-default profile scales the muscle's morph delta per vertex by its factor along the INS1 origin-to-insertion coordinate.
+     */
+    val bellies: Map<String, BellyProfile> = emptyMap(),
+    /** The blocks of the abs: lines, sizes and edges of each side. */
+    val abs: AbShape = AbShape(),
+    /** The bones: lengths, breadths, angles. The girths above are relative to the body with this skeleton. */
+    val skeleton: SkeletonShape = SkeletonShape(),
+    /** The shape of the muscles apart from their size: where bellies end and are fullest, which head leads. */
+    val forms: MuscleFormShape = MuscleFormShape()
+) {
+    companion object {
+        /** The default male figure. */
+        val Default = BodyShape()
+
+        /** The preset figure for [sex] (0 male .. 1 female), at that sex's preset height. */
+        fun forSex(sex: Float): BodyShape =
+            BodyShape(sex = sex, height = BodyPresets.blend(sex).height)
+
+        /**
+         * A shape from logged tape measurements (centimetres). Each logged value is compared with a reference
+         * for the sex and the ratio (no upper or lower limit) scales the matching part. Missing sites stay at 1.
+         * Body fat is ignored. A null [sex] uses the male figure.
+         */
+        fun fromMeasurements(sex: Sex?, latest: Map<MeasurementSite, Double>, skeleton: SkeletonShape = SkeletonShape()): BodyShape {
+            val s = if (sex == Sex.FEMALE) 1f else 0f
+            // a tape goes round bone and muscle: what a broader skeleton already explains is not muscle
+            val bones = SkeletonGirths(skeleton)
+            fun ratio(site: MeasurementSite, male: Double, female: Double): Float {
+                val value = latest[site] ?: return 1f
+                val ref = male + (female - male) * s
+                return (value / ref).toFloat().coerceAtLeast(0.05f)
+            }
+            val bicep = MeasurementSite.BICEP_LEFT to MeasurementSite.BICEP_RIGHT
+            fun pair(left: MeasurementSite, right: MeasurementSite, male: Double, female: Double) =
+                ratio(left, male, female) to ratio(right, male, female)
+            val arm = pair(bicep.first, bicep.second, 33.0, 28.0)
+            val fore = pair(MeasurementSite.FOREARM_LEFT, MeasurementSite.FOREARM_RIGHT, 28.0, 24.0)
+            val thigh = pair(MeasurementSite.THIGH_LEFT, MeasurementSite.THIGH_RIGHT, 56.0, 56.0)
+            val calf = pair(MeasurementSite.CALF_LEFT, MeasurementSite.CALF_RIGHT, 38.0, 36.0)
+            return BodyShape(
+                sex = s,
+                height = BodyPresets.blend(s).height * ratio(MeasurementSite.HEIGHT, 175.0, 163.0),
+                shoulderWidth = ratio(MeasurementSite.SHOULDERS, 118.0, 104.0),
+                chestGirth = ratio(MeasurementSite.CHEST, 100.0, 90.0) / bones.chest,
+                waistGirth = ratio(MeasurementSite.WAIST, 86.0, 72.0) / bones.waist,
+                hipGirth = ratio(MeasurementSite.HIPS, 98.0, 100.0) / bones.hips,
+                neckGirth = ratio(MeasurementSite.NECK, 38.0, 32.0),
+                upperArmGirthL = arm.first / bones.arm(true),
+                upperArmGirthR = arm.second / bones.arm(false),
+                forearmGirthL = fore.first / bones.forearm(true),
+                forearmGirthR = fore.second / bones.forearm(false),
+                thighGirthL = thigh.first / bones.thigh(true),
+                thighGirthR = thigh.second / bones.thigh(false),
+                calfGirthL = calf.first / bones.calf(true),
+                calfGirthR = calf.second / bones.calf(false),
+                skeleton = skeleton
+            )
+        }
+    }
+}
+
+/** The values a sex preset fixes, before the [BodyShape] multipliers. Offsets are metres, +X is the body's left. */
+data class BodyPreset(
+    val height: Float,
+    val muscularity: Float,
+    val shoulderLength: Float,
+    val shoulderOffset: Float,
+    val chestGirth: Float,
+    val lumbarGirth: Float,
+    val pelvisX: Float,
+    val pelvisZ: Float,
+    val thighHeadOffset: Float,
+    val neckGirth: Float,
+    val armLength: Float,
+    val upperArmGirth: Float,
+    val forearmGirth: Float,
+    val thighGirth: Float,
+    val calfGirth: Float
+)
+
+/** All sex preset constants, in one place. */
+object BodyPresets {
+    val male = BodyPreset(
+        height = 1.75f,
+        muscularity = 0.5f,
+        shoulderLength = 1.05f,
+        shoulderOffset = 0.01f,
+        chestGirth = 1.0f,
+        lumbarGirth = 0.97f,
+        pelvisX = 0.98f,
+        pelvisZ = 1.0f,
+        thighHeadOffset = 0f,
+        neckGirth = 1.0f,
+        armLength = 1.0f,
+        upperArmGirth = 1.0f,
+        forearmGirth = 1.0f,
+        thighGirth = 1.0f,
+        calfGirth = 1.0f
+    )
+
+    val female = BodyPreset(
+        height = 1.63f,
+        muscularity = 0.2f,
+        shoulderLength = 0.88f,
+        shoulderOffset = -0.02f,
+        chestGirth = 0.92f,
+        lumbarGirth = 0.84f,
+        pelvisX = 1.15f,
+        pelvisZ = 1.05f,
+        thighHeadOffset = 0.018f,
+        neckGirth = 0.85f,
+        armLength = 0.97f,
+        upperArmGirth = 0.85f,
+        forearmGirth = 0.85f,
+        thighGirth = 1.02f,
+        calfGirth = 0.95f
+    )
+
+    /** Linear blend of the two presets; [sex] is clamped to 0..1. */
+    fun blend(sex: Float): BodyPreset {
+        val t = sex.coerceIn(0f, 1f)
+        fun l(a: Float, b: Float) = a + (b - a) * t
+        val m = male
+        val f = female
+        return BodyPreset(
+            l(m.height, f.height), l(m.muscularity, f.muscularity), l(m.shoulderLength, f.shoulderLength),
+            l(m.shoulderOffset, f.shoulderOffset), l(m.chestGirth, f.chestGirth), l(m.lumbarGirth, f.lumbarGirth),
+            l(m.pelvisX, f.pelvisX), l(m.pelvisZ, f.pelvisZ), l(m.thighHeadOffset, f.thighHeadOffset),
+            l(m.neckGirth, f.neckGirth), l(m.armLength, f.armLength), l(m.upperArmGirth, f.upperArmGirth),
+            l(m.forearmGirth, f.forearmGirth), l(m.thighGirth, f.thighGirth), l(m.calfGirth, f.calfGirth)
+        )
+    }
+}

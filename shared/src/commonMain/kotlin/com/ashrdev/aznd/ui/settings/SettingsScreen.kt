@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ fun SettingsScreen(
     onOpenDashboard: () -> Unit,
     onOpenFlex: () -> Unit,
     onOpenPerformance: () -> Unit,
+    onOpenBodyModel: () -> Unit,
     workoutSettings: WorkoutSettingsStore
 ) {
     ScreenScaffold(
@@ -76,8 +78,14 @@ fun SettingsScreen(
             SettingsRow(
                 icon = Icons.Default.Speed,
                 title = "Performance",
-                subtitle = "Theme patterns and body model",
+                subtitle = "Theme patterns",
                 onClick = onOpenPerformance
+            )
+            SettingsRow(
+                icon = Icons.Default.ViewInAr,
+                title = "3D Model",
+                subtitle = "Body model, quality, draw type, measurements",
+                onClick = onOpenBodyModel
             )
             WorkoutSettingsSection(workoutSettings)
         }

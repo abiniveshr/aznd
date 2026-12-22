@@ -1,0 +1,43 @@
+material {
+    name : BodyFibre,
+    shadingModel : lit,
+    blending : opaque,
+    culling : none,
+    doubleSided : true,
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    requires : [ custom0 ],
+    variables : [ fibre ],
+    parameters : [
+        { type : float3, name : baseColor },
+        { type : float3, name : stripeColor },
+        { type : float, name : stripes },
+        { type : float, name : ribbon },
+        { type : float, name : strength }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.fibre = getCustom0();
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float4 c = variable_fibre;
+        float a = mix(atan(c.y, c.x) * (materialParams.stripes / 6.2831853), c.w * materialParams.stripes, materialParams.ribbon);
+        float f0 = fract(a);
+        float f1 = fract(a + 0.5);
+        float w = max(min(fwidth(f0), fwidth(f1)), 0.0001);
+        float d = min(f0, 1.0 - f0);
+        float hw = 0.085;
+        float line = 1.0 - smoothstep(hw - w, hw + w, d);
+        line = mix(line, hw * 2.0, smoothstep(0.25, 0.6, w));
+        float ends = smoothstep(0.0, 0.1, c.z) * (1.0 - smoothstep(0.9, 1.0, c.z));
+        float s = line * ends * materialParams.strength;
+        material.baseColor = float4(mix(materialParams.baseColor, materialParams.stripeColor, s), 1.0);
+        material.roughness = 0.7;
+        material.metallic = 0.0;
+    }
+}

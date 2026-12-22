@@ -1,0 +1,27 @@
+material {
+    name : BodyLine,
+    shadingModel : unlit,
+    blending : transparent,
+    culling : none,
+    depthWrite : false,
+    variantFilter : [ skinning, shadowReceiver, fog, vsm, ssr, stereo ],
+    parameters : [
+        { type : float3, name : color },
+        { type : float, name : alpha },
+        { type : float, name : bias }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        float3 toCamera = getWorldCameraPosition() - material.worldPosition.xyz;
+        material.worldPosition.xyz += normalize(toCamera) * materialParams.bias;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = float4(materialParams.color * materialParams.alpha, materialParams.alpha);
+    }
+}

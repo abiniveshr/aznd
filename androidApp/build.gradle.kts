@@ -33,6 +33,11 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        // Filament ships native libraries for four ABIs; phones in use are arm64-v8a or armeabi-v7a
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -69,6 +69,8 @@ kotlin {
             implementation(libs.kotlinx.atomicfu) // SynchronizedObject / synchronized for common code (real monitors on the JVM)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.multiplatform.settings)
+            implementation(libs.filament.compose) // Filament engine + Compose surface for the 3D body view
+            implementation(libs.filament.gltfio) // not used yet; skin, clothes and hair will arrive as glTF
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

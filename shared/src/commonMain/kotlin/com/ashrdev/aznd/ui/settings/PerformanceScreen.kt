@@ -47,16 +47,7 @@ private const val OFF_TEXT =
         "Choosing this deletes the stored pattern images. " +
         "Posters made in Flex still show their patterns, and the theme editor still previews them."
 
-private const val THREE_D_TEXT =
-    "Body screens show the body as a 3D model you can turn and zoom to see every muscle from any side. " +
-        "It looks best but uses the most graphics power, memory and battery, and can feel slow on older phones."
-
-private const val TWO_D_TEXT =
-    "Body screens show a flat drawing of the body instead of the 3D model. " +
-        "It opens instantly and uses far less graphics power, memory and battery: the better choice for older phones."
-
 private val PATTERN_LABELS = listOf("Baked", "Live", "Off")
-private val BODY_LABELS = listOf("3D", "2D")
 
 @Composable
 fun PerformanceScreen(
@@ -65,7 +56,6 @@ fun PerformanceScreen(
     onOpenSettings: () -> Unit
 ) {
     val patterns = PerformanceStore.patternMode
-    val bodyModel = PerformanceStore.bodyModel
     ScreenScaffold(
         title = "Performance",
         onBack = onBack,
@@ -117,29 +107,13 @@ fun PerformanceScreen(
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
-                Text("Body model", style = MaterialTheme.typography.titleMedium)
-                ChoiceRow(
-                    options = BODY_LABELS,
-                    selected = bodyModel.ordinal,
-                    onSelect = { PerformanceStore.setBodyModel(BodyModelMode.entries[it]) }
-                )
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(Space.lg)) {
-                        LearnMore(
-                            summary = if (bodyModel == BodyModelMode.THREE_D) "A 3D model you can turn and zoom; the most graphics power." else "A flat drawing; opens instantly, far lighter.",
-                            detail = if (bodyModel == BodyModelMode.THREE_D) THREE_D_TEXT else TWO_D_TEXT
-                        )
-                    }
-                }
-            }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChoiceRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun ChoiceRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         options.forEachIndexed { i, label ->
             SegmentedButton(
@@ -153,7 +127,7 @@ private fun ChoiceRow(options: List<String>, selected: Int, onSelect: (Int) -> U
 
 /** One line of what the option means, with the long explanation one tap away. */
 @Composable
-private fun LearnMore(summary: String, detail: String) {
+internal fun LearnMore(summary: String, detail: String) {
     var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Text(summary, style = MaterialTheme.typography.bodyMedium)
