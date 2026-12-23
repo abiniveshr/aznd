@@ -79,7 +79,7 @@ internal class GpuStyle(count: Int, val dark: Boolean) {
         private fun resolveSurface(asset: BodyAsset, style: BodyStyle, mode: BodyRenderMode, out: GpuStyle) {
             for ((i, part) in asset.parts.withIndex()) {
                 val info = part.info
-                if (info.isBone && !style.showBones) continue
+                if ((info.isBone || info.withBones) && !style.showBones) continue
                 val byPart = style.byPart[info.name] ?: style.byPart[BodyParts.baseName(info.name)]
                 val styled: PartStyle?
                 val ps: PartStyle
@@ -134,7 +134,7 @@ internal class GpuStyle(count: Int, val dark: Boolean) {
             val selective = styledCount in 1 until Muscle.values().size
             for ((i, part) in asset.parts.withIndex()) {
                 val info = part.info
-                if (info.isBone && !style.showBones) continue
+                if ((info.isBone || info.withBones) && !style.showBones) continue
                 val byPart = style.byPart[info.name] ?: style.byPart[BodyParts.baseName(info.name)]
                 val color: Color
                 val s: Float

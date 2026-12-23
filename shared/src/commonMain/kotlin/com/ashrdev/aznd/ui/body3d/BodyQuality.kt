@@ -10,14 +10,8 @@ enum class BodyQuality(val lod: Int, val label: String, val subdivided: Boolean 
     HIGH(2, "High"),
     ULTRA(2, "Ultra", subdivided = true);
 
-    /** The lod file whose normal map this level uses (the full-source High level has none), or null. */
-    val mapLod: Int?
-        get() = when (this) {
-            LOW -> 0
-            MEDIUM -> 1
-            HIGH -> null
-            ULTRA -> null
-        }
+    /** The lod file whose normal map this level uses, or null. No level has one now: the surfaces carry their detail themselves. */
+    val mapLod: Int? get() = null
 
     /** The next cheaper level, used while the body is being dragged; null for the cheapest. */
     val lower: BodyQuality?

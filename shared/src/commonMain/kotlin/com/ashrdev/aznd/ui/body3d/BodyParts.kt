@@ -44,6 +44,8 @@ data class BodyPartInfo(
     val group: MuscleGroup?,
     val side: Side,
     val isBone: Boolean,
+    /** Muscles of the head: without the skull they would hang in the air, so they are drawn with the bones only. */
+    val withBones: Boolean = false,
     /** The group whose hue colours this part in the line and hologram looks; deep muscles borrow the group they work with. */
     val tint: MuscleGroup? = group
 )
@@ -75,6 +77,7 @@ object BodyParts {
         "scalenes" to Muscle.NECK,
         "deep_neck" to Muscle.NECK,
         "levator_scapulae" to Muscle.NECK,
+        "jaw_muscles" to Muscle.NECK,
         "trapezius_upper" to Muscle.TRAPS,
         "trapezius_middle" to Muscle.UPPER_BACK,
         "trapezius_lower" to Muscle.UPPER_BACK,
@@ -150,6 +153,6 @@ object BodyParts {
         val muscle = if (isBone) null else muscleByBase[base]
         val text = base.replace('_', ' ').replaceFirstChar { it.uppercase() }
         val label = if (side.label != null) "$text (${side.label})" else text
-        return BodyPartInfo(name, label, muscle, muscle?.group, side, isBone, muscle?.group ?: tintOfAnatomy[base])
+        return BodyPartInfo(name, label, muscle, muscle?.group, side, isBone, base == "jaw_muscles", muscle?.group ?: tintOfAnatomy[base])
     }
 }

@@ -9,10 +9,10 @@ The muscle and skeleton meshes in `shared/src/commonMain/composeResources/files/
 - GLB conversion: **anatomy-explorer**: https://github.com/ArianArsenal/anatomy-explorer
 - Rigging, shape keys, joint / attachment / grip estimates and motion clips: **Dynamic Human Anatomy Engine** contributors, CC BY-SA 4.0
 
-Changes made for aznd: reduced-detail versions (Low, Medium, High) plus the full mesh (Ultra), the deltoid,
-pectoralis major and trapezius split into regions, skin weights re-sampled onto the reduced meshes, baked
-object-space normal maps, and a binary export format. These derived files (`body_lod*.bin`,
-`body_lod*_nrm.webp`) are licensed under CC BY-SA 4.0, the same as their source.
+Changes made for aznd: three levels of detail (Low, Medium, High; Ultra is High subdivided at load time), muscles,
+tendons and bands added from Z-Anatomy, many muscles, borders and attachments reshaped, shapes for muscle growth, the
+deltoid, pectoralis major and trapezius split into regions, skin weights re-sampled, and a binary export format. These
+derived files (`body_*.bin`) are licensed under CC BY-SA 4.0, the same as their source.
 The app's code is licensed separately under the AGPL-3.0 (see `LICENSE`).
 
 ## Rendering

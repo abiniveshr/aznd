@@ -49,14 +49,17 @@ enum class SkeletalAxis(
 
     HUMERUS_LENGTH("Humeral length", SkeletalRegion.ARM, AxisUnit.RATIO, 0.75f, 0.91f, 1.09f, 1.35f, true),
     HUMERUS_BREADTH("Humeral shaft and head breadth", SkeletalRegion.ARM, AxisUnit.RATIO, 0.8f, 0.88f, 1.12f, 1.3f, true),
+    ELBOW_BREADTH("Biepicondylar breadth (elbow)", SkeletalRegion.ARM, AxisUnit.RATIO, 0.8f, 0.89f, 1.11f, 2f, true),
     CARRYING_ANGLE("Cubital (carrying) angle", SkeletalRegion.ARM, AxisUnit.DEGREES, -8f, -6f, 8f, 14f, true),
 
     RADIUS_ULNA_LENGTH("Radial and ulnar length", SkeletalRegion.FOREARM, AxisUnit.RATIO, 0.75f, 0.9f, 1.1f, 1.35f, true),
-    RADIUS_ULNA_BREADTH("Radial and ulnar breadth (wrist)", SkeletalRegion.FOREARM, AxisUnit.RATIO, 0.8f, 0.89f, 1.11f, 1.3f, true),
+    RADIUS_ULNA_BREADTH("Radial and ulnar shaft breadth", SkeletalRegion.FOREARM, AxisUnit.RATIO, 0.8f, 0.89f, 1.11f, 1.3f, true),
 
-    METACARPUS_LENGTH("Carpal and metacarpal length", SkeletalRegion.HAND, AxisUnit.RATIO, 0.78f, 0.9f, 1.1f, 1.3f, true),
-    HAND_BREADTH("Metacarpal breadth", SkeletalRegion.HAND, AxisUnit.RATIO, 0.8f, 0.9f, 1.1f, 1.3f, true),
-    PHALANX_LENGTH("Phalangeal length", SkeletalRegion.HAND, AxisUnit.RATIO, 0.75f, 0.9f, 1.1f, 1.35f, true),
+    WRIST_BREADTH("Bistyloid breadth (wrist)", SkeletalRegion.FOREARM, AxisUnit.RATIO, 0.8f, 0.89f, 1.11f, 1.9f, true),
+
+    METACARPUS_LENGTH("Carpal and metacarpal length", SkeletalRegion.HAND, AxisUnit.RATIO, 0.78f, 0.9f, 1.1f, 1.5f, true),
+    HAND_BREADTH("Metacarpal breadth", SkeletalRegion.HAND, AxisUnit.RATIO, 0.8f, 0.9f, 1.1f, 1.7f, true),
+    PHALANX_LENGTH("Phalangeal length", SkeletalRegion.HAND, AxisUnit.RATIO, 0.75f, 0.9f, 1.1f, 1.5f, true),
 
     PELVIS_HEIGHT("Pelvic height", SkeletalRegion.PELVIS, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.22f),
     BIILIAC_BREADTH("Bi-iliac breadth", SkeletalRegion.PELVIS, AxisUnit.RATIO, 0.78f, 0.88f, 1.12f, 1.35f),
@@ -66,17 +69,19 @@ enum class SkeletalAxis(
 
     FEMORAL_OFFSET("Femoral offset", SkeletalRegion.THIGH, AxisUnit.MILLIMETRES, -14f, -13f, 13f, 22f, true),
     FEMUR_LENGTH("Femoral length", SkeletalRegion.THIGH, AxisUnit.RATIO, 0.75f, 0.91f, 1.09f, 1.35f, true),
-    FEMUR_BREADTH("Femoral shaft and condylar breadth", SkeletalRegion.THIGH, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.28f, true),
+    FEMUR_BREADTH("Femoral shaft breadth", SkeletalRegion.THIGH, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.28f, true),
+    KNEE_BREADTH("Bicondylar breadth (knee)", SkeletalRegion.THIGH, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.8f, true),
     FEMORAL_TORSION("Femoral anteversion", SkeletalRegion.THIGH, AxisUnit.DEGREES, -16f, -13f, 13f, 20f, true),
 
     KNEE_VALGUS("Tibiofemoral valgus", SkeletalRegion.LEG, AxisUnit.DEGREES, -9f, -5f, 5f, 9f, true),
     TIBIA_FIBULA_LENGTH("Tibial and fibular length", SkeletalRegion.LEG, AxisUnit.RATIO, 0.75f, 0.9f, 1.1f, 1.35f, true),
-    TIBIA_FIBULA_BREADTH("Tibial and fibular breadth (ankle)", SkeletalRegion.LEG, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.28f, true),
+    TIBIA_FIBULA_BREADTH("Tibial and fibular shaft breadth", SkeletalRegion.LEG, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.28f, true),
+    ANKLE_BREADTH("Bimalleolar breadth (ankle)", SkeletalRegion.LEG, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.7f, true),
     TIBIAL_TORSION("Tibial torsion", SkeletalRegion.LEG, AxisUnit.DEGREES, -14f, -12f, 12f, 18f, true),
 
-    FOOT_LENGTH("Tarsal and metatarsal length", SkeletalRegion.FOOT, AxisUnit.RATIO, 0.78f, 0.91f, 1.09f, 1.3f, true),
-    FOOT_BREADTH("Metatarsal breadth", SkeletalRegion.FOOT, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.28f, true),
-    TOE_LENGTH("Pedal phalangeal length", SkeletalRegion.FOOT, AxisUnit.RATIO, 0.75f, 0.88f, 1.12f, 1.3f, true);
+    FOOT_LENGTH("Tarsal and metatarsal length", SkeletalRegion.FOOT, AxisUnit.RATIO, 0.78f, 0.91f, 1.09f, 1.45f, true),
+    FOOT_BREADTH("Metatarsal breadth", SkeletalRegion.FOOT, AxisUnit.RATIO, 0.82f, 0.9f, 1.1f, 1.6f, true),
+    TOE_LENGTH("Pedal phalangeal length", SkeletalRegion.FOOT, AxisUnit.RATIO, 0.75f, 0.88f, 1.12f, 1.45f, true);
 
     /** The value that leaves the model as it is. */
     val neutral: Float get() = if (unit == AxisUnit.RATIO) 1f else 0f
@@ -120,12 +125,12 @@ data class SkeletonShape(
             Pair(SkeletalAxis.SCAPULA_BREADTH, SkeletalAxis.CLAVICLE_LENGTH, 0.8f, 1.12f),
             Pair(SkeletalAxis.RADIUS_ULNA_LENGTH, SkeletalAxis.HUMERUS_LENGTH, 0.8f, 1.25f),
             Pair(SkeletalAxis.RADIUS_ULNA_BREADTH, SkeletalAxis.HUMERUS_BREADTH, 0.82f, 1.2f),
-            Pair(SkeletalAxis.HAND_BREADTH, SkeletalAxis.RADIUS_ULNA_BREADTH, 0.82f, 1.22f),
+            Pair(SkeletalAxis.HAND_BREADTH, SkeletalAxis.WRIST_BREADTH, 0.72f, 1.35f),
             Pair(SkeletalAxis.BIACETABULAR_BREADTH, SkeletalAxis.BIILIAC_BREADTH, 0.84f, 1.16f),
             Pair(SkeletalAxis.BIILIAC_BREADTH, SkeletalAxis.LOWER_THORAX_BREADTH, 0.72f, 1.42f),
             Pair(SkeletalAxis.TIBIA_FIBULA_LENGTH, SkeletalAxis.FEMUR_LENGTH, 0.8f, 1.25f),
             Pair(SkeletalAxis.TIBIA_FIBULA_BREADTH, SkeletalAxis.FEMUR_BREADTH, 0.84f, 1.18f),
-            Pair(SkeletalAxis.FOOT_BREADTH, SkeletalAxis.TIBIA_FIBULA_BREADTH, 0.82f, 1.22f)
+            Pair(SkeletalAxis.FOOT_BREADTH, SkeletalAxis.ANKLE_BREADTH, 0.72f, 1.35f)
         )
 
         /** How much longer one leg may be than the other: more than people walk with unnoticed, little enough that both feet reach the ground. */

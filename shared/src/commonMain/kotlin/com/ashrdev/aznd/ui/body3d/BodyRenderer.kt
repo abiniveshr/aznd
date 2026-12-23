@@ -99,7 +99,7 @@ class BodyRenderer(private val asset: BodyAsset) {
         val edgeColor = IntArray(n)
         for ((i, part) in parts.withIndex()) {
             val info = part.info
-            if (info.isBone && !style.showBones) continue
+            if ((info.isBone || info.withBones) && !style.showBones) continue
             val byPart = style.byPart[info.name] ?: style.byPart[BodyParts.baseName(info.name)]
             val styled: PartStyle?
             val ps: PartStyle
@@ -172,7 +172,7 @@ class BodyRenderer(private val asset: BodyAsset) {
         }
         for ((i, part) in parts.withIndex()) {
             val info = part.info
-            if (info.isBone && !style.showBones) continue
+            if ((info.isBone || info.withBones) && !style.showBones) continue
             val byPart = style.byPart[info.name] ?: style.byPart[BodyParts.baseName(info.name)]
             val color: Color
             var s: Float

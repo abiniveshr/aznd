@@ -18,6 +18,12 @@ internal sealed class FormOp {
 
     /** Moves flesh from the rest of the muscle to a place on it ([amount] metres where it is most, on the resting model): size stays, only the shape changes. */
     class Fill(val amount: Float, val at: Float, val length: Float, val dx: Float = 0f, val dy: Float = 0f, val dz: Float = 0f, val across: Float = 0f, val width: Float = 9f) : FormOp()
+
+    /** Moves the place where a muscle rises highest sideways by [amount] metres; it is [at] metres from the middle of the body and [width] wide. What has not grown has no peak to move. */
+    class Peak(val amount: Float, val at: Float, val width: Float) : FormOp()
+
+    /** Lets everything that grew upwards rise by this share more or less, so that the whole line gets steeper or flatter. */
+    class Rise(val share: Float) : FormOp()
 }
 
 /**
@@ -49,7 +55,8 @@ enum class MuscleForm(val term: String, val muscle: String, val less: String, va
     PECTORAL_CLAVICULAR("Clavicular-sternal balance", "Pectoralis major", "Lower chest leads", "Upper chest leads", false, listOf("pectoralis_major"), FormOp.Fill(0.15f, 0.4f, 0.5f, dz = 1f, across = 0.7f, width = 0.65f)),
     PECTORAL_LOWER_BORDER("Inferior border", "Pectoralis major", "Soft, sloping", "Full, sharp line", false, listOf("pectoralis_major"), FormOp.Fill(0.16f, 0.35f, 0.4f, dz = -1f, across = 0.75f, width = 0.35f)),
 
-    TRAPEZIUS_SLOPE("Descending part", "Trapezius", "Flat shoulder line", "Steep, high yoke", false, listOf("trapezius"), FormOp.Fill(0.46f, 0.45f, 0.5f, dz = 1f, across = 0.32f, width = 0.28f)),
+    TRAPEZIUS_SLOPE("Descending part", "Trapezius", "Flat shoulder line", "Steep, high yoke", false, listOf("trapezius"), FormOp.Rise(0.24f)),
+    TRAPEZIUS_PEAK("Peak position", "Trapezius", "Beside the neck", "Out towards the shoulder", true, listOf("trapezius"), FormOp.Peak(0.032f, 0.075f, 0.05f)),
     TRAPEZIUS_MIDDLE("Transverse part", "Trapezius", "Thin mid back", "Thick mid back", false, listOf("trapezius"), FormOp.Fill(0.15f, 0.5f, 0.5f, dz = 1f, across = 0.05f, width = 0.35f)),
     TRAPEZIUS_LOWER("Ascending part", "Trapezius", "Ends high", "Reaches far down", true, listOf("trapezius"), FormOp.Fill(0.17f, 0.4f, 0.5f, dz = -1f, across = 0.6f, width = 0.35f)),
     LATISSIMUS_LOWER("Inferior extent of the belly", "Latissimus dorsi", "High, long lumbar sheet", "Low, runs to the waist", true, listOf("latissimus_dorsi"), FormOp.Border(0.032f), FormOp.Fill(0.1f, 0.35f, 0.16f)),
@@ -181,6 +188,8 @@ internal class BodyFormer(private val asset: BodyAsset, private val set: BodyMor
                 is FormOp.Slide -> slide(form, side, i, op, x, out)
                 is FormOp.Border -> Unit
                 is FormOp.Fill -> fill(form, side, i, op, x, w, floor, out)
+                is FormOp.Peak -> peak(form, side, op, x, out)
+                is FormOp.Rise -> for (p in muscle(form, side).parts) for (v in p.vertexStart until p.vertexStart + p.vertexCount) if (out[v * 3 + 2] > 0f) out[v * 3 + 2] *= 1f + op.share * x
             }
         }
     }
@@ -245,6 +254,18 @@ internal class BodyFormer(private val asset: BodyAsset, private val set: BodyMor
         }
     }
 
+    private fun peak(form: MuscleForm, side: String, op: FormOp.Peak, x: Float, out: FloatArray) {
+        val to = op.at + op.amount * x
+        val spread = 2f * op.width * op.width
+        for (p in muscle(form, side).parts) for (v in p.vertexStart until p.vertexStart + p.vertexCount) {
+            val up = out[v * 3 + 2]
+            if (up <= 0f) continue
+            val a = abs(asset.positions[v * 3])
+            val f = exp(((a - op.at) * (a - op.at) - (a - to) * (a - to)) / spread).coerceIn(PEAK_LEAST, PEAK_MOST)
+            out[v * 3 + 2] = up * f
+        }
+    }
+
     /** The largest displacement a fill makes per unit of weight. */
     private fun most(form: MuscleForm, side: String, index: Int): Float = shares.getOrPut("most ${form.name}$side$index") {
         var most = 1e-4f
@@ -281,6 +302,10 @@ internal class BodyFormer(private val asset: BodyAsset, private val set: BodyMor
     private companion object {
         val SIDES = listOf("_left", "_right")
         const val MOST_STRETCH = 0.42f
+
+        /** how much lower and higher a place may get when a peak moves */
+        const val PEAK_LEAST = 0.45f
+        const val PEAK_MOST = 1.8f
 
         /** metres a fill of amount 1 makes, and the most weight it may put on a muscle to get there */
         const val FILL = 0.042f

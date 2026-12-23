@@ -2,8 +2,11 @@ package com.ashrdev.aznd.ui.body3d
 
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.round
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.round
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -137,13 +140,9 @@ internal object BodyRig {
     val largest = mapOf("upper_arm" to 3.2f, "forearm" to 2.4f, "thigh" to 2.35f, "calf" to 1.95f, "chest" to 1.9f, "waist" to 2f, "hips" to 1.42f, "neck" to 1.85f)
     const val SMALLEST_FRAME = 0.72f
 
-    /** How much of a limb's extra thickness its middle joint and its hand or foot take: bone hardly grows. */
-    const val JOINT_SHARE = 0.62f
-    const val END_SHARE = 0.38f
-
     /** How much of a bigger chest is height, its limit, and the heights (metres) where the rise starts, is largest and has run out in the neck. */
-    const val RISE = 0.42f
-    const val RISE_MOST = 0.45f
+    const val RISE = 0.16f
+    const val RISE_MOST = 0.13f
     const val RISE_FROM = 1.20f
     const val RISE_TOP = 1.41f
     const val RISE_END = 1.57f
@@ -162,16 +161,18 @@ internal object BodyRig {
     const val STANCE_ARM_LEAST = 14f
     /**
      * Muscles of the core have no measurement that says anything about them (a waist tape mostly measures what lies inside): unless they are set themselves they
-     * follow the arms, the chest and the thighs at [CORE_SHARE] of their average growth.
+     * follow the arms, the chest and the thighs at [BodyShape.coreShare] of their average growth.
      */
     val core = setOf("rectus_abdominis", "abdominal_obliques", "erector_spinae")
     val coreLeaders = listOf("upper_arm_l", "upper_arm_r", "chest", "thigh_l", "thigh_r")
-    const val CORE_SHARE = 0.85f
 
     /** Muscles of the trunk that reach the arm: their ends go with it, their bellies stay with the trunk. */
     val trunkToArm = setOf("latissimus_dorsi", "teres_major", "pectoralis_major", "pectoralis_minor", "serratus_anterior", "rhomboids", "trapezius")
 
     /** What a lat meets when it spreads, and the muscles that are held there. */
+    /** Straps on the thigh that keep their width. */
+    val straps = listOf("tensor_fasciae_latae", "sartorius")
+
     val armFlesh = setOf("biceps_brachii", "brachialis", "triceps_brachii", "forearm_extensors", "wrist_flexors", "brachioradialis")
     val underArm = setOf("latissimus_dorsi", "teres_major")
 
@@ -447,8 +448,8 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             turn("forearm_$s", y = -v(SkeletalAxis.CARRYING_ANGLE) * side)
             turn("hand_$s", y = v(SkeletalAxis.CARRYING_ANGLE) * side * 0.5f)
             val palm = v(SkeletalAxis.HAND_BREADTH)
-            size("hand_$s", v(SkeletalAxis.METACARPUS_LENGTH), palm, 1f + (palm - 1f) * 0.6f)
-            size("thumb_mc_$s", v(SkeletalAxis.METACARPUS_LENGTH), palm, 1f + (palm - 1f) * 0.6f)
+            size("hand_$s", v(SkeletalAxis.METACARPUS_LENGTH), palm, 1f + (palm - 1f) * 0.8f)
+            size("thumb_mc_$s", v(SkeletalAxis.METACARPUS_LENGTH), palm, 1f + (palm - 1f) * 0.8f)
             for (f in listOf("thumb_prox", "thumb_dist", "index_prox", "index_mid", "index_dist", "middle_prox", "middle_mid", "middle_dist", "ring_prox", "ring_mid", "ring_dist", "little_prox", "little_mid", "little_dist")) {
                 size("${f}_$s", v(SkeletalAxis.PHALANX_LENGTH), 1f + (palm - 1f) * 0.7f, 1f + (palm - 1f) * 0.7f)
             }
@@ -457,8 +458,9 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             size("thigh_$s", v(SkeletalAxis.FEMUR_LENGTH), femur, femur)
             val ankle = v(SkeletalAxis.TIBIA_FIBULA_BREADTH)
             size("shin_$s", v(SkeletalAxis.TIBIA_FIBULA_LENGTH), ankle, ankle)
-            size("foot_$s", v(SkeletalAxis.FOOT_LENGTH), v(SkeletalAxis.FOOT_BREADTH), 1f + (ankle - 1f) * 0.5f)
-            size("toes_$s", v(SkeletalAxis.TOE_LENGTH), v(SkeletalAxis.FOOT_BREADTH), 1f + (ankle - 1f) * 0.5f)
+            val instep = 1f + (ankle * v(SkeletalAxis.ANKLE_BREADTH) - 1f) * 0.8f
+            size("foot_$s", v(SkeletalAxis.FOOT_LENGTH), v(SkeletalAxis.FOOT_BREADTH), instep)
+            size("toes_$s", v(SkeletalAxis.TOE_LENGTH), v(SkeletalAxis.FOOT_BREADTH), instep)
             val valgus = v(SkeletalAxis.KNEE_VALGUS) * side
             val anteversion = v(SkeletalAxis.FEMORAL_TORSION) * side
             val torsion = v(SkeletalAxis.TIBIAL_TORSION) * side
@@ -908,7 +910,7 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         fun fillWeights() {
             var core = 0f
             for (si in 0 until nsite) if (mt.sites[si].def.name in BodyRig.coreLeaders) core += x[si] / BodyRig.coreLeaders.size
-            core *= BodyRig.CORE_SHARE
+            core *= shape.coreShare
             for (c in 0 until nch) w[c] = cs.extra[c] + (if (mt.channelSite[c] >= 0) x[mt.channelSite[c]] else if (mt.channelStem[c] in BodyRig.core) core else 0f)
         }
         val disp = FloatArray(asset.vertexCount * 3)
@@ -985,7 +987,7 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         val disp = grown?.disp ?: FloatArray(n * 3)
         val skeleton = if (shape.skeleton.isNeutral) null else ResolvedSkeleton(shape.skeleton)
         if (grown != null) {
-            if (gainOverride == null) enlargeFrame(params, base, disp, grown.report, skeleton?.get(SkeletalAxis.BIILIAC_BREADTH) ?: 1f)
+            if (gainOverride == null) enlargeFrame(params, base, disp, grown.report, skeleton)
             openStance(params, grown.weights, if (gainOverride == null) shoulderShift(params) else 0f)
         }
         if (skeleton != null) {
@@ -1146,15 +1148,17 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
      * The part of every measurement that muscle alone does not reach: the trunk is scaled about the spine and the limbs about their bones, all layers and the
      * bones alike, so the body gets bigger without any muscle changing its shape. Shoulders and hips move out with the trunk they sit on.
      */
-    private fun enlargeFrame(p: BoneParams, base: FloatArray, disp: FloatArray, report: List<Solved>, crests: Float) {
+    private fun enlargeFrame(p: BoneParams, base: FloatArray, disp: FloatArray, report: List<Solved>, k: ResolvedSkeleton?) {
+        val crests = k?.get(SkeletalAxis.BIILIAC_BREADTH) ?: 1f
         // a pelvis that is broad already needs less widening
         val hips = (factor(report, "hips") - 1f) / (if (crests > 1f) 1f + 3f * (crests - 1f) else 1f)
         val limbs = ArrayList<Limb>()
         for (s in listOf("l", "r")) {
-            limb(p, report, s, "upper_arm", "upper_arm", "forearm", "forearm", handBones, ARM_ROOT, 0f)?.let(limbs::add)
-            limb(p, report, s, "thigh", "thigh", "calf", "shin", footBones, LEG_ROOT, hips)?.let(limbs::add)
+            limb(p, report, s, "upper_arm", "upper_arm", "forearm", "forearm", k?.get(SkeletalAxis.ELBOW_BREADTH, s == "l") ?: 1f, k?.get(SkeletalAxis.WRIST_BREADTH, s == "l") ?: 1f, ARM_ROOT, 0f)?.let(limbs::add)
+            limb(p, report, s, "thigh", "thigh", "calf", "shin", k?.get(SkeletalAxis.KNEE_BREADTH, s == "l") ?: 1f, k?.get(SkeletalAxis.ANKLE_BREADTH, s == "l") ?: 1f, LEG_ROOT, hips)?.let(limbs::add)
         }
         for (l in limbs) thicken(l, base, disp)
+        for (s in listOf("left", "right")) for (name in BodyRig.straps) hold("${name}_$s", if (s == "left") "l" else "r", base, disp)
         val parts = BodyRig.widenings.mapNotNull { w ->
             val f = if (w.site == "hips") hips else factor(report, w.site) - 1f
             if (f == 0f) null else w to f
@@ -1210,32 +1214,176 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
     /** A limb that is thicker than its muscle: its joints, and the factor at knots along it (in metres from the first joint). */
     private class Limb(val bones: BooleanArray, val a: FloatArray, val b: FloatArray, val c: FloatArray, val at: FloatArray, val factor: FloatArray, val ball: Float, val trunk: Float, val trunkEnd: Float)
 
-    private fun limb(p: BoneParams, report: List<Solved>, s: String, upperSite: String, upper: String, lowerSite: String, lower: String, ends: List<Int>, root: FloatArray, trunk: Float): Limb? {
+    private fun limb(p: BoneParams, report: List<Solved>, s: String, upperSite: String, upper: String, lowerSite: String, lower: String, joint: Float, end: Float, root: FloatArray, trunk: Float): Limb? {
         val f1 = factor(report, "${upperSite}_$s")
         val f2 = factor(report, "${lowerSite}_$s")
-        if (f1 == 1f && f2 == 1f && trunk == 0f) return null
+        if (f1 == 1f && f2 == 1f && joint == 1f && end == 1f && trunk == 0f) return null
         val i1 = boneIndexByName["${upper}_$s"] ?: return null
         val i2 = boneIndexByName["${lower}_$s"] ?: return null
         p.frame[i1] = f1
-        val end = 1f + (f2 - 1f) * BodyRig.END_SHARE
-        for (b in ends) if (asset.bones[b].name.endsWith("_$s")) { p.girthX[b] *= end; p.girthZ[b] *= end; p.length[b] *= end }
         val a = asset.bones[i1].head
         val b = asset.bones[i2].head
         val c = asset.bones[i2].tail
         val l1 = distance(a, b)
         val l2 = distance(b, c)
-        val joint = 1f + ((f1 + f2) * 0.5f - 1f) * BodyRig.JOINT_SHARE
         val bones = BooleanArray(boneCount) { asset.bones[it].name.let { n -> n == "${upper}_$s" || n == "${lower}_$s" } }
         return Limb(
             bones, a, b, c,
             // a big muscle is full over its whole belly, not only where the tape runs: above and below that place the factor is a little larger
             floatArrayOf(root[0], root[1], l1 * 0.24f, l1 * 0.45f, l1 * 0.76f, l1, l1 + l2 * 0.12f, l1 + l2 * 0.32f, l1 + l2 * 0.58f, l1 + l2),
             floatArrayOf(
-                1f + (f1 - 1f) * root[2], 1f + (f1 - 1f) * root[3], 1f + (f1 - 1f) * root[5], f1, 1f + (f1 - 1f) * FULL_BELOW, joint,
-                1f + (f2 - 1f) * FULL_ABOVE, f2, 1f + (f2 - 1f) * 0.95f, end
+                1f + (f1 - 1f) * root[2], 1f + (f1 - 1f) * root[3], 1f + (f1 - 1f) * root[5], f1, maxOf(1f + (f1 - 1f) * FULL_BELOW, 1f + (joint - 1f) * 0.4f), joint,
+                maxOf(1f + (f2 - 1f) * FULL_ABOVE, 1f + (joint - 1f) * 0.6f), f2, maxOf(1f + (f2 - 1f) * 0.95f, 1f + (end - 1f) * 0.45f), end
             ),
             root[4], trunk, l1 * 0.5f
         )
+    }
+
+    /**
+     * A band or a strap on the thigh goes out with the muscle under it but does not get wider by it: every point keeps its distance from the middle line of
+     * the band, along the surface. The tract lies on the vastus wherever that brings it.
+     */
+    private fun hold(part: String, s: String, base: FloatArray, disp: FloatArray) {
+        val p = asset.parts.firstOrNull { it.name == part } ?: return
+        val a = asset.bones[boneIndexByName["thigh_$s"] ?: return].head
+        val b = asset.bones[boneIndexByName["shin_$s"] ?: return].head
+        val l = distance(a, b)
+        val range = p.vertexStart until p.vertexStart + p.vertexCount
+        val along = FloatArray(p.vertexCount)
+        val x0 = FloatArray(STRAP_BINS)
+        val y0 = FloatArray(STRAP_BINS)
+        val x1 = FloatArray(STRAP_BINS)
+        val y1 = FloatArray(STRAP_BINS)
+        fun ax(k: Int, t: Float) = a[k] + (b[k] - a[k]) * t
+        for (v in range) {
+            val t = ((a[2] - base[v * 3 + 2]) / (a[2] - b[2]))
+            along[v - p.vertexStart] = t
+            val i = (t * STRAP_BINS).toInt()
+            if (t < 0f || i >= STRAP_BINS) continue
+            x0[i] += base[v * 3] - ax(0, t)
+            y0[i] += base[v * 3 + 1] - ax(1, t)
+            x1[i] += base[v * 3] + disp[v * 3] - ax(0, t)
+            y1[i] += base[v * 3 + 1] + disp[v * 3 + 1] - ax(1, t)
+        }
+        fun middle(xs: FloatArray, ys: FloatArray, t: Float): Float {
+            val q = (t * STRAP_BINS - 0.5f).coerceIn(0f, STRAP_BINS - 1.001f)
+            val i = q.toInt()
+            val f = q - i
+            var x = 0f
+            var y = 0f
+            for (k in -1..2) {
+                val j = (i + k).coerceIn(0, STRAP_BINS - 1)
+                val w = when (k) { -1 -> (1f - f) * 0.5f; 0 -> 1f - f * 0.5f; 1 -> 0.5f + f * 0.5f; else -> f * 0.5f }
+                val n = sqrt(xs[j] * xs[j] + ys[j] * ys[j])
+                if (n > 0f) { x += w * xs[j] / n; y += w * ys[j] / n }
+            }
+            return atan2(y, x)
+        }
+        val under = if (part.startsWith("tensor")) thighSurface(s, base, disp, a, b) else null
+        val rest = if (under != null) thighSurface(s, base, null, a, b) else null
+        // large triangles cut the curve of the muscle: they need more room
+        val over = (STRAP_OVER * (STRAP_FINE / p.vertexCount).pow(0.85f)).coerceIn(STRAP_OVER, 0.0075f)
+        for (v in range) {
+            val t = along[v - p.vertexStart]
+            val share = ease((t - 0.06f) / 0.26f) * ease((1f - t) / 0.12f)
+            if (share == 0f) continue
+            val bx = base[v * 3] - ax(0, t)
+            val by = base[v * 3 + 1] - ax(1, t)
+            val cx = bx + disp[v * 3]
+            val cy = by + disp[v * 3 + 1]
+            val r = sqrt(cx * cx + cy * cy)
+            if (r < 1e-4f) continue
+            val side = turn(atan2(by, bx) - middle(x0, y0, t)) * sqrt(bx * bx + by * by)
+            val m = middle(x1, y1, t)
+            val now = turn(atan2(cy, cx) - m)
+            val angle = m + now + (side * STRAP_GIVE / r - now) * share
+            var out = r
+            if (under != null && rest != null) {
+                val floor = under.at(t, angle)
+                val before = rest.at(t, atan2(by, bx))
+                if (floor > 0f && before > 0f) out = r + (maxOf(floor + (sqrt(bx * bx + by * by) - before).coerceIn(over, 0.008f), floor + over) - r) * share
+            }
+            disp[v * 3] += cos(angle) * out - cx
+            disp[v * 3 + 1] += sin(angle) * out - cy
+        }
+    }
+
+    /** How far the outside of the thigh muscles is from the bone line, over the height (0 hip .. 1 knee) and the direction. */
+    private class Surface(val r: FloatArray) {
+        fun at(t: Float, angle: Float): Float {
+            val y = (t * ROWS - 0.5f).coerceIn(0f, ROWS - 1.001f)
+            val x = (angle / (2f * PI.toFloat()) + 1f) * COLUMNS
+            val i = y.toInt()
+            val j = x.toInt()
+            var sum = 0f
+            var all = 0f
+            for (k in 0..1) for (l in 0..1) {
+                val q = r[(i + k) * COLUMNS + (j + l) % COLUMNS]
+                if (q <= 0f) continue
+                val w = (if (k == 0) 1f - (y - i) else y - i) * (if (l == 0) 1f - (x - j) else x - j)
+                sum += q * w
+                all += w
+            }
+            return if (all > 0.2f) sum / all else 0f
+        }
+
+        companion object {
+            const val ROWS = 48
+            const val COLUMNS = 96
+        }
+    }
+
+    private fun thighSurface(s: String, base: FloatArray, disp: FloatArray?, a: FloatArray, b: FloatArray): Surface {
+        val r = FloatArray(Surface.ROWS * Surface.COLUMNS)
+        val side = if (s == "l") "_left" else "_right"
+        for (p in asset.parts) {
+            if (p.name != "quadriceps$side" && p.name != "hamstrings$side") continue
+            for (v in p.vertexStart until p.vertexStart + p.vertexCount) {
+                val t = (a[2] - base[v * 3 + 2]) / (a[2] - b[2])
+                val i = (t * Surface.ROWS).toInt()
+                if (t < 0f || i >= Surface.ROWS) continue
+                val x = base[v * 3] + (disp?.get(v * 3) ?: 0f) - (a[0] + (b[0] - a[0]) * t)
+                val y = base[v * 3 + 1] + (disp?.get(v * 3 + 1) ?: 0f) - (a[1] + (b[1] - a[1]) * t)
+                val j = ((atan2(y, x) / (2f * PI.toFloat()) + 1f) * Surface.COLUMNS).toInt() % Surface.COLUMNS
+                val q = sqrt(x * x + y * y)
+                if (q > r[i * Surface.COLUMNS + j]) r[i * Surface.COLUMNS + j] = q
+            }
+        }
+        // cells between the points of a coarse mesh take the value of the points around them
+        for (round in 0 until 4) {
+            val from = r.copyOf()
+            for (i in 0 until Surface.ROWS) for (j in 0 until Surface.COLUMNS) {
+                if (from[i * Surface.COLUMNS + j] > 0f) continue
+                var most = 0f
+                for (k in -1..1) for (l in -1..1) {
+                    val row = i + k
+                    if (row < 0 || row >= Surface.ROWS) continue
+                    most = maxOf(most, from[row * Surface.COLUMNS + (j + l + Surface.COLUMNS) % Surface.COLUMNS])
+                }
+                r[i * Surface.COLUMNS + j] = most
+            }
+        }
+        // one round of averaging, so that single points do not show on the band
+        val out = FloatArray(r.size)
+        for (i in 0 until Surface.ROWS) for (j in 0 until Surface.COLUMNS) {
+            var sum = 0f
+            var n = 0
+            var most = 0f
+            for (k in -1..1) for (l in -1..1) {
+                val q = r[(i + k).coerceIn(0, Surface.ROWS - 1) * Surface.COLUMNS + (j + l + Surface.COLUMNS) % Surface.COLUMNS]
+                if (q > 0f) { sum += q; n++; most = maxOf(most, q) }
+            }
+            out[i * Surface.COLUMNS + j] = if (n > 0) maxOf(0.35f * sum / n + 0.65f * most, r[i * Surface.COLUMNS + j]) else 0f
+        }
+        return Surface(out)
+    }
+
+    private fun turn(angle: Float): Float {
+        val full = 2f * PI.toFloat()
+        var q = angle
+        while (q > PI.toFloat()) q -= full
+        while (q < -PI.toFloat()) q += full
+        return q
     }
 
     private fun distance(a: FloatArray, b: FloatArray): Float =
@@ -1272,7 +1420,6 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             }
             // near the middle joint the two axes are blended, so nothing jumps where one takes over
             val t = ((su - lu + JOINT_BLEND) / (2f * JOINT_BLEND)).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-            if (su - lu > JOINT_BLEND && sw > lw) continue
             val s = su + (lu + sw - su) * t
             var i = 1
             while (i < l.at.size - 1 && s > l.at[i]) i++
@@ -1296,8 +1443,6 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         }
     }
 
-    private val handBones: List<Int> = asset.bones.indices.filter { b -> asset.bones[b].name.let { n -> listOf("hand", "thumb", "index", "middle", "ring", "little").any { n.startsWith(it) } } }
-    private val footBones: List<Int> = asset.bones.indices.filter { b -> asset.bones[b].name.let { it.startsWith("foot") || it.startsWith("toes") } }
 
     /** How far (metres) the shoulders moved out with a wider trunk. */
     private fun shoulderShift(p: BoneParams): Float = boneIndexByName["upper_arm_l"]?.let { p.offset[it * 3] } ?: 0f
@@ -1409,7 +1554,7 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         private const val LEG_GAP = 0.105f
 
         /** Where along a limb its extra thickness sets in (metres from its first joint: start, nearly full), its share there, the size of the ball around the joint and the share in the upper belly. */
-        private val ARM_ROOT = floatArrayOf(-0.05f, 0.03f, 0.85f, 1f, 0.14f, FULL_ABOVE)
+        private val ARM_ROOT = floatArrayOf(-0.05f, 0.03f, 1.05f, 1.2f, 0.14f, FULL_ABOVE)
         private val LEG_ROOT = floatArrayOf(-0.10f, 0.05f, 0.3f, 1.8f, 0f, 1.6f)
         private const val FULL_ABOVE = 1.2f
         private const val FULL_BELOW = 1.04f
@@ -1420,6 +1565,11 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
 
         /** metres above the hip joint over which the muscles go over from the thigh to the pelvis */
         private const val HIP_RISE = 0.07f
+
+        private const val STRAP_BINS = 28
+        private const val STRAP_GIVE = 1.12f
+        private const val STRAP_OVER = 0.0022f
+        private const val STRAP_FINE = 6500f
 
         private fun ease(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
         /** accepted error of a solved circumference ratio */

@@ -204,7 +204,7 @@ internal fun CpuBodyView(
     onPick: ((BodyPartInfo?) -> Unit)? = null
 ) {
     val base = quality ?: PerformanceStore.bodyQuality
-    val maps = PerformanceStore.bodyNormalMaps && quality != BodyQuality.LOW && normalMapShadingSupported()
+    val maps = PerformanceStore.bodyNormalMaps && base.mapLod != null && normalMapShadingSupported()
     val lowerQuality = if (base == BodyQuality.ULTRA || base == BodyQuality.HIGH) base.lower else null
 
     val mainParts = remember(base) { BodyParts3d() }

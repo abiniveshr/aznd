@@ -45,7 +45,9 @@ data class BodyShape(
     /** The bones: lengths, breadths, angles. The girths above are relative to the body with this skeleton. */
     val skeleton: SkeletonShape = SkeletonShape(),
     /** The shape of the muscles apart from their size: where bellies end and are fullest, which head leads. */
-    val forms: MuscleFormShape = MuscleFormShape()
+    val forms: MuscleFormShape = MuscleFormShape(),
+    /** How much of the average growth of arms, chest and thighs the muscles of the core take over, 0 = they grow by [muscleGrowth] alone. */
+    val coreShare: Float = 0f
 ) {
     companion object {
         /** The default male figure. */
@@ -76,7 +78,7 @@ data class BodyShape(
             val fore = pair(MeasurementSite.FOREARM_LEFT, MeasurementSite.FOREARM_RIGHT, 28.0, 24.0)
             val thigh = pair(MeasurementSite.THIGH_LEFT, MeasurementSite.THIGH_RIGHT, 56.0, 56.0)
             val calf = pair(MeasurementSite.CALF_LEFT, MeasurementSite.CALF_RIGHT, 38.0, 36.0)
-            return BodyShape(
+            return BodyProportions.follow(BodyShape(
                 sex = s,
                 height = BodyPresets.blend(s).height * ratio(MeasurementSite.HEIGHT, 175.0, 163.0),
                 shoulderWidth = ratio(MeasurementSite.SHOULDERS, 118.0, 104.0),
@@ -93,7 +95,7 @@ data class BodyShape(
                 calfGirthL = calf.first / bones.calf(true),
                 calfGirthR = calf.second / bones.calf(false),
                 skeleton = skeleton
-            )
+            ))
         }
     }
 }

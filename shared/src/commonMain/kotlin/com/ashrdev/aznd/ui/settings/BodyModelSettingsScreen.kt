@@ -47,10 +47,10 @@ private const val TWO_D_TEXT =
         "It opens instantly and uses far less graphics power, memory and battery: the better choice for older phones."
 
 private fun qualityNote(quality: BodyQuality): String = when (quality) {
-    BodyQuality.LOW -> "About 290,000 triangles. Lightest; fine for older phones."
-    BodyQuality.MEDIUM -> "About 640,000 triangles. A good balance for most phones."
-    BodyQuality.HIGH -> "About 920,000 triangles, finer where muscles grow. Needs a recent phone or tablet."
-    BodyQuality.ULTRA -> "The High model subdivided once, about 3.7 million triangles, so muscles round out smoothly as they grow. Desktop or tablet recommended."
+    BodyQuality.LOW -> "About 350,000 triangles. Lightest; fine for older phones."
+    BodyQuality.MEDIUM -> "About 750,000 triangles. A good balance for most phones."
+    BodyQuality.HIGH -> "About 1 million triangles, finer where muscles grow. Needs a recent phone or tablet."
+    BodyQuality.ULTRA -> "The High model subdivided once, about 4 million triangles, so muscles round out smoothly as they grow. Desktop or tablet recommended."
 }
 
 private fun drawTypeNote(mode: BodyRenderMode): String = when (mode) {
@@ -127,27 +127,29 @@ fun BodyModelSettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(Space.md)
                         ) {
                             Text(qualityNote(quality), style = MaterialTheme.typography.bodyMedium)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                                    Text("Normal maps", style = MaterialTheme.typography.bodyLarge)
+                            if (quality.mapLod != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                                        Text("Normal maps", style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            "Baked surface detail; needs Android 13+ on Android.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = normalMaps,
+                                        onCheckedChange = { PerformanceStore.setBodyNormalMaps(it) },
+                                        enabled = normalMapShadingSupported()
+                                    )
+                                }
+                                if (!normalMapShadingSupported()) {
                                     Text(
-                                        "Baked surface detail; needs Android 13+ on Android.",
+                                        "Not available on this device.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Switch(
-                                    checked = normalMaps,
-                                    onCheckedChange = { PerformanceStore.setBodyNormalMaps(it) },
-                                    enabled = normalMapShadingSupported()
-                                )
-                            }
-                            if (!normalMapShadingSupported()) {
-                                Text(
-                                    "Not available on this device.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }

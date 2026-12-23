@@ -63,13 +63,15 @@ fragment {
         if (materialParams.useNm > 0.5) {
             // the map holds normals of the resting body: turn them the way the surface has turned since, and drop them where they do not belong to this surface
             float3 o = texture(materialParams_nm, getUV0()).xyz * 2.0 - 1.0;
-            float3 m = normalize(float3(o.x, o.z, -o.y));
+            float3 m = normalize(float3(o.x, o.z, -o.y) + 1e-3);
             float3 r = normalize(variable_rest.xyz);
             mat3 tbn = getWorldTangentFrame();
             float3 g = normalize(tbn[2]);
             float3 h = r + g;
             float3 t = m - h * (dot(m, h) / max(1.0 + dot(r, g), 0.05)) + g * (2.0 * dot(m, r));
-            float3 nw = normalize(mix(g, t, smoothstep(0.45, 0.8, dot(m, r))));
+            // grey in the map: a surface that has no detail there
+            float known = smoothstep(0.2, 0.6, dot(o, o));
+            float3 nw = normalize(mix(g, t, known * smoothstep(0.45, 0.8, dot(m, r))));
             material.normal = normalize(float3(dot(tbn[0], nw), dot(tbn[1], nw), dot(tbn[2], nw)));
         }
         // what lies on the fibres: bundles and the finer strands in them, faded out where they get smaller than the pixels

@@ -74,7 +74,10 @@ class BodyMorphSet(val morphs: List<BodyMorph>, val limits: Map<String, BodyMorp
         /** the trapezius lies free on the shoulders and no tape goes round it: it can rise much further than a muscle on a limb */
         private const val MAX_TRAPEZIUS = 1.7f
 
-        private fun mostOf(name: String): Float = if (name.startsWith("trapezius")) MAX_TRAPEZIUS else MAX_WEIGHT
+        /** the cap of the shoulder may go past the rest too: on the largest bodies it is what makes them look wide and round */
+        private const val MAX_DELTOID = 1.4f
+
+        private fun mostOf(name: String): Float = if (name.startsWith("trapezius")) MAX_TRAPEZIUS else if (name.startsWith("deltoid")) MAX_DELTOID else MAX_WEIGHT
 
         private fun sideOf(n: String) = if (n.endsWith("_left")) "_left" else if (n.endsWith("_right")) "_right" else ""
 

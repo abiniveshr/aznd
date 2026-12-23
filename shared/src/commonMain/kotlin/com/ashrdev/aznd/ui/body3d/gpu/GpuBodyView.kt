@@ -90,7 +90,7 @@ internal fun GpuBodyView(
     onFailure: () -> Unit
 ) {
     val base = quality ?: PerformanceStore.bodyQuality
-    val maps = PerformanceStore.bodyNormalMaps && quality != BodyQuality.LOW
+    val maps = PerformanceStore.bodyNormalMaps && base.mapLod != null
     val drawType = PerformanceStore.bodyDrawType
     val effective = remember(style, drawType) { if (style.mode == null) style.copy(mode = drawType) else style }
     val mode = effective.mode ?: BodyRenderMode.SOLID
