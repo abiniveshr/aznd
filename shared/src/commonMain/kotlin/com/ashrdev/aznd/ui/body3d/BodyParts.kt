@@ -1,5 +1,6 @@
 package com.ashrdev.aznd.ui.body3d
 
+import androidx.compose.ui.graphics.Color
 import com.ashrdev.aznd.domain.workout.Muscle
 
 /** Which side of the body a part sits on. The model's left is +X. */
@@ -128,6 +129,13 @@ object BodyParts {
         "lumbricals" to MuscleGroup.ARMS,
         "thenar_muscles" to MuscleGroup.ARMS
     )
+
+    /** The part names (without side) of the muscle [stem]: "deltoid" has three. */
+    fun partsOf(stem: String): List<String> = (muscleByBase.keys + anatomyOnly).filter { BodyRig.stem(it) == stem }
+
+    /** The colour of a part (name without side) in the group colouring. */
+    fun colorOf(base: String, colors: BodyColors): Color =
+        muscleByBase[base]?.let { colors.muscle(it) } ?: tintOfAnatomy[base]?.let { colors.group(it) } ?: colors.neutralMuscle
 
     /** Part name without its _left / _right suffix. */
     fun baseName(name: String): String = when {

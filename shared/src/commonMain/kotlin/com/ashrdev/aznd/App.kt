@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,6 +90,9 @@ import com.ashrdev.aznd.ui.routines.RoutineEditorScreen
 import com.ashrdev.aznd.ui.routines.RoutinesScreen
 import com.ashrdev.aznd.ui.settings.AppearanceScreen
 import com.ashrdev.aznd.ui.settings.BodyModelSettingsScreen
+import com.ashrdev.aznd.ui.settings.MeScreen
+import com.ashrdev.aznd.ui.body.shape.BodyShapeScreen
+import com.ashrdev.aznd.ui.body.shape.BodyShapeStore
 import com.ashrdev.aznd.ui.settings.PerformanceScreen
 import com.ashrdev.aznd.ui.settings.PerformanceStore
 import com.ashrdev.aznd.ui.settings.SettingsScreen
@@ -157,6 +161,9 @@ fun App(deps: AppDeps, resumeSessionId: Long?, onResumeHandled: () -> Unit) {
     val workoutSettings = deps.workoutSettings
     val graphRange = deps.graphRange
     val nutritionTargets = deps.nutritionTargets
+    val bornAs = nutritionTargets.profile.sex
+    SideEffect { BodyShapeStore.sex = bornAs }
+    LaunchedEffect(deps.database) { deps.database.bodyDao().observeMeasurements().collect { BodyShapeStore.setMeasurements(it) } }
     val dashboardStore = deps.dashboardStore
     val trackingSource = deps.trackingSource
     val dataTransfer = deps.dataTransfer
@@ -311,12 +318,31 @@ fun App(deps: AppDeps, resumeSessionId: Long?, onResumeHandled: () -> Unit) {
                         onBack = goBack,
                         onHome = goHome,
                         onOpenSettings = openSettings,
+                        onOpenMe = { navigateTo(Destination.Me.route) },
                         onOpenAppearance = { navigateTo(Destination.Appearance.route) },
                         onOpenDashboard = { navigateTo(Destination.DashboardSettings.route) },
                         onOpenFlex = { navigateTo(Destination.FlexSettings.createRoute()) },
                         onOpenPerformance = { navigateTo(Destination.Performance.route) },
                         onOpenBodyModel = { navigateTo(Destination.BodyModelSettings.route) },
                         workoutSettings = workoutSettings
+                    )
+                }
+                composable(Destination.Me.route) {
+                    MeScreen(
+                        targets = nutritionTargets,
+                        onOpenBody = { navigateTo(Destination.BodyShape.route) },
+                        onBack = goBack,
+                        onHome = goHome,
+                        onOpenSettings = openSettings
+                    )
+                }
+                composable(Destination.BodyShape.route) {
+                    val bodyVm: BodyViewModel = viewModel(factory = BodyViewModel.factory(database.bodyDao()))
+                    BodyShapeScreen(
+                        onBack = goBack,
+                        onHome = goHome,
+                        onOpenSettings = openSettings,
+                        onLog = { site, cm, at -> bodyVm.addMeasurement(site, cm, at) }
                     )
                 }
                 composable(Destination.BodyModelSettings.route) {
@@ -775,8 +801,7 @@ fun App(deps: AppDeps, resumeSessionId: Long?, onResumeHandled: () -> Unit) {
                         onOpenCompositionHistory = { metric -> navigateTo(Destination.BodyCompositionHistory.createRoute(metric)) },
                         onBack = goBack,
                         onHome = goHome,
-                        onOpenSettings = openSettings,
-                        sex = nutritionTargets.profile.sex
+                        onOpenSettings = openSettings
                     )
                 }
                 composable(
@@ -791,8 +816,7 @@ fun App(deps: AppDeps, resumeSessionId: Long?, onResumeHandled: () -> Unit) {
                         onBack = goBack,
                         onHome = goHome,
                         onOpenSettings = openSettings,
-                        initialPage = backStackEntry.arguments.intArg("page") ?: 1,
-                        sex = nutritionTargets.profile.sex
+                        initialPage = backStackEntry.arguments.intArg("page") ?: 1
                     )
                 }
                 composable(Destination.CustomExerciseList.route) {

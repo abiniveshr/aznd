@@ -27,6 +27,7 @@ import com.ashrdev.aznd.ui.body3d.BodyView
 import com.ashrdev.aznd.ui.body3d.rememberBodyColors
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.settings.BodyModelMode
+import com.ashrdev.aznd.ui.body.shape.BodyShapeStore
 import com.ashrdev.aznd.ui.settings.PerformanceStore
 import com.ashrdev.aznd.ui.theme.Space
 
@@ -44,7 +45,7 @@ fun BodyModelPlaceholder(
     detail: String? = null,
     height: Dp = Dp.Unspecified,
     style: BodyStyle? = null,
-    shape: BodyShape = BodyShape.Default,
+    shape: BodyShape = BodyShapeStore.shape,
     onPick: ((BodyPartInfo?) -> Unit)? = null,
     fillHeight: Boolean = false,
     allowPitch: Boolean = false

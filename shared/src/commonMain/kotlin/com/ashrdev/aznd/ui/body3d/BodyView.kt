@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import com.ashrdev.aznd.ui.body3d.gpu.GpuBodyView
 import com.ashrdev.aznd.ui.body3d.gpu.rememberBodyEngine
 import com.ashrdev.aznd.ui.settings.PerformanceStore
@@ -42,23 +43,26 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
 
-/** Orbit camera of a [BodyView]: [yaw] and [pitch] in degrees, [zoom] 1 = whole body in view. */
+/** Orbit camera of a [BodyView]: [yaw] and [pitch] in degrees, [zoom] 1 = whole body in view, [focus] the height it looks at (0 the feet, 1 the top of the head). */
 @Stable
-class BodyCamera(yaw: Float = 0f, pitch: Float = 0f, zoom: Float = 1f) {
+class BodyCamera(yaw: Float = 0f, pitch: Float = 0f, zoom: Float = 1f, focus: Float = 0.5f) {
     var yaw by mutableStateOf(yaw)
     var pitch by mutableStateOf(pitch)
     var zoom by mutableStateOf(zoom)
+    var focus by mutableStateOf(focus)
 
     fun reset() {
         yaw = 0f
         pitch = 0f
         zoom = 1f
+        focus = 0.5f
     }
 
     /** Looks at the front (true) or the back (false) of the body, level. */
@@ -68,10 +72,11 @@ class BodyCamera(yaw: Float = 0f, pitch: Float = 0f, zoom: Float = 1f) {
     }
 
     /** Moves to the given view over [millis], taking the short way round for yaw. */
-    suspend fun animateTo(yaw: Float = this.yaw, pitch: Float = this.pitch, zoom: Float = this.zoom, millis: Int = 350) {
+    suspend fun animateTo(yaw: Float = this.yaw, pitch: Float = this.pitch, zoom: Float = this.zoom, focus: Float = this.focus, millis: Int = 350) {
         val startYaw = this.yaw
         val startPitch = this.pitch
         val startZoom = this.zoom
+        val startFocus = this.focus
         var dYaw = (yaw - startYaw) % 360f
         if (dYaw > 180f) dYaw -= 360f
         if (dYaw < -180f) dYaw += 360f
@@ -79,6 +84,7 @@ class BodyCamera(yaw: Float = 0f, pitch: Float = 0f, zoom: Float = 1f) {
             this.yaw = startYaw + dYaw * t
             this.pitch = startPitch + (pitch - startPitch) * t
             this.zoom = startZoom + (zoom - startZoom) * t
+            this.focus = startFocus + (focus - startFocus) * t
         }
         this.yaw = ((startYaw + dYaw) % 360f + 360f) % 360f
     }
@@ -124,7 +130,8 @@ private class BodySlot(val renderer: BodyRenderer, val body: DeformedBody, val s
  */
 @Composable
 private fun rememberBodySlot(quality: BodyQuality, shape: BodyShape, maps: Boolean, fibres: Boolean, parts: BodyParts3d): BodySlot? {
-    val slot by produceState<BodySlot?>(null, quality, shape, maps, fibres) {
+    val wanted by rememberUpdatedState(shape)
+    val slot by produceState<BodySlot?>(null, quality, maps, fibres) {
         try {
             val asset = BodyAssets.load(quality)
             var renderer = parts.renderer
@@ -144,11 +151,13 @@ private fun rememberBodySlot(quality: BodyQuality, shape: BodyShape, maps: Boole
                     if (map != null) shading = NormalMapShading(map).also { parts.shading = it }
                 }
             }
-            val body = withContext(Dispatchers.Default) {
-                if (fibres) asset.fibres
-                deformer.deform(shape)
+            snapshotFlow { wanted }.conflate().collect { next ->
+                val body = withContext(Dispatchers.Default) {
+                    if (fibres) asset.fibres
+                    deformer.deform(next)
+                }
+                value = BodySlot(renderer, body, shading)
             }
-            value = BodySlot(renderer, body, shading)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -283,7 +292,8 @@ internal fun CpuBodyView(
             with(slot.renderer) {
                 render(
                     slot.body, s, camera.yaw, camera.pitch, camera.zoom, slot.shading,
-                    pixelScale = if (ss) SUPERSAMPLE else 1f
+                    pixelScale = if (ss) SUPERSAMPLE else 1f,
+                    focus = camera.focus
                 )
             }
             if (slot === main) {
@@ -340,7 +350,7 @@ internal fun Modifier.bodyGestures(
                     val now = down.uptimeMillis
                     if (now - lastTapTime < DOUBLE_TAP_MS && (down.position - lastTapPos).getDistance() < slop * 4) {
                         lastTapTime = 0L
-                        scope.launch { camera.animateTo(0f, 0f, 1f) }
+                        scope.launch { camera.animateTo(0f, 0f, 1f, 0.5f) }
                     } else {
                         lastTapTime = now
                         lastTapPos = down.position

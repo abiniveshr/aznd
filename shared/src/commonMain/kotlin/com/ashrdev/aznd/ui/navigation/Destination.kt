@@ -50,6 +50,7 @@ import com.ashrdev.aznd.ui.body.CompositionMetric
  *   Presets page: a preset -- the Use screen at once (empty cards to fill; its Share -- Export); top bar Edit -- FlexSettings
  * Settings -> Flex (FlexSettings, pager: Presets | Styles): make and edit presets and styles; a preset's menu has Use preset
  * (the same Use screen) and Assign (the screens whose Share lists it). Back from either Flex screen returns to the screen it was opened from.
+ * Settings -> Me -> Body (pager: Muscle | Body | Fat): the figure every body model in the app shows.
  * Settings -> Appearance opens from the pull-up bar on every screen.
  * Manage data (Delete | Export | Import) opens from the pull-up bar on every screen: from Home,
  * Settings and Appearance it lists all data, from a screen inside an app it is pre-filtered to
@@ -141,6 +142,8 @@ sealed class Destination(val route: String) {
     object DashboardSettings : Destination("dashboard_settings")
     object Performance : Destination("performance")
     object BodyModelSettings : Destination("body_model_settings")
+    object Me : Destination("me")
+    object BodyShape : Destination("body_shape")
     // Edit mode for one dashboard page. [widget]: open its options on the Tuning page
     // (ADD_WIDGET: open the add-widget picker there); -1 opens on the live tiling.
     object DashboardEdit : Destination("dashboard_edit/{presetId}?widget={widget}") {

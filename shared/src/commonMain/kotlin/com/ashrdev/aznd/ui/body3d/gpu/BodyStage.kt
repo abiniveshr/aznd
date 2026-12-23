@@ -32,9 +32,9 @@ internal class BodyViewFrame(
         /**
          * The orbit camera of the body view: [yaw] and [pitch] in degrees (yaw 0 looks at the front, positive pitch looks
          * from above), [zoom] 1 fits the whole body of [bbox] (minX, minY, minZ, maxX, maxY, maxZ) into a view of
-         * [width] x [height].
+         * [width] x [height]. [focus] is the height it looks at, as a share of the body.
          */
-        fun of(bbox: FloatArray, yaw: Float, pitch: Float, zoom: Float, width: Float, height: Float): BodyViewFrame {
+        fun of(bbox: FloatArray, yaw: Float, pitch: Float, zoom: Float, width: Float, height: Float, focus: Float = 0.5f): BodyViewFrame {
             val bodyH = bbox[5] - bbox[2]
             val bodyW = max(bbox[3] - bbox[0], bbox[4] - bbox[1])
             val tanHalf = tan(FOV_DEG * 0.5 * PI / 180.0).toFloat()
@@ -42,7 +42,7 @@ internal class BodyViewFrame(
             val h = max(height, 1f)
             val visibleH = max(bodyH * FIT_PAD, bodyW * FIT_PAD * h / w) / zoom.coerceAtLeast(0.05f)
             val dist = visibleH * 0.5f / tanHalf
-            val target = floatArrayOf((bbox[0] + bbox[3]) * 0.5f, (bbox[1] + bbox[4]) * 0.5f, (bbox[2] + bbox[5]) * 0.5f)
+            val target = floatArrayOf((bbox[0] + bbox[3]) * 0.5f, (bbox[1] + bbox[4]) * 0.5f, bbox[2] + (bbox[5] - bbox[2]) * focus)
             val yr = yaw * (PI / 180.0).toFloat()
             val pr = pitch * (PI / 180.0).toFloat()
             val away = floatArrayOf(-sin(yr) * cos(pr), -cos(yr) * cos(pr), sin(pr))

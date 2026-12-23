@@ -38,14 +38,11 @@ import com.ashrdev.aznd.domain.GraphRange
 import com.ashrdev.aznd.domain.GraphStyle
 import com.ashrdev.aznd.domain.GraphWindow
 import com.ashrdev.aznd.domain.body.MeasurementSite
-import com.ashrdev.aznd.domain.nutrition.Sex
-import com.ashrdev.aznd.ui.settings.PerformanceStore
 import com.ashrdev.aznd.domain.workout.Muscle
 import com.ashrdev.aznd.domain.workout.displayName
 import com.ashrdev.aznd.platform.nowMillis
 import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.body3d.BodyPartInfo
-import com.ashrdev.aznd.ui.body3d.BodyShape
 import com.ashrdev.aznd.ui.common.BodyModelPlaceholder
 import com.ashrdev.aznd.ui.common.BodyModelSplit
 import com.ashrdev.aznd.ui.common.ScreenScaffold
@@ -81,8 +78,7 @@ fun BodyScreen(
     onBack: () -> Unit,
     onHome: () -> Unit,
     onOpenSettings: () -> Unit,
-    initialPage: Int = PAGE_STRENGTH,
-    sex: Sex? = null
+    initialPage: Int = PAGE_STRENGTH
 ) {
     val weights by viewModel.weights.collectAsState()
     val all by viewModel.measurements.collectAsState()
@@ -126,7 +122,6 @@ fun BodyScreen(
                     all = all,
                     range = range,
                     bottomPadding = modelPageBottom,
-                    sex = sex,
                     onLog = { site, cm, at -> viewModel.addMeasurement(site, cm, at) },
                     onDelete = { measurementToDelete = it }
                 )
@@ -207,7 +202,6 @@ private fun MeasurePage(
     all: List<BodyMeasurement>?,
     range: GraphRange,
     bottomPadding: Dp,
-    sex: Sex?,
     onLog: (MeasurementSite, Double, Long) -> Unit,
     onDelete: (BodyMeasurement) -> Unit
 ) {
@@ -227,16 +221,6 @@ private fun MeasurePage(
         }
     }
 
-    val match = PerformanceStore.matchMeasurements
-    val shape = remember(all, sex, match) {
-        if (!match) return@remember BodyShape.forSex(if (sex == Sex.FEMALE) 1f else 0f)
-        val latestBySite = HashMap<MeasurementSite, Double>()
-        all?.forEach { e ->
-            val s = MeasurementSite.fromName(e.site) ?: return@forEach
-            if (s != MeasurementSite.BODY_FAT && s !in latestBySite) latestBySite[s] = e.valueCm
-        }
-        BodyShape.fromMeasurements(sex, latestBySite)
-    }
     val detail = "${site.label}: ${latest?.let { "${GraphWindow.formatValue(it.valueCm)} ${site.unit}" } ?: "not logged yet"}"
 
     BodyModelSplit(
@@ -245,7 +229,6 @@ private fun MeasurePage(
             BodyModelPlaceholder(
                 title = "Measurements",
                 detail = detail,
-                shape = shape,
                 fillHeight = inSidePane,
                 allowPitch = inSidePane
             )
@@ -257,7 +240,7 @@ private fun MeasurePage(
             verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
             if (!modelShown) {
-                item(key = "model") { BodyModelPlaceholder(title = "Measurements", detail = detail, shape = shape) }
+                item(key = "model") { BodyModelPlaceholder(title = "Measurements", detail = detail) }
             }
             item(key = "regions") { RegionDropdownGrid(regions) }
             measurementSection(

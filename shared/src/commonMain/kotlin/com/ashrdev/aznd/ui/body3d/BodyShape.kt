@@ -66,37 +66,48 @@ data class BodyShape(
             val s = if (sex == Sex.FEMALE) 1f else 0f
             // a tape goes round bone and muscle: what a broader skeleton already explains is not muscle
             val bones = SkeletonGirths(skeleton)
-            fun ratio(site: MeasurementSite, male: Double, female: Double): Float {
-                val value = latest[site] ?: return 1f
-                val ref = male + (female - male) * s
-                return (value / ref).toFloat().coerceAtLeast(0.05f)
-            }
-            val bicep = MeasurementSite.BICEP_LEFT to MeasurementSite.BICEP_RIGHT
-            fun pair(left: MeasurementSite, right: MeasurementSite, male: Double, female: Double) =
-                ratio(left, male, female) to ratio(right, male, female)
-            val arm = pair(bicep.first, bicep.second, 33.0, 28.0)
-            val fore = pair(MeasurementSite.FOREARM_LEFT, MeasurementSite.FOREARM_RIGHT, 28.0, 24.0)
-            val thigh = pair(MeasurementSite.THIGH_LEFT, MeasurementSite.THIGH_RIGHT, 56.0, 56.0)
-            val calf = pair(MeasurementSite.CALF_LEFT, MeasurementSite.CALF_RIGHT, 38.0, 36.0)
+            fun ratio(site: MeasurementSite): Float = ((latest[site] ?: return 1f) / BodyReference.cm(site, s)).toFloat().coerceAtLeast(0.05f)
             return BodyProportions.follow(BodyShape(
                 sex = s,
-                height = BodyPresets.blend(s).height * ratio(MeasurementSite.HEIGHT, 175.0, 163.0),
-                shoulderWidth = ratio(MeasurementSite.SHOULDERS, 118.0, 104.0),
-                chestGirth = ratio(MeasurementSite.CHEST, 100.0, 90.0) / bones.chest,
-                waistGirth = ratio(MeasurementSite.WAIST, 86.0, 72.0) / bones.waist,
-                hipGirth = ratio(MeasurementSite.HIPS, 98.0, 100.0) / bones.hips,
-                neckGirth = ratio(MeasurementSite.NECK, 38.0, 32.0),
-                upperArmGirthL = arm.first / bones.arm(true),
-                upperArmGirthR = arm.second / bones.arm(false),
-                forearmGirthL = fore.first / bones.forearm(true),
-                forearmGirthR = fore.second / bones.forearm(false),
-                thighGirthL = thigh.first / bones.thigh(true),
-                thighGirthR = thigh.second / bones.thigh(false),
-                calfGirthL = calf.first / bones.calf(true),
-                calfGirthR = calf.second / bones.calf(false),
+                height = BodyPresets.blend(s).height * ratio(MeasurementSite.HEIGHT),
+                shoulderWidth = ratio(MeasurementSite.SHOULDERS),
+                chestGirth = ratio(MeasurementSite.CHEST) / bones.chest,
+                waistGirth = ratio(MeasurementSite.WAIST) / bones.waist,
+                hipGirth = ratio(MeasurementSite.HIPS) / bones.hips,
+                neckGirth = ratio(MeasurementSite.NECK),
+                upperArmGirthL = ratio(MeasurementSite.BICEP_LEFT) / bones.arm(true),
+                upperArmGirthR = ratio(MeasurementSite.BICEP_RIGHT) / bones.arm(false),
+                forearmGirthL = ratio(MeasurementSite.FOREARM_LEFT) / bones.forearm(true),
+                forearmGirthR = ratio(MeasurementSite.FOREARM_RIGHT) / bones.forearm(false),
+                thighGirthL = ratio(MeasurementSite.THIGH_LEFT) / bones.thigh(true),
+                thighGirthR = ratio(MeasurementSite.THIGH_RIGHT) / bones.thigh(false),
+                calfGirthL = ratio(MeasurementSite.CALF_LEFT) / bones.calf(true),
+                calfGirthR = ratio(MeasurementSite.CALF_RIGHT) / bones.calf(false),
                 skeleton = skeleton
             ))
         }
+    }
+}
+
+/** The tape values (centimetres) of the resting model of each sex: a body with these measurements is the model as it is. */
+object BodyReference {
+    private val male = mapOf(
+        MeasurementSite.HEIGHT to 175.0, MeasurementSite.NECK to 38.0, MeasurementSite.SHOULDERS to 118.0, MeasurementSite.CHEST to 100.0,
+        MeasurementSite.WAIST to 86.0, MeasurementSite.HIPS to 98.0, MeasurementSite.BICEP_LEFT to 33.0, MeasurementSite.BICEP_RIGHT to 33.0,
+        MeasurementSite.FOREARM_LEFT to 28.0, MeasurementSite.FOREARM_RIGHT to 28.0, MeasurementSite.THIGH_LEFT to 56.0,
+        MeasurementSite.THIGH_RIGHT to 56.0, MeasurementSite.CALF_LEFT to 38.0, MeasurementSite.CALF_RIGHT to 38.0
+    )
+    private val female = mapOf(
+        MeasurementSite.HEIGHT to 163.0, MeasurementSite.NECK to 32.0, MeasurementSite.SHOULDERS to 104.0, MeasurementSite.CHEST to 90.0,
+        MeasurementSite.WAIST to 72.0, MeasurementSite.HIPS to 100.0, MeasurementSite.BICEP_LEFT to 28.0, MeasurementSite.BICEP_RIGHT to 28.0,
+        MeasurementSite.FOREARM_LEFT to 24.0, MeasurementSite.FOREARM_RIGHT to 24.0, MeasurementSite.THIGH_LEFT to 56.0,
+        MeasurementSite.THIGH_RIGHT to 56.0, MeasurementSite.CALF_LEFT to 36.0, MeasurementSite.CALF_RIGHT to 36.0
+    )
+
+    /** [sex] 0 male .. 1 female. Body fat is no tape value and has none. */
+    fun cm(site: MeasurementSite, sex: Float): Double {
+        val m = male[site] ?: return 1.0
+        return m + ((female[site] ?: m) - m) * sex
     }
 }
 
@@ -124,8 +135,8 @@ object BodyPresets {
     val male = BodyPreset(
         height = 1.75f,
         muscularity = 0.5f,
-        shoulderLength = 1.05f,
-        shoulderOffset = 0.01f,
+        shoulderLength = 1.0f,
+        shoulderOffset = 0f,
         chestGirth = 1.0f,
         lumbarGirth = 0.97f,
         pelvisX = 0.98f,

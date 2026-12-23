@@ -118,19 +118,19 @@ internal class FilamentBodyRenderer(private val bytes: BodyMaterialBytes) {
     }
 
     /** Where the camera stands for the current body, or null before one is shown. */
-    fun viewFrame(yaw: Float, pitch: Float, zoom: Float, width: Float, height: Float): BodyViewFrame? {
+    fun viewFrame(yaw: Float, pitch: Float, zoom: Float, width: Float, height: Float, focus: Float): BodyViewFrame? {
         val b = frame?.body ?: return null
-        return BodyViewFrame.of(b.bbox, yaw, pitch, zoom, width, height)
+        return BodyViewFrame.of(b.bbox, yaw, pitch, zoom, width, height, focus)
     }
 
     /** Aims the lights for [frame] and returns nothing else; called whenever the camera moves. */
     fun aim(frame: BodyViewFrame) = stage.aim(frame)
 
     /** The parts under pixel ([x], [y]), front-most first. */
-    fun pickAll(x: Float, y: Float, width: Float, height: Float, yaw: Float, pitch: Float, zoom: Float): List<BodyPartInfo> {
+    fun pickAll(x: Float, y: Float, width: Float, height: Float, yaw: Float, pitch: Float, zoom: Float, focus: Float): List<BodyPartInfo> {
         val b = frame?.body ?: return emptyList()
         val style = resolved ?: return emptyList()
-        val view = BodyViewFrame.of(b.bbox, yaw, pitch, zoom, width, height)
+        val view = BodyViewFrame.of(b.bbox, yaw, pitch, zoom, width, height, focus)
         return picker?.pickAll(b, view, x, y, width, height) { style.pickable(it) }.orEmpty()
     }
 }

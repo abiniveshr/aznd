@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
@@ -43,6 +44,7 @@ import io.github.erkko68.filament.compose.scene.rememberCameraState
 import io.github.erkko68.filament.compose.scene.CameraState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 /** One level of detail, shaped, with everything the GPU needs worked out off the main thread. */
@@ -54,14 +56,18 @@ private class GpuParts {
 
 @Composable
 private fun rememberGpuSlot(quality: BodyQuality, shape: BodyShape, maps: Boolean, parts: GpuParts, onFailure: () -> Unit): GpuSlot? {
-    val slot by produceState<GpuSlot?>(null, quality, shape, maps) {
+    // Shapes come faster than they can be worked out while a slider moves: each one is finished, then the newest is taken next.
+    val wanted by rememberUpdatedState(shape)
+    val slot by produceState<GpuSlot?>(null, quality, maps) {
         try {
             val asset = BodyAssets.load(quality)
             val deformer = parts.deformer ?: BodyDeformer(asset).also { parts.deformer = it }
             val mapLod = quality.mapLod
             val image = if (maps && asset.uv != null && mapLod != null && !BodyGpuEngine.hasNormalMap(mapLod)) BodyAssets.decodeNormalMap(mapLod) else null
-            val frame = withContext(Dispatchers.Default) { BodyGpuFrame.build(deformer.deform(shape)) }
-            value = GpuSlot(frame, mapLod ?: -1, image)
+            snapshotFlow { wanted }.conflate().collect { next ->
+                val frame = withContext(Dispatchers.Default) { BodyGpuFrame.build(deformer.deform(next)) }
+                value = GpuSlot(frame, mapLod ?: -1, image)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -118,7 +124,7 @@ internal fun GpuBodyView(
     val loaded = bytes
     val renderer = remember(loaded, engine) { loaded?.let { FilamentBodyRenderer(it) } }
     val input = Modifier.bodyGestures(camera, allowPitch, interactive, { gate.keep(scope) }, { gate.keep(scope) }) { position ->
-        val hits = renderer?.pickAll(position.x, position.y, boxSize.width.toFloat(), boxSize.height.toFloat(), camera.yaw, camera.pitch, camera.zoom).orEmpty()
+        val hits = renderer?.pickAll(position.x, position.y, boxSize.width.toFloat(), boxSize.height.toFloat(), camera.yaw, camera.pitch, camera.zoom, camera.focus).orEmpty()
         if (hits.size > 1) {
             chooser = position to hits
         } else {
@@ -181,9 +187,10 @@ private fun CameraSync(
     val yaw = camera.yaw
     val pitch = camera.pitch
     val zoom = camera.zoom
+    val focus = camera.focus
     SideEffect {
         if (revision < 0) return@SideEffect
-        val frame = renderer.viewFrame(yaw, pitch, zoom, size.width.toFloat(), size.height.toFloat()) ?: return@SideEffect
+        val frame = renderer.viewFrame(yaw, pitch, zoom, size.width.toFloat(), size.height.toFloat(), focus) ?: return@SideEffect
         val eye = FloatArray(3)
         val target = FloatArray(3)
         toWorld(eye, 0, frame.eye[0], frame.eye[1], frame.eye[2])

@@ -72,6 +72,7 @@ class BodyRenderer(private val asset: BodyAsset) {
     private var lastYaw = 0f
     private var lastPitch = 0f
     private var lastZoom = 1f
+    private var lastFocus = 0.5f
     private var lastWidth = 0f
     private var lastHeight = 0f
     private var lastResolved: ResolvedBodyStyle? = null
@@ -240,8 +241,10 @@ class BodyRenderer(private val asset: BodyAsset) {
         pitch: Float,
         zoom: Float,
         shading: NormalMapShading? = null,
-        pixelScale: Float = 1f
+        pixelScale: Float = 1f,
+        focus: Float = 0.5f
     ) {
+        lastFocus = focus
         if (body.asset !== asset) return
         val shaded = if (shading != null && style.look == null && asset.uv != null && normalMapShadingSupported()) shading else null
         val started = TimeSource.Monotonic.markNow()
@@ -406,7 +409,7 @@ class BodyRenderer(private val asset: BodyAsset) {
         val focal = height * 0.5f / tanHalf
         val cx = (bb[0] + bb[3]) * 0.5f
         val cy = (bb[1] + bb[4]) * 0.5f
-        val cz = (bb[2] + bb[5]) * 0.5f
+        val cz = bb[2] + (bb[5] - bb[2]) * lastFocus
         val yr = yaw * (PI / 180.0).toFloat()
         val pr = pitch * (PI / 180.0).toFloat()
         val cyaw = cos(yr)

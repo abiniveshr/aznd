@@ -15,6 +15,7 @@ import com.ashrdev.aznd.data.manage.DataRegistry
 import com.ashrdev.aznd.data.manage.create
 import com.ashrdev.aznd.data.manage.DataTransfer
 import com.ashrdev.aznd.ui.dashboard.DashboardStore
+import com.ashrdev.aznd.ui.body.shape.BodyShapeStore
 import com.ashrdev.aznd.ui.settings.PerformanceStore
 import com.ashrdev.aznd.data.workout.TrainingRepository
 import com.ashrdev.aznd.data.workout.WorkoutSettingsStore
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) readResumeIntent(intent)
         enableEdgeToEdge()
         PerformanceStore.init(settingsFactory)
+        BodyShapeStore.init(settingsFactory)
         ThemeStore.init(this)
         val database = AppDatabase.getInstance(this)
         val dao = database.workoutDao()

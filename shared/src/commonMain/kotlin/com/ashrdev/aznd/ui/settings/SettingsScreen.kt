@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onHome: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMe: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenDashboard: () -> Unit,
     onOpenFlex: () -> Unit,
@@ -57,6 +59,12 @@ fun SettingsScreen(
                 .padding(start = Space.lg, end = Space.lg, top = Space.lg, bottom = padding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(Space.lg)
         ) {
+            SettingsRow(
+                icon = Icons.Default.Person,
+                title = "Me",
+                subtitle = "Your body and how the model shows it",
+                onClick = onOpenMe
+            )
             SettingsRow(
                 icon = Icons.Default.Palette,
                 title = "Appearance",
@@ -93,7 +101,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
