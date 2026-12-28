@@ -1,0 +1,146 @@
+material {
+    name : BodyLayerFade,
+    shadingModel : lit,
+    blending : fade,
+    culling : back,
+    transparency : twoPassesOneSide,
+    specularAntiAliasing : true,
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    requires : [ custom0, custom1, uv0, uv1 ],
+    flipUV : false,
+    variables : [ cover, place ],
+    parameters : [
+        { type : float3, name : baseColor },
+        { type : float3, name : underColor },
+        { type : float3, name : clothColor },
+        { type : float, name : alpha },
+        { type : float, name : lobed },
+        { type : float, name : roughness }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        // how far from the edge of the fabric, whether it is an eye, the thickness of the layer, whether it is fabric
+        float4 c = getCustom0();
+        material.cover = float4(c.x, c.z, c.w, c.y);
+        material.place = float4(getCustom1().xyz, 0.0);
+    }
+}
+
+fragment {
+    #define LOBE 7.0
+    #define FURROW 0.60
+    #define EDGE 0.45
+
+    highp float hash1(highp float3 p) {
+        p = fract(p * float3(0.1031, 0.1030, 0.0973));
+        p += dot(p, p.yxz + 33.33);
+        return fract((p.x + p.y) * p.z);
+    }
+
+    // rounded lobes: the distance to the middle of the nearest one, with a soft seam to the next
+    highp float lobes(highp float3 p) {
+        highp float3 i = floor(p);
+        highp float3 f = p - i;
+        highp float near = 0.0;
+        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+            highp float3 o = float3(float(x), float(y), float(z));
+            highp float3 c = o + 0.15 + 0.7 * float3(hash1(i + o), hash1(i + o + 19.7), hash1(i + o + 47.3)) - f;
+            near += exp(-7.0 * dot(c, c));
+        }
+        return clamp(-log(near) / 7.0, 0.0, 1.0);
+    }
+
+    // slope along the surface of a value given per fragment
+    highp float3 slope(highp float h, highp float3 up) {
+        highp float3 px = dFdx(getWorldPosition()), py = dFdy(getWorldPosition());
+        highp float3 r1 = cross(py, up), r2 = cross(up, px);
+        highp float det = dot(px, r1);
+        det = det < 0.0 ? min(det, -1e-12) : max(det, 1e-12);
+        return (dFdx(h) * r1 + dFdy(h) * r2) / det;
+    }
+    // furrows between muscles and the edges of their tendons: the slope of the surface there (along it, per metre) and in w how deep in a furrow this is
+    highp float4 lines(highp float4 at, highp float3 up, float mm) {
+        highp float4 sum = float4(0.0);
+        // the floor of the furrow is round, and no finer than what a pixel can show
+        float round = max(0.0060, 0.0015 * mm);
+        if (at.y > 0.004) {
+            highp float3 g = slope(at.x, up);
+            // the distance grows as fast as one walks; where the lines of three muscles meet it leaps or folds, and no line is there
+            float l = length(g);
+            float real = (1.0 - smoothstep(1.2, 1.7, l)) * smoothstep(0.35, 0.8, l) * at.y;
+            highp float x = at.x / 0.013;
+            // both bellies curve down to it from far out
+            sum += float4(g * (exp(-x * x) * real * FURROW * at.x / sqrt(at.x * at.x + round * round)), exp(-0.5 * at.x * at.x / (round * round)) * real);
+        }
+        if (at.w > 0.004) {
+            highp float3 g = slope(at.z, up);
+            float l = length(g);
+            float real = (1.0 - smoothstep(1.2, 1.7, l)) * smoothstep(0.35, 0.8, l) * at.w;
+            // the belly stands above its tendon and comes down to it, the tendon is flat
+            highp float x = at.z / (at.z < 0.0 ? 0.012 : 0.0042);
+            float side = 0.5 - 0.5 * at.z / sqrt(at.z * at.z + round * round);
+            sum += float4(-g * (exp(-x * x) * real * side * EDGE), 0.3 * exp(-0.5 * at.z * at.z / (round * round)) * real);
+        }
+        return sum;
+    }
+
+    void material(inout MaterialInputs material) {
+        float cloth = step(0.5, variable_cover.w);
+        float eye = step(0.5, variable_cover.y);
+        // where the layer is thin the red below shows through it
+        float deep = smoothstep(0.5, 6.0, variable_cover.z * 1000.0);
+        float3 colour = mix(materialParams.underColor, materialParams.baseColor, 0.6 + 0.4 * deep);
+        highp float3 up = normalize(getWorldGeometricNormalVector());
+        highp float4 line = float4(0.0);
+        if (cloth < 0.5 && eye < 0.5) line = lines(float4(getUV0(), getUV1()), up, length(fwidth(variable_place.xyz)) * 1000.0);
+        highp float3 lean = -line.xyz;
+        colour *= 1.0 - 0.05 * min(line.w, 1.0);
+        if (materialParams.lobed > 0.5) {
+            highp float3 p = variable_place.xyz * (1000.0 / LOBE);
+            highp float wide = length(fwidth(p));
+            float seen = (1.0 - smoothstep(0.09, 0.28, wide)) * (1.0 - cloth) * (1.0 - eye) * (0.3 + 0.7 * deep);
+            if (seen > 0.01) {
+                highp float h = lobes(p);
+                highp float hx = dFdx(h);
+                highp float hy = dFdy(h);
+                highp float3 px = dFdx(getWorldPosition()) * (1000.0 / LOBE);
+                highp float3 py = dFdy(getWorldPosition()) * (1000.0 / LOBE);
+                highp float3 r1 = cross(py, up);
+                highp float3 r2 = cross(up, px);
+                highp float area = dot(px, r1);
+                area = area < 0.0 ? min(area, -1e-4) : max(area, 1e-4);
+                highp float3 tilt = (hx * r1 + hy * r2) / area * (0.45 * seen);
+                tilt *= min(1.0, 0.6 / max(length(tilt), 1e-3));
+                lean += tilt;
+                colour *= 1.0 - 0.22 * seen * smoothstep(0.12, 0.45, h);
+            }
+        }
+        mat3 frame = getWorldTangentFrame();
+        float3 nb = normalize(up + lean - up * dot(up, lean));
+        material.normal = normalize(float3(dot(frame[0], nb), dot(frame[1], nb), dot(frame[2], nb)));
+        // two lines of stitches along every hem
+        highp float hem = variable_cover.x * 1000.0;
+        highp float soft = max(fwidth(hem), 0.05);
+        float seam = (1.0 - smoothstep(0.35, 0.35 + soft, abs(hem - 9.0))) + (1.0 - smoothstep(0.35, 0.35 + soft, abs(hem - 12.0)));
+        seam *= (1.0 - smoothstep(0.8, 2.5, soft)) * smoothstep(0.5, 0.75, length(slope(variable_cover.x, up))) * (1.0 - smoothstep(1.358, 1.374, variable_place.z));
+        colour = mix(colour, materialParams.clothColor * (1.0 - 0.45 * seam), cloth);
+        // an eye looks ahead: its iris and pupil lie round the point furthest in front
+        highp float3 q = variable_place.xyz;
+        highp float off = length(float2(abs(q.x) - 0.0325, q.z - 1.5925)) * 1000.0;
+        float3 ball = mix(float3(0.82, 0.80, 0.77), float3(0.20, 0.12, 0.07), 1.0 - smoothstep(5.2, 5.9, off));
+        ball = mix(ball, float3(0.01), 1.0 - smoothstep(1.9, 2.4, off));
+        colour = mix(colour, ball, eye * step(q.y, -0.066));
+        colour = mix(colour, float3(0.82, 0.80, 0.77), eye * (1.0 - step(q.y, -0.066)));
+        prepareMaterial(material);
+        // a clear layer is seen most where one looks along it
+        float facing = abs(dot(normalize(getWorldGeometricNormalVector()), normalize(getWorldViewVector())));
+        float rim = 1.0 - clamp(facing, 0.0, 1.0);
+        float a = mix(materialParams.alpha * (0.35 + 0.65 * deep) + 0.5 * rim * rim * deep, 0.92, cloth);
+        a = clamp(a, 0.0, 1.0);
+        material.baseColor = float4(colour * a, a);
+        material.roughness = mix(materialParams.roughness, 0.85, cloth);
+        material.metallic = 0.0;
+    }
+}

@@ -1,0 +1,32 @@
+material {
+    name : BodyGear,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none,
+    variantFilter : [ skinning, shadowReceiver, fog, vsm, ssr, stereo ],
+    requires : [ custom0, color ],
+    variables : [ up ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.up = float4(getCustom0().xyz, 1.0);
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float3 n = normalize(variable_up.xyz);
+        float3 v = normalize(getWorldViewVector());
+        // the lights of the body: a key from the upper left of the viewer, a dim one from the other side
+        mat3 view = mat3(getWorldFromViewMatrix());
+        float3 key = normalize(view * float3(-0.64, 0.60, 0.48));
+        float3 fill = normalize(view * float3(0.70, -0.10, 0.40));
+        float4 c = getColor();                                  // alpha: how much of a metal it is
+        float gloss = pow(clamp(dot(n, normalize(key + v)), 0.001, 1.0), mix(18.0, 70.0, c.a));
+        float edge = 1.0 - clamp(dot(n, v), 0.0, 1.0);
+        edge = edge * edge * edge;
+        float3 lit = c.rgb * (0.20 + 0.10 * n.y + 0.85 * max(dot(n, key), 0.0) + 0.18 * max(dot(n, fill), 0.0));
+        lit += mix(float3(0.06), c.rgb * 1.3, c.a) * gloss + float3(0.05) * edge;
+        material.baseColor = float4(lit, 1.0);
+    }
+}

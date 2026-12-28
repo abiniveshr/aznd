@@ -73,6 +73,7 @@ class BodyRenderer(private val asset: BodyAsset) {
     private var lastPitch = 0f
     private var lastZoom = 1f
     private var lastFocus = 0.5f
+    private var lastPan = 0f
     private var lastWidth = 0f
     private var lastHeight = 0f
     private var lastResolved: ResolvedBodyStyle? = null
@@ -117,7 +118,7 @@ class BodyRenderer(private val asset: BodyAsset) {
             var a = ps.alpha * ps.color.alpha
             val wire = ps.wireframe
             when (look) {
-                BodyRenderMode.SOLID -> {
+                BodyRenderMode.SOLID, BodyRenderMode.TEXTURED -> {
                     fill[i] = !wire
                     edges[i] = wire
                 }
@@ -242,9 +243,11 @@ class BodyRenderer(private val asset: BodyAsset) {
         zoom: Float,
         shading: NormalMapShading? = null,
         pixelScale: Float = 1f,
-        focus: Float = 0.5f
+        focus: Float = 0.5f,
+        pan: Float = 0f
     ) {
         lastFocus = focus
+        lastPan = pan
         if (body.asset !== asset) return
         val shaded = if (shading != null && style.look == null && asset.uv != null && normalMapShadingSupported()) shading else null
         val started = TimeSource.Monotonic.markNow()
@@ -407,10 +410,10 @@ class BodyRenderer(private val asset: BodyAsset) {
         val visibleH = max(bodyH * FIT_PAD, bodyW * FIT_PAD * height / width) / zoom.coerceAtLeast(0.05f)
         val dist = visibleH * 0.5f / tanHalf
         val focal = height * 0.5f / tanHalf
-        val cx = (bb[0] + bb[3]) * 0.5f
-        val cy = (bb[1] + bb[4]) * 0.5f
-        val cz = bb[2] + (bb[5] - bb[2]) * lastFocus
         val yr = yaw * (PI / 180.0).toFloat()
+        val cx = (bb[0] + bb[3]) * 0.5f + cos(yr) * lastPan * bodyH
+        val cy = (bb[1] + bb[4]) * 0.5f - sin(yr) * lastPan * bodyH
+        val cz = bb[2] + (bb[5] - bb[2]) * lastFocus
         val pr = pitch * (PI / 180.0).toFloat()
         val cyaw = cos(yr)
         val syaw = sin(yr)

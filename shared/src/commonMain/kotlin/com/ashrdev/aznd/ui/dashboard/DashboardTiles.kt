@@ -55,7 +55,10 @@ import com.ashrdev.aznd.domain.GraphMode
 import com.ashrdev.aznd.domain.GraphPoint
 import com.ashrdev.aznd.domain.GraphStyle
 import com.ashrdev.aznd.domain.GraphWindow
-import com.ashrdev.aznd.ui.common.BodyFigure
+import com.ashrdev.aznd.ui.body3d.BodyFace
+import com.ashrdev.aznd.ui.body3d.BodyPicture
+import com.ashrdev.aznd.ui.body3d.BodyStyles
+import com.ashrdev.aznd.ui.body3d.rememberBodyColors
 import com.ashrdev.aznd.ui.common.compareColors
 import com.ashrdev.aznd.ui.common.rememberGraphRangeState
 import com.ashrdev.aznd.ui.nutrition.GaugeArc
@@ -593,21 +596,17 @@ private fun ModelTile(model: DashModel, cell: DashCell, page: Float) {
     val k = pictureScale(page, min(cell.w / 180f, cell.h / 220f))
     val pad = (M.PAD * k).dp
     val wide = cell.w / cell.h.coerceAtLeast(1f) > 0.95f
+    val style = BodyStyles.groups(rememberBodyColors())
     if (wide) {
-        Row(Modifier.fillMaxSize().padding(pad), verticalAlignment = Alignment.CenterVertically) {
-            BodyFigure(Modifier.fillMaxHeight().aspectRatio(0.5f))
-            Spacer(Modifier.width((M.PAD * k).dp))
-            Column(Modifier.weight(1f)) {
-                Line(model.label, M.NAME, k, weight = FontWeight.SemiBold)
-                Line("3D model coming soon", M.SMALL, k, color = muted())
-            }
+        Row(Modifier.fillMaxSize().padding(pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((M.PAD * k).dp)) {
+            for (face in BodyFace.entries) BodyPicture(style, face)
+            Line(model.label, M.NAME, k, weight = FontWeight.SemiBold)
         }
     } else {
         Column(Modifier.fillMaxSize().padding(pad), horizontalAlignment = Alignment.CenterHorizontally) {
-            BodyFigure(Modifier.weight(1f).aspectRatio(0.5f))
+            BodyPicture(style, BodyFace.FRONT, Modifier.weight(1f))
             Spacer(Modifier.height((6f * k).dp))
             Line(model.label, M.NAME, k, weight = FontWeight.SemiBold)
-            Line("3D model coming soon", M.SMALL, k, color = muted())
         }
     }
 }

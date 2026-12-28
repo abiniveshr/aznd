@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.ui.body3d.BodyFace
 import com.ashrdev.aznd.ui.body3d.BodyPartInfo
+import com.ashrdev.aznd.ui.body3d.BodyPicture
 import com.ashrdev.aznd.ui.body3d.BodyShape
 import com.ashrdev.aznd.ui.body3d.BodyStyle
 import com.ashrdev.aznd.ui.body3d.BodyStyles
@@ -34,7 +36,7 @@ import com.ashrdev.aznd.ui.theme.Space
 /**
  * The body model card every body screen goes through. With the Performance setting on 3D it shows a [BodyView]
  * (drawn in [style], shaped by [shape]; a tap on a part reports it through [onPick]) above [title] and [detail];
- * with 2D it shows the flat figure beside them. [height] is the model's height (320dp in 3D, 150dp in 2D by default).
+ * with 2D it shows front and back of the flat figure in the same [style]. [height] is the model's height (320dp in 3D, 260dp in 2D by default).
  * [fillHeight] makes the 3D view take all the height the card is given, for a side pane, and [allowPitch] lets it tilt
  * up and down: leave it off inside a scrolling list, where a vertical drag has to scroll.
  */
@@ -77,50 +79,19 @@ fun BodyModelPlaceholder(
         }
         return
     }
-    val figure = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val flat = style ?: BodyStyles.groups(rememberBodyColors())
     Card(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Space.lg),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            BodyFigure(
-                modifier = Modifier
-                    .height(if (height == Dp.Unspecified) 150.dp else height)
-                    .aspectRatio(0.5f),
-                color = figure
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Space.sm)
+        Column(Modifier.fillMaxWidth().padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Row(
+                Modifier.fillMaxWidth().then(if (fillHeight) Modifier.weight(1f) else Modifier.height(if (height == Dp.Unspecified) 260.dp else height)),
+                horizontalArrangement = Arrangement.spacedBy(Space.lg, Alignment.CenterHorizontally)
             ) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                if (detail != null) {
-                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                }
+                for (face in BodyFace.entries) BodyPicture(flat, face, onPick = onPick)
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
-    }
-}
-
-@Composable
-fun BodyFigure(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)) {
-    val figure = color
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val cx = w / 2f
-        // head
-        drawCircle(figure, radius = w * 0.14f, center = Offset(cx, h * 0.08f))
-        // torso
-        drawLine(figure, Offset(cx, h * 0.22f), Offset(cx, h * 0.52f), strokeWidth = w * 0.4f, cap = StrokeCap.Round)
-        // arms
-        drawLine(figure, Offset(w * 0.17f, h * 0.24f), Offset(w * 0.07f, h * 0.55f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
-        drawLine(figure, Offset(w * 0.83f, h * 0.24f), Offset(w * 0.93f, h * 0.55f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
-        // legs
-        drawLine(figure, Offset(w * 0.4f, h * 0.58f), Offset(w * 0.38f, h * 0.93f), strokeWidth = w * 0.17f, cap = StrokeCap.Round)
-        drawLine(figure, Offset(w * 0.6f, h * 0.58f), Offset(w * 0.62f, h * 0.93f), strokeWidth = w * 0.17f, cap = StrokeCap.Round)
     }
 }

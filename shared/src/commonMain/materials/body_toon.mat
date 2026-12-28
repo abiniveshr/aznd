@@ -1,0 +1,275 @@
+material {
+    name : BodyToon,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : none,
+    variantFilter : [ skinning, shadowReceiver, fog, vsm, ssr, stereo ],
+    requires : [ tangents, custom0, custom1, custom2, custom3, uv0, uv1 ],
+    flipUV : false,
+    variables : [ cover, place, facing, more, light ],
+    parameters : [
+        { type : float,  name : mode },
+        { type : float3, name : skinColor },
+        { type : float3, name : clothColor },
+        { type : float3, name : areolaColor },
+        { type : float,  name : areola },
+        { type : float3, name : lipColor },
+        { type : float3, name : iris },
+        { type : float3, name : hairColor },
+        { type : float,  name : hair },
+        { type : float,  name : brow },
+        { type : float3, name : browForm },
+        { type : float,  name : beard },
+        { type : float4, name : beardParts },
+        { type : float,  name : hairline },
+        { type : float4, name : fuzz }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        float4 c = getCustom0();
+        float3 tint = getCustom2().rgb;                       // colour of the place as half the multiplier, in what the others leave free
+        material.cover = float4(c.xyz, tint.r);               // hem, fabric, eye (2 is hair)
+        material.place = float4(getCustom1().xyz, getCustom3().x);
+        material.facing = float4(normalize(material.worldNormal), tint.g);
+        material.more = float4(material.uv0, material.uv1);
+        // light at the corners only, as machines did that had no time for more
+        float3 n = normalize(material.worldNormal);
+        float3 key = normalize((mat3(getWorldFromViewMatrix()) * float3(-0.50, 0.70, 0.52)));
+        float3 rim = normalize((mat3(getWorldFromViewMatrix()) * float3(0.85, 0.25, -0.35)));
+        // warm from the upper left, a dim violet from below
+        float3 lit = mix(float3(0.34, 0.27, 0.31), float3(0.52, 0.47, 0.45), 0.5 + 0.5 * n.y);
+        float wrap_ = max(0.0, dot(n, key) * 0.80 + 0.20);
+        if (materialParams.mode > 0.5 && materialParams.mode < 1.5) {
+            // a cube also has the light of the form it is a piece of
+            float3 form = getCustom3().yzw;
+            lit = float3(0.62 + 0.62 * max(0.0, dot(form, key)) - 0.16 * max(0.0, -dot(form, key)) + 0.08 * form.y);
+        } else lit += float3(0.98, 0.83, 0.68) * wrap_ + float3(0.30, 0.20, 0.22) * max(0.0, dot(n, rim));
+        material.light = float4(lit, tint.b);
+    }
+}
+fragment {
+    highp float hash13(highp float3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.zyx + 31.32);
+        return fract((p.x + p.y) * p.z);
+    }
+    float noise(highp float3 p) {
+        highp float3 i = floor(p), f = p - i;
+        f = f * f * (3.0 - 2.0 * f);
+        float a = mix(hash13(i), hash13(i + float3(1.0, 0.0, 0.0)), f.x);
+        float b = mix(hash13(i + float3(0.0, 1.0, 0.0)), hash13(i + float3(1.0, 1.0, 0.0)), f.x);
+        float c = mix(hash13(i + float3(0.0, 0.0, 1.0)), hash13(i + float3(1.0, 0.0, 1.0)), f.x);
+        float d = mix(hash13(i + float3(0.0, 1.0, 1.0)), hash13(i + float3(1.0, 1.0, 1.0)), f.x);
+        return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+    }
+    float bump(float x) { return exp(-x * x); }
+
+    // where hair grows on the body: chest, belly, arms, legs
+    float fuzzAt(highp float3 q) {
+        float a = abs(q.x);
+        if (q.z > 1.42) return 0.0;
+        if (a > (q.z < 1.18 ? 0.170 : 0.1835)) return materialParams.fuzz.z * smoothstep(0.815, 0.865, q.z) * (1.0 - smoothstep(1.10, 1.20, q.z)) * 0.75;
+        if (q.z < 0.80) return materialParams.fuzz.w * smoothstep(0.115, 0.175, q.z) * 0.85;
+        float front = smoothstep(0.015, 0.055, -q.y);
+        float chest = max(bump(a / 0.042) * (1.0 - smoothstep(1.345, 1.395, q.z)) * smoothstep(1.150, 1.210, q.z), 0.80 * bump((a - 0.075) / 0.052) * bump((q.z - 1.285) / 0.058));
+        float belly = bump(a / (0.013 + 0.022 * smoothstep(0.0, 0.09, 1.03 - q.z))) * (1.0 - smoothstep(1.12, 1.19, q.z));
+        return front * max(materialParams.fuzz.x * chest, materialParams.fuzz.y * belly);
+    }
+
+    // the eye: colour in rgb, and 1 in w where it mirrors a lamp
+    float4 eye(highp float3 q, float wide, float soft) {
+        highp float3 centre = float3(sign(q.x) * 0.0325, -0.0655, 1.5925);
+        highp float3 d = normalize(q - centre);
+        float ang = degrees(acos(clamp(-d.y, -1.0, 1.0))) / wide;
+        float3 ring = materialParams.iris * (2.6 - 1.7 * smoothstep(-0.35, 0.35, d.z));
+        ring *= 1.0 - 0.75 * smoothstep(23.0 - soft, 26.0 + soft, ang);
+        float3 colour = mix(ring, float3(0.80, 0.80, 0.82), smoothstep(28.0 - soft, 28.0 + soft, ang));
+        colour = mix(float3(0.004), colour, smoothstep(11.5 - soft, 11.5 + soft, ang));
+        highp float2 spot = float2(d.x + 0.16, d.z - 0.17), spot2 = float2(d.x - 0.14, d.z + 0.15);
+        float shine = max(1.0 - smoothstep(0.10, 0.13, length(spot)), 0.7 * (1.0 - smoothstep(0.045, 0.065, length(spot2))));
+        return float4(colour, shine);
+    }
+
+    void material(inout MaterialInputs material) {
+        float mode = materialParams.mode;
+        float retro = 1.0 - step(0.5, mode), cubes = step(0.5, mode) * (1.0 - step(1.5, mode)), drawn = step(1.5, mode);
+        float cloth = step(0.5, variable_cover.y), isEye = step(0.5, variable_cover.z) * (1.0 - step(1.5, variable_cover.z)), isHair = step(1.5, variable_cover.z);
+        float skin = (1.0 - cloth) * (1.0 - isEye) * (1.0 - isHair);
+        highp float3 q = variable_place.xyz;
+        highp float mm = length(fwidth(q)) * 1000.0;
+        highp float3 real = q;
+        float a = abs(q.x);
+        float soft = cubes > 0.5 ? 3.0 : clamp(mm * 2.0, 0.6, 5.0);
+
+        float3 colour = materialParams.skinColor * float3(variable_cover.w, variable_facing.w, variable_light.w) * 2.0;
+        float grey = dot(colour, float3(0.2126, 0.7152, 0.0722));
+        colour = max(mix(float3(grey), colour, 1.0 + 0.45 * drawn + 0.28 * retro), float3(0.0));
+        float gloss = 0.0;
+        if (retro > 0.5) {
+            // an airbrushed picture lies on the body: soft clouds, and the muscles painted on with a dark and a light side
+            colour *= 0.95 + 0.10 * noise(q * 38.0);
+            float groove = variable_more.x / 0.0130, tendon = variable_more.z / 0.012;
+            float deep = exp(-groove * groove) * smoothstep(0.05, 0.6, variable_more.y), edge_ = exp(-tendon * tendon) * smoothstep(0.05, 0.6, variable_more.w);
+            float crown = exp(-pow((abs(variable_more.x) - 0.021) / 0.011, 2.0)) * smoothstep(0.05, 0.6, variable_more.y);
+            // where the lines of three muscles meet the distance leaps, and there is none
+            highp float walk = max(mm * 0.001, 1e-6);
+            float real1 = 1.0 - smoothstep(1.1, 1.5, length(float2(dFdx(variable_more.x), dFdy(variable_more.x))) / walk);
+            float real2 = 1.0 - smoothstep(1.1, 1.5, length(float2(dFdx(variable_more.z), dFdy(variable_more.z))) / walk);
+            deep *= real1;
+            crown *= real1;
+            edge_ *= real2;
+            colour *= mix(float3(1.0), float3(0.58, 0.44, 0.40), 0.50 * deep);
+            colour *= mix(float3(1.0), float3(0.74, 0.62, 0.58), 0.22 * edge_);
+            colour *= 1.0 + 0.10 * crown * skin;
+        }
+
+        // chest
+        highp float3 at = float3(a, q.y, q.z) - float3(0.106, -0.126, 1.254);
+        colour = mix(colour, colour * materialParams.areolaColor, step(length(at), cubes > 0.5 ? 0.0085 : 0.0085) * step(q.y, 0.0) * materialParams.areola * skin * (1.0 - 0.6 * drawn));
+        // navel
+        highp float2 nav = float2(q.x / 0.0055, (q.z - 1.016) / 0.0075);
+        colour *= 1.0 - 0.45 * exp(-dot(nav, nav)) * skin * step(q.y, 0.0);
+
+        float hairs = 0.0;
+        float body_ = fuzzAt(q) * skin;
+        if (body_ > 0.0) hairs = retro > 0.5 ? body_ * (0.12 + 0.30 * noise(q * float3(520.0, 520.0, 120.0))) : cubes > 0.5 ? 0.30 * body_ : 0.0;
+
+        if (q.z > 1.47 && skin > 0.5) {
+            // hair and beard as they are painted
+            float y = q.y;
+            float low = y < -0.076 ? 1.656 + 0.004 * bump((a - 0.042) / 0.012)
+                : y < -0.054 ? mix(1.656, 1.634, (y + 0.076) / 0.022)
+                : y < -0.041 ? mix(1.634, 1.574, (y + 0.054) / 0.013)
+                : y < -0.020 ? 1.574
+                : y < -0.012 ? mix(1.574, 1.603, (y + 0.020) / 0.008)
+                : y < 0.022 ? 1.606
+                : y < 0.044 ? mix(1.606, 1.572, (y - 0.022) / 0.022)
+                : mix(1.572, 1.545, clamp((y - 0.044) / 0.026, 0.0, 1.0));
+            float scalp = smoothstep(-0.0006, 0.0006, q.z - low - 0.030 * materialParams.hairline * exp(-pow(max(y + 0.098, 0.0) / 0.055, 4.0)) * (0.55 + 0.9 * smoothstep(0.012, 0.040, a)));
+            hairs = max(hairs, scalp * min(1.0, materialParams.hair));
+            float area = variable_place.w;
+            float over = smoothstep(1.5325, 1.5365, q.z) * (1.0 - smoothstep(0.026, 0.034, a));
+            float chin = (1.0 - smoothstep(1.5290, 1.5335, q.z)) * (1.0 - smoothstep(0.021, 0.029, a)) * smoothstep(0.045, 0.06, -q.y);
+            float strip = smoothstep(-0.050, -0.043, q.y) * (1.0 - smoothstep(-0.022, -0.012, q.y)) * smoothstep(1.500, 1.512, q.z) * (1.0 - smoothstep(1.562, 1.602, q.z)) * smoothstep(0.045, 0.055, a);
+            float cheek = (1.0 - over) * (1.0 - chin);
+            float4 parts = materialParams.beardParts;
+            area = max(smoothstep(0.45 - 0.30 * retro, 0.55 + 0.20 * retro, area) * (over * parts.x + chin * parts.y + cheek * parts.z), strip * parts.w);
+            // lips
+            float lx = clamp(q.x / 0.0235, -1.0, 1.0);
+            highp float mouth = q.z - 1.5318 + lx * lx * 0.0018;
+            float full = mouth > 0.0 ? 0.0066 * pow(1.0 - lx * lx, 0.75) : 0.0092 * pow(1.0 - lx * lx, 0.65);
+            float lip = (1.0 - smoothstep(full - 0.0004, full + 0.0004, abs(mouth))) * step(q.y, -0.080);
+            hairs = max(hairs, area * min(1.0, materialParams.beard) * (1.0 - lip) * 0.9);
+            if (cubes > 0.5) lip = step(abs(q.z - 1.5318), 0.0068) * step(a, 0.0235) * step(q.y, -0.080);
+            colour = mix(colour, colour * float3(1.00, 0.64, 0.70), lip * retro);
+            colour = mix(colour, colour * materialParams.lipColor * mix(float3(1.0), float3(1.0, 0.86, 0.86), drawn), lip * (0.75 + 0.25 * cubes));
+            // the line between the lips and one under the lower lip
+            float line = (1.0 - smoothstep(0.0004, 0.0010 + 0.0004 * mm, abs(mouth))) * step(a, 0.0245) * step(q.y, -0.078) * (1.0 - cubes);
+            colour = mix(colour, colour * float3(0.25, 0.12, 0.12), line);
+            // brows
+            float4 form = float4(materialParams.browForm, 0.0);
+            float s = clamp((a - 0.0135) / 0.0465, 0.0, 1.0);
+            highp float ridge = 1.6140 + 0.0026 * (1.0 + 1.3 * form.x) * smoothstep(0.0135, 0.0365, a) - 0.0085 * (1.0 + 0.55 * form.x) * smoothstep(0.038, 0.062, a) + 0.13 * form.y * (a - 0.034);
+            float half_ = (0.0030 + 0.0026 * materialParams.brow) * (1.0 + 0.55 * form.z) * mix(1.0, 0.30, smoothstep(0.35, 1.0, s)) * (1.0 + 0.45 * cubes);
+            float brow = (1.0 - smoothstep(half_ - 0.0003, half_ + 0.0003 + 0.0002 * mm, abs(q.z - ridge))) * step(0.0135, a) * step(a, 0.060) * step(q.y, -0.05) * step(0.01, materialParams.brow);
+            hairs = max(hairs, brow * (1.0 - retro));
+            // brows are always painted dark
+            colour = mix(colour, materialParams.hairColor * 0.30 + float3(0.012, 0.007, 0.005), brow * retro * 0.92);
+            // lashes: one thick line over the eye
+            highp float3 fromEye = real - float3(sign(q.x) * 0.0325, -0.0655, 1.5925);
+            float round_ = length(fromEye);
+            float lash = (1.0 - smoothstep(0.0166 + 0.0006 * drawn, 0.0172 + 0.0008 * drawn, round_)) * smoothstep(0.004, 0.007, -fromEye.y) * step(0.0, fromEye.z) * (1.0 - cubes);
+            colour = mix(colour, float3(0.012, 0.008, 0.008), lash);
+            // a touch of colour on the cheeks
+            highp float3 ch = (float3(a, q.y, q.z) - float3(0.046, -0.080, 1.560)) / float3(0.022, 0.040, 0.014);
+            colour *= mix(float3(1.0), float3(1.06, 0.78, 0.76), exp(-dot(ch, ch)) * 0.55 * drawn);
+        }
+        if (retro > 0.5 && q.z > 1.47 && skin > 0.5) {
+            // the face as it was painted for a screen of few triangles: light on the ridges, shade beside them, dark lids, wet lips
+            float front = smoothstep(0.045, 0.075, -q.y);
+            float zf = q.z;
+            #define SPOT(px, pz, wx, wz) exp(-(pow((a - (px)) / (wx), 2.0) + pow((zf - (pz)) / (wz), 2.0)))
+            float bridge = bump(a / 0.0042) * smoothstep(1.556, 1.566, zf) * (1.0 - smoothstep(1.600, 1.612, zf));
+            float light_ = 0.55 * bridge + 0.45 * SPOT(0.0, 1.5665, 0.0070, 0.0050) + 0.42 * SPOT(0.050, 1.5790, 0.0150, 0.0070) + 0.30 * SPOT(0.043, 1.6060, 0.0150, 0.0040)
+                + 0.24 * SPOT(0.0, 1.6380, 0.0300, 0.0140) + 0.30 * SPOT(0.0, 1.5090, 0.0120, 0.0070) + 0.30 * SPOT(0.0060, 1.5425, 0.0050, 0.0024);
+            float along_ = (a - 0.036) * 0.75 + (zf - 1.5410) * 0.66, off_ = (zf - 1.5410) * 0.75 - (a - 0.036) * 0.66;
+            float hollow = bump(off_ / 0.0115) * smoothstep(-0.006, 0.012, along_) * (1.0 - smoothstep(0.030, 0.052, along_));
+            float dark_ = 0.46 * hollow + 0.50 * bump((a - 0.0125) / 0.0042) * smoothstep(1.562, 1.572, zf) * (1.0 - smoothstep(1.602, 1.612, zf))
+                + 0.62 * SPOT(0.0325, 1.6015, 0.0200, 0.0060) + 0.30 * SPOT(0.0300, 1.5800, 0.0150, 0.0040) + 0.55 * SPOT(0.0, 1.5200, 0.0150, 0.0036)
+                + 0.45 * SPOT(0.0100, 1.5545, 0.0060, 0.0026) + 0.30 * smoothstep(0.050, 0.066, a) * smoothstep(1.600, 1.625, zf);
+            colour *= mix(float3(1.0), float3(0.50, 0.33, 0.28), clamp(dark_, 0.0, 1.0) * front);
+            colour = colour * (1.0 + 0.62 * light_ * front) + 0.035 * light_ * front;
+            float under = 1.0 - smoothstep(1.494, 1.508, zf);
+            colour *= mix(float3(1.0), float3(0.62, 0.48, 0.46), under * (1.0 - smoothstep(1.478, 1.494, 1.494 + 1.478 - zf)) * step(q.y, 0.0) * 0.6);
+            float lx_ = clamp(q.x / 0.0235, -1.0, 1.0);
+            float m_ = zf - 1.5318 + lx_ * lx_ * 0.0018;
+            gloss = front * step(a, 0.0225) * (0.75 * bump((m_ + 0.0046) / 0.0016) * bump(a / 0.0095) + 0.35 * bump((m_ - 0.0034) / 0.0011) * bump((a - 0.0055) / 0.0045));
+        }
+        colour = mix(colour, materialParams.hairColor * mix(1.25, 1.0, cubes) * (1.0 + retro * (0.9 * noise(float3(q.x * 900.0, q.y * 260.0, q.z * 420.0)) - 0.2)), clamp(hairs, 0.0, 1.0));
+        if (isHair > 0.5) colour = materialParams.hairColor * 1.25 + 0.006;
+        float shine = 0.0;
+        // two cubes for an eye: the outer one white, the inner one the iris
+        if (cubes > 0.5 && isHair < 0.5 && abs(q.z - 1.5925) < 0.0064 && a > 0.0185 && a < 0.0440 && q.y < -0.045) colour = a < 0.0315 ? materialParams.iris * 1.6 + 0.004 : float3(0.82);
+        if (isEye > 0.5) {
+            float4 e = eye(real, 1.0 + 0.22 * drawn, soft);
+            colour = e.rgb;
+            shine = e.w * (1.0 - cubes);
+        }
+        if (cloth > 0.5) {
+            float hem = variable_cover.x * 1000.0;
+            colour = materialParams.clothColor * (1.0 + 0.35 * drawn);
+            colour *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 1.0 + mm, abs(hem - 11.0) - 0.8)) * (1.0 - cubes) * (1.0 - smoothstep(1.300, 1.330, real.z));
+            // folds painted on
+            if (retro > 0.5) colour *= 0.90 + 0.18 * noise(q * float3(24.0, 24.0, 60.0)) + 0.06 * (noise(q * 420.0) - 0.5);
+        }
+
+        float3 n = normalize(variable_facing.xyz);
+        float3 view = normalize(getWorldViewVector());
+        float3 key = normalize((mat3(getWorldFromViewMatrix()) * float3(-0.50, 0.70, 0.52)));
+        float3 result = colour;
+        if (retro > 0.5) {
+            result = colour * variable_light.rgb;
+            // one soft shine for everything, and a little more contrast than there is in life
+            float3 half_1 = normalize(view + key);
+            result += (colour * 0.35 + 0.03) * pow(max(0.0, dot(n, half_1)), 14.0) * skin;
+            result += float3(0.42, 0.36, 0.34) * gloss * variable_light.g;
+            result = mix(result, float3(0.92), 0.85 * shine);
+            result = result * (0.72 + 0.50 * sqrt(max(result, float3(0.0))));
+        } else if (cubes > 0.5) {
+            // a side has one light of its own; its edge is a little darker, and corners between cubes are dark
+            float side = 0.66 + 0.30 * max(0.0, dot(n, key)) + 0.12 * max(0.0, n.y);
+            highp float2 uv = variable_more.xy;
+            highp float2 rim = min(uv, 1.0 - uv);
+            highp float w = max(fwidth(uv.x) + fwidth(uv.y), 1e-4);
+            float edge = 1.0 - smoothstep(0.045, 0.045 + w, min(rim.x, rim.y));
+            edge *= 1.0 - smoothstep(0.16, 0.42, w);
+            float lit = mix(1.0, smoothstep(0.0, 1.0, variable_more.z) * 0.36 + 0.64, 1.0 - 0.45 * smoothstep(0.3, 0.9, w));
+            result = colour * side * lit * variable_light.r * (0.965 + 0.07 * variable_more.w) * (1.0 - 0.20 * edge) * 1.32;
+        } else {
+            float ndl = dot(n, key);
+            // the cloth between the legs lies flat
+            ndl = mix(ndl, 0.6, cloth * exp(-(pow(a / 0.050, 2.0) + pow((real.z - 0.835) / 0.060, 2.0))) * smoothstep(0.0, 0.02, 0.06 - q.y));
+            float wide = clamp(fwidth(ndl), 0.004, 0.05);
+            float first = smoothstep(0.10 - wide, 0.10 + wide, ndl), second = smoothstep(-0.34 - wide, -0.34 + wide, ndl);
+            float3 shade = mix(float3(0.60, 0.42, 0.44), float3(0.55, 0.55, 0.66), max(cloth, isHair));
+            float3 deep = shade * float3(0.72, 0.64, 0.72);
+            result = colour * mix(mix(deep, shade, second), float3(1.10), first);
+            // the drawn lines of the muscles
+            float3 ink = result * float3(0.42, 0.26, 0.26);
+            highp float pen = max(0.0007, 0.00055 * mm);
+            float strokes = 0.0;
+            if (variable_more.y > 0.02) {
+                highp float slope_ = length(float2(dFdx(variable_more.x), dFdy(variable_more.x))) / max(mm * 0.001, 1e-6);
+                strokes = (1.0 - smoothstep(pen * 0.6, pen * 1.5, abs(variable_more.x))) * smoothstep(0.30, 0.65, variable_more.y) * step(slope_, 1.6) * step(0.25, slope_);
+            }
+            result = mix(result, ink, strokes * skin * 0.85);
+            // light around the edge from behind
+            float back = smoothstep(0.62, 0.66, 1.0 - max(0.0, dot(n, view))) * smoothstep(0.15, 0.25, dot(n, normalize((mat3(getWorldFromViewMatrix()) * float3(0.8, 0.3, -0.3)))));
+            result += (colour * 0.55 + 0.05) * back * (1.0 - isEye);
+            result = mix(result, float3(1.0), shine);
+        }
+        prepareMaterial(material);
+        material.baseColor = float4(result, 1.0);
+    }
+}

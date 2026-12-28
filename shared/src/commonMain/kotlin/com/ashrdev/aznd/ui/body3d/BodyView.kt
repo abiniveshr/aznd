@@ -39,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import kotlinx.coroutines.CancellationException
@@ -46,19 +48,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 
-/** Orbit camera of a [BodyView]: [yaw] and [pitch] in degrees, [zoom] 1 = whole body in view, [focus] the height it looks at (0 the feet, 1 the top of the head). */
+/** Orbit camera of a [BodyView]: [yaw] and [pitch] in degrees, [zoom] 1 = whole body in view, [focus] the height it looks at (0 the feet, 1 the top of the head), [pan] how far beside the middle, in heights of the body. */
 @Stable
 class BodyCamera(yaw: Float = 0f, pitch: Float = 0f, zoom: Float = 1f, focus: Float = 0.5f) {
     var yaw by mutableStateOf(yaw)
     var pitch by mutableStateOf(pitch)
     var zoom by mutableStateOf(zoom)
     var focus by mutableStateOf(focus)
+    var pan by mutableStateOf(0f)
+
+    /**
+     * The metres that fit into the view at zoom 1, for a view in which bodies are to be seen as large as they are: a short one leaves room above its head.
+     * 0 fits every body to the view.
+     */
+    var room by mutableStateOf(0f)
+
+    /** The share of the height of the body one pixel shows, as last drawn. */
+    internal var perPixel = 0.001f
 
     fun reset() {
+        pan = 0f
         yaw = 0f
         pitch = 0f
         zoom = 1f
@@ -72,11 +87,12 @@ class BodyCamera(yaw: Float = 0f, pitch: Float = 0f, zoom: Float = 1f, focus: Fl
     }
 
     /** Moves to the given view over [millis], taking the short way round for yaw. */
-    suspend fun animateTo(yaw: Float = this.yaw, pitch: Float = this.pitch, zoom: Float = this.zoom, focus: Float = this.focus, millis: Int = 350) {
+    suspend fun animateTo(yaw: Float = this.yaw, pitch: Float = this.pitch, zoom: Float = this.zoom, focus: Float = this.focus, pan: Float = 0f, millis: Int = 350) {
         val startYaw = this.yaw
         val startPitch = this.pitch
         val startZoom = this.zoom
         val startFocus = this.focus
+        val startPan = this.pan
         var dYaw = (yaw - startYaw) % 360f
         if (dYaw > 180f) dYaw -= 360f
         if (dYaw < -180f) dYaw += 360f
@@ -85,12 +101,20 @@ class BodyCamera(yaw: Float = 0f, pitch: Float = 0f, zoom: Float = 1f, focus: Fl
             this.pitch = startPitch + (pitch - startPitch) * t
             this.zoom = startZoom + (zoom - startZoom) * t
             this.focus = startFocus + (focus - startFocus) * t
+            this.pan = startPan + (pan - startPan) * t
         }
         this.yaw = ((startYaw + dYaw) % 360f + 360f) % 360f
     }
 
     internal fun zoomBy(factor: Float) {
         zoom = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+    }
+
+    /** Moves the body with a drag of [dx], [dy] pixels. */
+    internal fun shift(dx: Float, dy: Float) {
+        pan = (pan - dx * perPixel).coerceIn(-MAX_PAN, MAX_PAN)
+        // seen from above the height of the body looks shorter
+        focus = (focus + dy * perPixel / cos(pitch * PI.toFloat() / 180f).coerceAtLeast(0.4f)).coerceIn(0f, 1f)
     }
 
     internal fun orbit(dYaw: Float, dPitch: Float, allowPitch: Boolean) {
@@ -102,6 +126,7 @@ class BodyCamera(yaw: Float = 0f, pitch: Float = 0f, zoom: Float = 1f, focus: Fl
         const val MIN_ZOOM = 0.7f
         const val MAX_ZOOM = 4f
         const val MAX_PITCH = 75f
+        const val MAX_PAN = 0.5f
     }
 }
 
@@ -169,12 +194,14 @@ private fun rememberBodySlot(quality: BodyQuality, shape: BodyShape, maps: Boole
 
 /**
  * The 3D muscle body. Draws nothing until the model is loaded (and keeps the previous figure on screen
- * while a new [shape] is worked out). Drag turns it (and tilts it when [allowPitch]), pinch or the mouse
- * wheel zooms, a double tap resets the view and a tap reports the part under the finger through [onPick]
- * (null for empty space). With [interactive] false the view only shows.
+ * while a new [shape] is worked out). Drag turns it (and tilts it when [allowPitch]), two fingers or the right mouse button
+ * move it, pinch or the mouse wheel zooms, a double tap resets the view and a tap reports the part under the finger through [onPick]
+ * (null for empty space); where parts lie behind each other it asks which one, or takes the front one with [frontOnly]. With [interactive] false the view only shows.
  *
  * [quality] null follows the 3D Model setting; pass [BodyQuality.LOW] for thumbnails. A [style] without a mode
  * is drawn in the draw type of that setting. The normal-map option of the setting applies unless the quality is Low.
+ *
+ * [fat] lays the fat of the body over the muscles.
  *
  * The body is drawn by Filament on the GPU (one shared engine, depth-tested, 4x multisampled when the anti-aliasing setting is on).
  * Where Filament cannot start the software renderer takes over; while it is dragged, Ultra (and High, when its frames are slow)
@@ -189,14 +216,16 @@ fun BodyView(
     camera: BodyCamera = rememberBodyCamera(),
     interactive: Boolean = true,
     allowPitch: Boolean = true,
+    frontOnly: Boolean = false,
+    fat: BodyFatLayer? = null,
     onPick: ((BodyPartInfo?) -> Unit)? = null
 ) {
     val engine = rememberBodyEngine()
     var gpuFailed by remember { mutableStateOf(false) }
     if (engine != null && !gpuFailed) {
-        GpuBodyView(engine, style, modifier, shape, quality, camera, interactive, allowPitch, onPick) { gpuFailed = true }
+        GpuBodyView(engine, style, modifier, shape, quality, camera, interactive, allowPitch, frontOnly, fat, onPick) { gpuFailed = true }
     } else {
-        CpuBodyView(style, modifier, shape, quality, camera, interactive, allowPitch, onPick)
+        CpuBodyView(style, modifier, shape, quality, camera, interactive, allowPitch, frontOnly, onPick)
     }
 }
 
@@ -210,6 +239,7 @@ internal fun CpuBodyView(
     camera: BodyCamera = rememberBodyCamera(),
     interactive: Boolean = true,
     allowPitch: Boolean = true,
+    frontOnly: Boolean = false,
     onPick: ((BodyPartInfo?) -> Unit)? = null
 ) {
     val base = quality ?: PerformanceStore.bodyQuality
@@ -260,7 +290,7 @@ internal fun CpuBodyView(
     val input = Modifier.bodyGestures(camera, allowPitch, interactive, touch, release) { position ->
         val k = supersample.value
         val hits = shownNow?.renderer?.pickAll(position.x * k, position.y * k).orEmpty()
-        if (hits.size > 1) {
+        if (hits.size > 1 && !frontOnly) {
             chooser = position to hits
         } else {
             pickCallback?.invoke(hits.firstOrNull())
@@ -293,7 +323,8 @@ internal fun CpuBodyView(
                 render(
                     slot.body, s, camera.yaw, camera.pitch, camera.zoom, slot.shading,
                     pixelScale = if (ss) SUPERSAMPLE else 1f,
-                    focus = camera.focus
+                    focus = camera.focus,
+                    pan = camera.pan
                 )
             }
             if (slot === main) {
@@ -308,7 +339,7 @@ internal fun CpuBodyView(
     }
 }
 
-/** The camera gestures of a body view: drag orbits, two fingers or the wheel zoom, a double tap resets, a tap calls [onTap]. */
+/** The camera gestures of a body view: drag orbits, two fingers move and zoom, a drag with the right or middle button moves, the wheel zooms, a double tap resets, a tap calls [onTap]. */
 @Composable
 internal fun Modifier.bodyGestures(
     camera: BodyCamera,
@@ -344,7 +375,8 @@ internal fun Modifier.bodyGestures(
                 if (event.type != PointerEventType.Press) continue
                 val down = event.changes.first()
                 if (down.isConsumed) continue
-                val result = trackGesture(camera, allowPitch, slop, down.position) { touch() }
+                val moving = event.buttons.isSecondaryPressed || event.buttons.isTertiaryPressed
+                val result = trackGesture(camera, allowPitch, moving, slop, down.position) { touch() }
                 release()
                 if (result == GestureEnd.TAP) {
                     val now = down.uptimeMillis
@@ -400,11 +432,12 @@ internal enum class GestureEnd { TAP, DRAG, IGNORED }
 
 /**
  * Follows one press until every pointer is up. One pointer orbits the camera once it moved past [slop];
- * two pointers pinch-zoom. Without pitch a mostly vertical drag is left alone for a scrolling parent.
+ * two pointers move it with their middle and zoom with their distance, as does one with [moving]. Without pitch a mostly vertical drag is left alone for a scrolling parent.
  */
 private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.trackGesture(
     camera: BodyCamera,
     allowPitch: Boolean,
+    moving: Boolean,
     slop: Float,
     start: Offset,
     onActive: () -> Unit
@@ -414,6 +447,7 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tra
     var ignored = false
     var pinched = false
     var lastSpread = 0f
+    var lastMiddle = Offset.Zero
     while (true) {
         val event: PointerEvent = awaitPointerEvent()
         val pressed = event.changes.filter { it.pressed }
@@ -430,7 +464,10 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tra
             val b = pressed[1].position
             val spread = hypot(a.x - b.x, a.y - b.y)
             if (pinched && lastSpread > 0f && spread > 0f) camera.zoomBy(spread / lastSpread)
+            val middle = (a + b) / 2f
+            if (pinched && lastSpread > 0f) camera.shift(middle.x - lastMiddle.x, middle.y - lastMiddle.y)
             lastSpread = spread
+            lastMiddle = middle
             if (!pinched) onActive()
             pinched = true
             pressed.forEach { it.consume() }
@@ -438,6 +475,14 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tra
         }
         val change = pressed[0]
         val delta = change.position - change.previousPosition
+        lastSpread = 0f
+        if (moving) {
+            if (!moved) onActive()
+            moved = true
+            camera.shift(delta.x, delta.y)
+            change.consume()
+            continue
+        }
         total += delta
         if (!moved && !pinched) {
             if (total.getDistance() < slop) continue

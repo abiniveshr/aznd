@@ -70,11 +70,27 @@ class BodyAsset(
     /** Unique edges, see [BodyEdges]. */
     val edges: BodyEdges by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyEdges.build(this) }
 
+    /** The bundled file this was read from and its version; two assets of one source have the same vertices and triangles. Null for a subdivided one. */
+    internal var source: String? = null
+
+    /** What [gpuGeometry] gives when it is known already, as from the store of finished figures. */
+    internal var knownGeometry: BodyGpuGeometry? = null
+
     /** Buffers and attributes the GPU renderer derives from the rest pose, see [BodyGpuGeometry]. */
-    internal val gpuGeometry: BodyGpuGeometry by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyGpuGeometry(this) }
+    internal val gpuGeometry: BodyGpuGeometry by lazy(LazyThreadSafetyMode.PUBLICATION) { knownGeometry ?: BodyGpuGeometry.of(this) }
+
+    /** Whether [other] is the same model, even if it was read another time. */
+    internal fun sameModel(other: BodyAsset): Boolean = this === other || (source != null && source == other.source)
 
     /** Fibre lines of the muscles, see [BodyFibres]. */
     val fibres: BodyFibres by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyFibres.build(this) }
+
+    /** The lowest slip of the chest, see [BodyPectoralSlip], and how thick the whole of it may be, see [BodyPectoralSlab]. */
+    internal val anchors: BodyAnchors by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyAnchors(this) }
+    internal val pectoralSlip: BodyPectoralSlip by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyPectoralSlip(this) }
+    internal val pectoralSlab: BodyPectoralSlab by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyPectoralSlab(this) }
+    /** The muscles of the upper arm as this asset has them, see [BodyUpperArm]. */
+    internal val upperArm: BodyUpperArm by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyUpperArm(this) }
 }
 
 /** Data for future sliders, parsed but not used yet: THK1 local thickness (m), SEP1 distance to the neighbouring muscle (m) and tendinous-intersection groove mask, INS1 origin-to-insertion position and attachment mask. */
@@ -90,10 +106,10 @@ class BodyExtraData(
     val intersectionMask: FloatArray?,
     val insertionT: FloatArray?,
     val attachmentMask: FloatArray?,
-    /** FIB1: unit fibre direction per vertex (rest pose, xyz) = grad of the harmonic origin->insertion field on the tangent plane. */
+    /** FIB1: unit direction of the muscle bundles per vertex on the resting surface (xyz), with the pennation of the muscle; its sign means nothing */
     val fibreDir: FloatArray? = null,
-    /** FIB1: across-fibre coordinate in metres (0 at one lateral edge, ~mean muscle width at the other); stripes = fract(s * count / width). */
-    val fibreAcross: FloatArray? = null,
+    /** FIB1: how fast the first of the [strands] grows over the resting surface: about 1, more where a fan closes up; 0 on bones */
+    val fibrePitch: FloatArray? = null,
     val landmarks: List<BodyLandmarkCurve>? = null,
     val landmarkWeights: BodyLandmarkWeights? = null,
     /** CRS1: feature edges of the file, vertex index pairs (two ints an edge); see [creaseFlags] */
@@ -104,7 +120,7 @@ class BodyExtraData(
     val abShare: FloatArray? = null,
     /** TEN1: per vertex, 0 muscle belly .. 1 tendon or tendon sheet */
     val tendon: FloatArray? = null,
-    /** STR1: per vertex two coordinates in metres that stay the same along a muscle fibre: where the fibre passes through the middle of the belly */
+    /** STR1: per vertex the place across the muscle bundles, the same all along a bundle, and the place along them, in metres */
     val strands: FloatArray? = null
 )
 
@@ -175,11 +191,19 @@ internal class LeReader(private val d: ByteArray) {
 
     fun u8(): Int = d[pos++].toInt() and 0xFF
 
-    fun u16(): Int = u8() or (u8() shl 8)
+    fun u16(): Int {
+        val p = pos
+        pos = p + 2
+        return (d[p].toInt() and 0xFF) or ((d[p + 1].toInt() and 0xFF) shl 8)
+    }
 
     fun i16(): Int = u16().toShort().toInt()
 
-    fun i32(): Int = u8() or (u8() shl 8) or (u8() shl 16) or (u8() shl 24)
+    fun i32(): Int {
+        val p = pos
+        pos = p + 4
+        return (d[p].toInt() and 0xFF) or ((d[p + 1].toInt() and 0xFF) shl 8) or ((d[p + 2].toInt() and 0xFF) shl 16) or (d[p + 3].toInt() shl 24)
+    }
 
     fun f32(): Float = Float.fromBits(i32())
 
@@ -192,7 +216,8 @@ internal class LeReader(private val d: ByteArray) {
 }
 
 object BodyAssetParser {
-    fun parse(bytes: ByteArray): BodyAsset {
+    /** Reads a body file. [level] is its level of detail when the file does not say it itself. */
+    fun parse(bytes: ByteArray, level: Int? = null): BodyAsset {
         val r = LeReader(bytes)
         require(r.string(4) == "AZBM") { "not a body asset" }
         val version = r.u16()
@@ -308,7 +333,10 @@ object BodyAssetParser {
             }
             BodyPart(BodyParts.info(p.name, p.kind == 1, side), p.vs, p.vc, p.ts, p.tc)
         }
-        val asset = BodyAsset(lod, bones, parts, positions, boneIdx, boneW, delta, indices, uv, extra, morphs)
+        // the draft is too coarse to work the growth of the deltoids out on: its file has that of the high level
+        val chest = morphs?.let { BodyPectoral.grown(it, parts, positions, indices) }
+        val grown = (if (level == BodyQuality.DRAFT) chest else chest?.let { BodyDeltoid.grown(it, bones, parts, positions, indices, insT) })?.let { BodyDeltoid.wasted(it, parts, positions) }
+        val asset = BodyAsset(level ?: lod, bones, parts, positions, boneIdx, boneW, delta, indices, uv, extra, grown)
         asset.unmappedParts.forEach { println("body3d: no muscle mapping for part '$it'") }
         return asset
     }
@@ -323,10 +351,15 @@ object BodyAssets {
     suspend fun load(lod: Int): BodyAsset = mutex.withLock {
         cache.getOrPut(lod) {
             withContext(Dispatchers.Default) {
-                BodyAssetParser.parse(AppAssets.readBytes("body/${BodyQuality.fileOf(lod)}.bin")).also { it.edges }
+                BodyAssetParser.parse(AppAssets.readBytes("body/${BodyQuality.fileOf(lod)}.bin"), lod).also { it.source = "${version()}/$lod" }
             }
         }
     }
+
+    private var knownVersion: String? = null
+
+    /** The version of the bundled body files: changes whenever one of them does. Reads a small file the first time. */
+    fun version(): String = knownVersion ?: AppAssets.readText("body/version.txt").trim().also { knownVersion = it }
 
     private val subdivided = HashMap<Int, BodyAsset>()
 

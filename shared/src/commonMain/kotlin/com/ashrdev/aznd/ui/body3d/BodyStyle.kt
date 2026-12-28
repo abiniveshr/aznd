@@ -10,7 +10,10 @@ import androidx.compose.ui.graphics.luminance
 import com.ashrdev.aznd.domain.workout.Muscle
 
 enum class BodyRenderMode(val label: String) {
-    /** Opaque parts, lit. */
+    /** Opaque parts, lit, with the fibres of every muscle. */
+    TEXTURED("Textured"),
+
+    /** Opaque parts, lit, with nothing on them: only the shapes. */
     SOLID("Solid"),
 
     /** Parts that are not styled are drawn almost transparent, so styled ones and bones show through. */

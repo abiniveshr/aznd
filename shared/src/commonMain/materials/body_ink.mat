@@ -1,0 +1,25 @@
+material {
+    name : BodyInk,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : front,
+    variantFilter : [ skinning, shadowReceiver, fog, vsm, ssr, stereo ],
+    requires : [ tangents, custom0 ],
+    parameters : [
+        { type : float3, name : color },
+        { type : float, name : wide }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        // the same width on the screen however far away, thinner close up; none around the eyes
+        highp float far = distance(getWorldCameraPosition(), material.worldPosition.xyz);
+        material.worldPosition.xyz += normalize(material.worldNormal) * materialParams.wide * min(far, 6.0) * (1.0 - step(0.5, getCustom0().z));
+    }
+}
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = float4(materialParams.color, 1.0);
+    }
+}

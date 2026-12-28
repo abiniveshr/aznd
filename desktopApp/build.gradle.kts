@@ -24,6 +24,8 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.ashrdev.aznd.MainKt"
+        // the frames of the 3D view lie outside the heap and are only freed by a collection, which a quiet heap would not ask for
+        jvmArgs += "-XX:G1PeriodicGCInterval=1000"
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.AppImage)
             packageName = "aznd"

@@ -66,8 +66,9 @@ fun ExerciseTutorialPage(exercise: Exercise, bottomPadding: Dp) {
     }
 
     val loaded = load ?: return
-    val tutorial = loaded.tutorial
-    if (tutorial == null) {
+    val form = (rememberExerciseLesson(exercise) ?: return).form
+    val tutorial = loaded.tutorial ?: ExerciseTutorial(emptyList(), emptyList())
+    if (loaded.tutorial == null && form == null) {
         Box(Modifier.fillMaxSize().padding(Space.xl), contentAlignment = Alignment.Center) {
             Text(
                 "No tutorial for this exercise yet.",
@@ -85,6 +86,7 @@ fun ExerciseTutorialPage(exercise: Exercise, bottomPadding: Dp) {
         ),
         verticalArrangement = Arrangement.spacedBy(Space.lg)
     ) {
+        form?.let { item(key = "form") { ExerciseFormSection(it) } }
         loaded.demo?.let { demo ->
             item(key = "demo") {
                 when (demo) {

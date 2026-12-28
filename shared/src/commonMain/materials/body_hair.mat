@@ -1,0 +1,109 @@
+material {
+    name : BodyHair,
+    shadingModel : lit,
+    blending : masked,
+    maskThreshold : 0.5,
+    doubleSided : true,
+    culling : none,
+    specularAntiAliasing : false,
+    variantFilter : [ fog, vsm, ssr, stereo ],
+    requires : [ custom0, custom1 ],
+    flipUV : false,
+    variables : [ way, spot ],
+    parameters : [
+        { type : float3, name : hairColor },
+        { type : float,  name : art },
+        { type : float,  name : plain },
+        { type : float,  name : fuzz }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.way = getCustom0();
+        material.spot = getCustom1();
+    }
+}
+
+fragment {
+    float hash11(highp float p) {
+        p = fract(p * 0.1031);
+        p *= p + 33.33;
+        p *= p + p;
+        return fract(p);
+    }
+    float noise1(highp float x) {
+        highp float i = floor(x);
+        float f = x - i;
+        return mix(hash11(i), hash11(i + 1.0), f * f * (3.0 - 2.0 * f));
+    }
+
+    void material(inout MaterialInputs material) {
+        float across = variable_spot.x, along = variable_spot.y, light = variable_spot.z;
+        highp float number = variable_way.w * 917.0;
+        // strands side by side in the lock, each with its own end
+        float fine = noise1(across * 9.0 + number * 3.1);
+        float finer = noise1(across * 26.0 + number * 7.7 + along * 1.5);
+        float ends = 0.70 + 0.34 * fine;
+        float rim = 1.0 - 0.28 * noise1(along * 5.0 + number + (across > 0.0 ? 40.0 : 0.0)) * smoothstep(0.05, 0.4, along);
+        float there = step(along, ends) * step(abs(across), rim);
+        prepareMaterial(material);
+        float3 colour = materialParams.hairColor;
+        float art = materialParams.art;
+        float shade = light * (0.72 + 0.34 * fine + 0.26 * finer) * (0.82 + 0.36 * hash11(number + 5.0));
+        // the band of light across strands, from the light at the upper left before the body
+        float3 view = getWorldViewVector();
+        float3 key = normalize(mat3(getWorldFromViewMatrix()) * float3(-0.56, 0.66, 0.56));
+        float3 strand = normalize(variable_way.xyz);
+        float3 mid = normalize(view + key);
+        float d = dot(strand, mid) + (fine - 0.5) * 0.16;
+        float lit = clamp(dot(getWorldNormalVector(), key) * 0.7 + 0.45, 0.0, 1.0);
+        float band = pow(max(0.0, 1.0 - d * d), mix(24.0, 34.0, art)) * lit * light;
+        float broad = pow(max(0.0, 1.0 - d * d), 5.0) * lit * light;
+        colour = colour * (0.95 * shade + 1.0 * broad) + (colour * 1.6 + 0.018) * band * (0.55 + 0.45 * finer);
+        material.baseColor = float4(colour, there);
+        material.roughness = 0.75;
+        material.reflectance = 0.12;
+        material.metallic = 0.0;
+        material.ambientOcclusion = mix(0.35, 1.0, light);
+        float fuzz = materialParams.fuzz;
+        if (fuzz > 0.5) {
+            // hair of the body: two or three thin ones side by side, gone where the skin paints them
+            float mm = length(fwidth(getWorldPosition())) * 1000.0;
+            float dot_ = mm / 0.475;
+            // a hair is never thinner than half a dot, and two so close together are one
+            float one = dot_ < 0.5 ? abs(abs(across) - 0.52 - 0.25 * (hash11(number) - 0.5)) : abs(across);
+            float thin = min(max(0.24 * (1.0 - 0.75 * along), 0.62 * dot_ * (1.0 - 0.45 * along)), 1.0);
+            there = step(one, thin) * step(hash11(number + 2.0), 1.0 - smoothstep(0.75, 1.50, mm));
+            material.baseColor = float4(materialParams.hairColor * (0.9 + 0.8 * hash11(number + 5.0)) + 0.004, there);
+            material.ambientOcclusion = 1.0;
+        }
+        float plain = materialParams.plain;
+        if (plain > 0.5) {
+            float ndl = dot(getWorldNormalVector(), key);
+            float3 own = materialParams.hairColor;
+            if (plain > 1.5) {
+                // drawn: two shades, a ring of light, and a dark line along the edge of every lock
+                float wide = clamp(fwidth(ndl), 0.01, 0.08);
+                float ring = dot(strand, mid) + (hash11(number + 3.0) - 0.5) * 0.10;
+                float shine = smoothstep(0.970, 0.976, 1.0 - ring * ring) * step(0.35, ndl) * step(0.62, light) * step(abs(across), 0.55) * smoothstep(0.10, 0.14, along) * step(along, 0.80);
+                own = own * 1.7 + 0.012;
+                own = mix(own * float3(0.50, 0.46, 0.58), own, smoothstep(0.16 - wide, 0.16 + wide, ndl) * step(0.40, light));
+                own = mix(own, own * 1.7 + 0.022, shine);
+                own *= 1.0 - 0.55 * smoothstep(0.74, 0.80, abs(across) / rim);
+                there = step(along, 0.97) * step(abs(across), 1.0);
+            } else {
+                // a picture of strands on wide strips, the shine painted on it
+                float strands = 0.55 * noise1(across * 7.0 + number) + 0.45 * noise1(across * 19.0 + number * 3.0 + along * 2.0);
+                float glow = pow(max(0.0, 1.0 - d * d), 9.0) * smoothstep(-0.1, 0.6, ndl);
+                own = own * (0.30 + 1.25 * strands) * (0.45 + 1.05 * max(0.0, ndl * 0.8 + 0.2)) * (0.45 + 0.75 * light) * float3(1.55, 1.42, 1.32) + (own * 1.5 + 0.012) * glow * strands;
+                there = step(along, 0.80 + 0.22 * strands) * step(abs(across), 0.80 + 0.22 * noise1(along * 4.0 + number));
+            }
+            material.baseColor = float4(0.0, 0.0, 0.0, there);
+            material.reflectance = 0.0;
+            material.roughness = 1.0;
+            material.ambientOcclusion = 0.0;
+            material.emissive = float4(own, 0.0);
+        }
+    }
+}

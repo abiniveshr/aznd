@@ -23,7 +23,7 @@ data class PerformanceSettings(
     val bodyModel: BodyModelMode = BodyModelMode.THREE_D,
     val bodyQuality: BodyQuality = BodyQuality.MEDIUM,
     val bodyNormalMaps: Boolean = true,
-    val bodyDrawType: BodyRenderMode = BodyRenderMode.SOLID,
+    val bodyDrawType: BodyRenderMode = BodyRenderMode.TEXTURED,
     val matchMeasurements: Boolean = true,
     val bodyAntiAlias: BodyAntiAlias = BodyAntiAlias.FULL
 )
@@ -36,7 +36,10 @@ object PerformanceStore : SynchronizedObject() {
     private const val KEY_BODY_QUALITY_VERSION = "body_quality_version"
     private const val QUALITY_VERSION = 2
     private const val KEY_BODY_NORMAL_MAPS = "body_normal_maps"
-    private const val KEY_BODY_DRAW_TYPE = "body_draw_type"
+    private const val KEY_BODY_DRAW_TYPE = "body_look"
+
+    /** Where the draw type was stored while the textured one was called Solid. */
+    private const val KEY_OLD_DRAW_TYPE = "body_draw_type"
     private const val KEY_BODY_AA = "body_anti_alias"
     private const val KEY_MATCH_MEASUREMENTS = "body_match_measurements"
 
@@ -46,7 +49,7 @@ object PerformanceStore : SynchronizedObject() {
     private var bodyModelState by mutableStateOf(BodyModelMode.THREE_D)
     private var bodyQualityState by mutableStateOf(BodyQuality.MEDIUM)
     private var bodyNormalMapsState by mutableStateOf(true)
-    private var bodyDrawTypeState by mutableStateOf(BodyRenderMode.SOLID)
+    private var bodyDrawTypeState by mutableStateOf(BodyRenderMode.TEXTURED)
     private var matchMeasurementsState by mutableStateOf(true)
     private var bodyAntiAliasState by mutableStateOf(BodyAntiAlias.FULL)
 
@@ -84,7 +87,8 @@ object PerformanceStore : SynchronizedObject() {
             }
             if (storedQuality == null) p.putInt(KEY_BODY_QUALITY_VERSION, QUALITY_VERSION)
             val normalMaps = p.getBoolean(KEY_BODY_NORMAL_MAPS, true)
-            val drawType = BodyRenderMode.entries.firstOrNull { it.name == p.getStringOrNull(KEY_BODY_DRAW_TYPE) } ?: BodyRenderMode.SOLID
+            val drawType = BodyRenderMode.entries.firstOrNull { it.name == p.getStringOrNull(KEY_BODY_DRAW_TYPE) } 
+                ?: BodyRenderMode.entries.firstOrNull { it.name == p.getStringOrNull(KEY_OLD_DRAW_TYPE) }?.takeIf { it != BodyRenderMode.SOLID } ?: BodyRenderMode.TEXTURED
             val match = p.getBoolean(KEY_MATCH_MEASUREMENTS, true)
             val aa = BodyAntiAlias.entries.firstOrNull { it.name == p.getStringOrNull(KEY_BODY_AA) } ?: BodyAntiAlias.FULL
             bodyAntiAliasState = aa

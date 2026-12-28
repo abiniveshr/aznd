@@ -26,6 +26,9 @@ internal object Fill {
  * and its parameters, and whether the part also has an edge outline. Colours are linear.
  */
 internal class GpuStyle(count: Int, val dark: Boolean) {
+    /** Nothing on the surfaces: no fibres, and the light runs smoothly over them. */
+    var plain = false
+
     val fill = IntArray(count)
     val base = FloatArray(count * 3)
     val alpha = FloatArray(count)
@@ -69,6 +72,7 @@ internal class GpuStyle(count: Int, val dark: Boolean) {
 
         fun resolve(asset: BodyAsset, style: BodyStyle, mode: BodyRenderMode): GpuStyle {
             val out = GpuStyle(asset.parts.size, style.dark)
+            out.plain = mode == BodyRenderMode.SOLID
             when (mode) {
                 BodyRenderMode.FIBRE_LINES, BodyRenderMode.HOLOGRAM -> resolveLinework(asset, style, mode, out)
                 else -> resolveSurface(asset, style, mode, out)

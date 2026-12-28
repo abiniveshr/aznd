@@ -108,7 +108,7 @@ data class AbShape(
 ) {
     companion object {
         /**
-         * Abs with [count] intersections a side. [placement] moves each up (-1) or down (+1) to the end of its natural range, [gap] is the width of the bands,
+         * Abs with [count] intersections a side, the model's own when nothing else is given. [placement] moves each up (-1) or down (+1) to the end of its natural range, [gap] is the width of the bands,
          * [offset] how much higher the left ones sit than the right ones (metres).
          */
         fun of(count: Int, placement: List<Float> = emptyList(), gap: Float = 0.0038f, offset: Float = 0f, definition: Float = 1f): AbShape {
@@ -116,7 +116,8 @@ data class AbShape(
             fun side(like: AbSide, up: Float): AbSide {
                 val lines = places.mapIndexed { i, p ->
                     val q = (placement.getOrNull(i) ?: 0f).let { if (it.isNaN()) 0f else it.coerceIn(-1f, 1f) }
-                    val h = if (q < 0f) p.mean + (p.mean - p.range.start) * q else p.mean + (p.range.endInclusive - p.mean) * q
+                    val middle = if (places.size == like.lines.size) like.lines[i].height else p.mean
+                    val h = if (q < 0f) middle + (middle - p.range.start) * q else middle + (p.range.endInclusive - middle) * q
                     like.lines[i % like.lines.size].copy(height = h - up / LENGTH, gap = gap)
                 }
                 val blocks = List(places.size) { like.blocks[it.coerceAtMost(2)] } + if (places.isEmpty()) AbBlock(0.7f, round = 0.8f) else like.blocks.last()
@@ -196,7 +197,8 @@ internal class AbRelief(shape: AbShape) {
         val c0 = if (k == n) 0f else cut(side.order[k], tc) * near(down, turn)
         val width = w + b.inner + b.outer
         val round = 0.013f + 0.012f * b.round.coerceIn(0f, 1f)
-        val beside = maxOf(near(s * width, round * 0.8f), near((1f - s) * width, round))
+        // the white line in the middle is held less far down than the lines across
+        val beside = maxOf(0.85f * near(s * width, round * 0.8f), near((1f - s) * width, round))
         // both ways together, so that the corners are round
         val out = sqrt(maxOf(a, c0).let { it * it } + beside * beside)
         val crown = 0.66f + 0.34f * (1f - py * py) * (1f - 0.7f * px * px)
@@ -252,7 +254,7 @@ internal class AbRelief(shape: AbShape) {
         private val EDGE_X = floatArrayOf(0.026f, 0.033f, 0.043f, 0.052f, 0.0585f, 0.062f, 0.0645f, 0.068f, 0.072f, 0.0755f, 0.078f, 0.0795f, 0.081f)
 
         /** Height of a block in metres: resting, added at full growth, and what is left of it when starved. */
-        const val HEIGHT = 0.0055f
+        const val HEIGHT = 0.0098f
         const val GROWTH = 0.0165f
         const val LEAST = 0.0025f
 

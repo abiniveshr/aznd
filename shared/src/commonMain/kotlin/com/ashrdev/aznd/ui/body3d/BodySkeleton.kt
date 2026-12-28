@@ -139,11 +139,15 @@ data class SkeletonShape(
     }
 }
 
-/** A [SkeletonShape] with every value inside its limits; [SkeletonShape] itself keeps what was asked for. */
-internal class ResolvedSkeleton(shape: SkeletonShape) {
+/**
+ * A [SkeletonShape] with every value inside its limits; [SkeletonShape] itself keeps what was asked for. With a [sex] the values count from the average skeleton of
+ * that sex and [get] gives what they come to on the model; without one they are what the sliders say. [stature] is the height next to the average, see [BodyStature].
+ */
+internal class ResolvedSkeleton(shape: SkeletonShape, sex: Float = 0f, val stature: Float = 1f) {
     private val l = FloatArray(SkeletalAxis.entries.size)
     private val r = FloatArray(SkeletalAxis.entries.size)
     private val bones = shape.bones
+    private val frame = FloatArray(SkeletalAxis.entries.size) { BodyPresets.frame(SkeletalAxis.entries[it], sex) * BodyStature.frame(SkeletalAxis.entries[it], stature) }
 
     init {
         for (a in SkeletalAxis.entries) {
@@ -165,7 +169,45 @@ internal class ResolvedSkeleton(shape: SkeletonShape) {
         for (a in SkeletalAxis.entries) if (!a.sided) { val m = (l[a.ordinal] + r[a.ordinal]) * 0.5f; l[a.ordinal] = m; r[a.ordinal] = m }
     }
 
-    operator fun get(a: SkeletalAxis, left: Boolean = true): Float = if (left) l[a.ordinal] else r[a.ordinal]
+    operator fun get(a: SkeletalAxis, left: Boolean = true): Float =
+        own(a, left).let { if (a.unit == AxisUnit.RATIO) it * frame[a.ordinal] else it + frame[a.ordinal] }
+
+    /** The value on its own, without what sex and height add to it. */
+    fun own(a: SkeletalAxis, left: Boolean = true): Float = if (left) l[a.ordinal] else r[a.ordinal]
+
+    /** Between what [a] can be set next to the bones it is joined to; [alone] when only this side moves. */
+    fun limits(a: SkeletalAxis, left: Boolean, alone: Boolean = true): ClosedFloatingPointRange<Float> {
+        var low = a.low
+        var high = a.high
+        for (p in SkeletonShape.pairs) if (p.bone == a) {
+            low = maxOf(low, this[p.neighbour, left] * p.low)
+            high = minOf(high, this[p.neighbour, left] * p.high)
+        }
+        if (alone && a in SkeletonShape.legLengths) {
+            low = maxOf(low, this[a, !left] * (1f - SkeletonShape.LEG_DIFFERENCE))
+            high = minOf(high, this[a, !left] * (1f + SkeletonShape.LEG_DIFFERENCE))
+        }
+        return minOf(low, high)..high
+    }
+
+    /** What else has to change so that [a] can be [value]: the bone, whether the left one, and the nearest value that leaves room. */
+    fun room(a: SkeletalAxis, left: Boolean, value: Float, alone: Boolean): List<Triple<SkeletalAxis, Boolean, Float>> {
+        val out = ArrayList<Triple<SkeletalAxis, Boolean, Float>>()
+        if (alone && a in SkeletonShape.legLengths) {
+            val o = this[a, !left]
+            val to = o.coerceIn(value / (1f + SkeletonShape.LEG_DIFFERENCE), value / (1f - SkeletonShape.LEG_DIFFERENCE))
+            if (to != o) out.add(Triple(a, !left, to))
+        }
+        for (p in SkeletonShape.pairs) if (p.bone == a) {
+            val n = this[p.neighbour, left]
+            val to = n.coerceIn(value / p.high, value / p.low).coerceIn(p.neighbour.low, p.neighbour.high)
+            if (to != n) {
+                out.add(Triple(p.neighbour, left, to))
+                out.addAll(room(p.neighbour, left, to, alone))
+            }
+        }
+        return out
+    }
 
     fun bone(name: String): BoneSize? = bones[name]?.let { b ->
         fun c(v: Float) = if (v.isNaN()) 1f else v.coerceIn(SkeletonShape.BONE_LOW, SkeletonShape.BONE_HIGH)

@@ -12,6 +12,16 @@ https://github.com/ArianArsenal/anatomy-explorer
 Rigging, shape keys, joint / attachment / grip estimates and motion clips:
 Dynamic Human Anatomy Engine contributors (CC BY-SA 4.0)
 
+Skin surface: base mesh and adult body shapes of MakeHuman (CC0), fitted to the muscle model
+https://github.com/makehumancommunity/makehuman
+
+Amount and place of fat: fitted to NHANES 1999-2004 (CDC, public domain)
+https://wwwn.cdc.gov/nchs/nhanes/
+
+Exercise form, right and wrong: movements of talktofit-3d-exercises,
+(c) 2026 Mustafa Cihat Aykaş (MIT, text below), turned into joint angles for this body
+https://github.com/cihataykas/talktofit-3d-exercises
+
 Modified for aznd (reduced-detail meshes, muscles and tendons added from Z-Anatomy,
 rebuilt and grown shapes, muscle region splits, re-sampled skin weights,
 binary export). The model files are licensed under CC BY-SA 4.0.

@@ -264,7 +264,7 @@ object BodySubdivision {
                 insertionT = channel(x.insertionT, 1),
                 attachmentMask = channel(x.attachmentMask, 1),
                 fibreDir = channel(x.fibreDir, 3, true),
-                fibreAcross = channel(x.fibreAcross, 1),
+                fibrePitch = channel(x.fibrePitch, 1),
                 landmarks = x.landmarks,
                 landmarkWeights = x.landmarkWeights?.let { l ->
                     val cv = IntArray(v1 * 2) { 255 }

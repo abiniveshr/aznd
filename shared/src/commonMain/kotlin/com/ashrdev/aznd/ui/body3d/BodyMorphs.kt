@@ -58,14 +58,17 @@ class BodyMorphSet(val morphs: List<BodyMorph>, val limits: Map<String, BodyMorp
                 if (x <= 0.5f) coef[1] = x * 2f else { coef[1] = 1f - t; coef[0] = t }
             } else coef[0] = x
         } else if (w < 0f) {
-            if (ch.atrophy != null) coef[2] = minOf(-w, 1f) else coef[0] = maxOf(w, -limitOf(ch.name).floor)
+            if (ch.atrophy != null) coef[2] = minOf(-w, limitOf(ch.name).least) else coef[0] = maxOf(w, -limitOf(ch.name).floor)
         }
     }
 
     fun limitOf(name: String): BodyMorphLimit = limits[name] ?: BodyMorphLimit.Default
 
+    /** The highest weight the muscle [name] is blended to. */
+    fun mostOf(name: String): Float = largest(name)
+
     /** the lowest weight a common site weight can usefully take */
-    val minWeight: Float = -(channels.maxOfOrNull { if (it.atrophy != null) 1f else limitOf(it.name).floor } ?: 1f)
+    val minWeight: Float = -(channels.maxOfOrNull { if (it.atrophy != null) limitOf(it.name).least else limitOf(it.name).floor } ?: 1f)
 
     companion object {
         /** the highest weight blended: about as large as muscle gets. Anything bigger is a bigger frame, not more muscle on the same one */
@@ -74,10 +77,10 @@ class BodyMorphSet(val morphs: List<BodyMorph>, val limits: Map<String, BodyMorp
         /** the trapezius lies free on the shoulders and no tape goes round it: it can rise much further than a muscle on a limb */
         private const val MAX_TRAPEZIUS = 1.7f
 
-        /** the cap of the shoulder may go past the rest too: on the largest bodies it is what makes them look wide and round */
-        private const val MAX_DELTOID = 1.4f
+        /** the cap of the shoulder: about 3 cm thicker than at rest, which no one has (see [BodyDeltoid]) */
+        private const val MAX_DELTOID = 1.05f
 
-        private fun mostOf(name: String): Float = if (name.startsWith("trapezius")) MAX_TRAPEZIUS else if (name.startsWith("deltoid")) MAX_DELTOID else MAX_WEIGHT
+        private fun largest(name: String): Float = if (name.startsWith("trapezius")) MAX_TRAPEZIUS else if (name.startsWith("deltoid")) MAX_DELTOID else MAX_WEIGHT
 
         private fun sideOf(n: String) = if (n.endsWith("_left")) "_left" else if (n.endsWith("_right")) "_right" else ""
 
@@ -111,8 +114,8 @@ class BodyMorphSet(val morphs: List<BodyMorph>, val limits: Map<String, BodyMorp
     }
 }
 
-/** Where on a muscle's growth line two known shapes lie (chunk MPS1): [elite] is the weight of a very well trained muscle, [floor] how far below zero the starved one is. */
-class BodyMorphLimit(val elite: Float, val floor: Float) {
+/** Where on a muscle's growth line two known shapes lie (chunk MPS1): [elite] is the weight of a very well trained muscle, [floor] how far below zero the starved one is, and [least] the same for one with a shape of its own for that. */
+class BodyMorphLimit(val elite: Float, val floor: Float, val least: Float = 1f) {
     companion object {
         val Default = BodyMorphLimit(0.30f, 0.28f)
 

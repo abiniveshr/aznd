@@ -10,6 +10,7 @@ import com.ashrdev.aznd.domain.workout.SetRow
 import com.ashrdev.aznd.domain.workout.SetTree
 import com.ashrdev.aznd.domain.workout.formatWeightKg
 import com.ashrdev.aznd.platform.formatDate
+import com.ashrdev.aznd.ui.common.MuscleWork
 import com.ashrdev.aznd.ui.workout.formatDuration
 import com.ashrdev.aznd.ui.workout.stats.estimatedOneRepMax
 import kotlin.math.abs
@@ -73,7 +74,9 @@ data class SummaryData(
     val overallPicks: Map<String, ComparePick> = emptyMap(),
     val exercisePicks: Map<String, Map<String, ComparePick>> = emptyMap(),
     /** The note written on the live workout's last page. */
-    val notes: String? = null
+    val notes: String? = null,
+    /** What every trained muscle did. */
+    val muscles: List<MuscleWork> = emptyList()
 )
 
 private const val COMPARE_DATE_PATTERN = "d MMM yyyy"

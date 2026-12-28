@@ -1,5 +1,7 @@
 package com.ashrdev.aznd.ui.body3d
 
+import com.ashrdev.aznd.domain.body.MeasurementSite
+
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -24,7 +26,17 @@ class DeformedBody(
     val bbox: FloatArray,
     /** per vertex, 0 muscle belly .. 1 tendon */
     val tendon: FloatArray? = null
-)
+) {
+    /** For a body larger than anybody is: the same one as large as people are, and what made this one of it. */
+    internal var grown: Grown? = null
+        private set
+
+    internal constructor(asset: BodyAsset, positions: FloatArray, normals: FloatArray, bbox: FloatArray, tendon: FloatArray?, grown: Grown?) : this(asset, positions, normals, bbox, tendon) {
+        this.grown = grown
+    }
+
+    internal class Grown(val growth: BodyGrowth, val sound: FloatArray, val warp: BodyGrowth.Warp, val arm: FloatArray, val leg: FloatArray)
+}
 
 /**
  * Per-muscle belly profile along the origin->insertion coordinate t (INS1). Data only for the future "look like me" editor: the defaults
@@ -137,8 +149,20 @@ internal object BodyRig {
      * The largest total ratio of each tape, muscle and frame together. They are far beyond anybody, but they keep the proportions very large bodies have: limbs
      * gain more than the trunk, upper segments more than lower ones, the chest far more than the hips. The waist alone may go on, since bellies do.
      */
-    val largest = mapOf("upper_arm" to 3.2f, "forearm" to 2.4f, "thigh" to 2.35f, "calf" to 1.95f, "chest" to 1.9f, "waist" to 2f, "hips" to 1.42f, "neck" to 1.85f)
+    val largest = mapOf("upper_arm" to 3.6f, "forearm" to 2.8f, "thigh" to 2.35f, "calf" to 1.95f, "chest" to 1.9f, "waist" to 2f, "hips" to 1.42f, "neck" to 1.85f)
+
+    /** The same for what is not fat, where that is more: hardly any of a very large arm is. */
+    val largestLean = mapOf("upper_arm" to 4.3f, "forearm" to 3.05f)
     const val SMALLEST_FRAME = 0.72f
+
+    /** The smallest ratio of each tape that starved muscle and a small frame reach together. */
+    val smallest = mapOf("upper_arm" to 0.72f, "forearm" to 0.75f, "thigh" to 0.725f, "calf" to 0.73f, "chest" to 0.795f, "waist" to 0.725f, "hips" to 0.805f, "neck" to 0.895f)
+
+    /** The tapes next to each that can hold it: their muscles or their share of the frame reach into it. */
+    val beside = mapOf(
+        "upper_arm" to setOf("chest", "forearm"), "forearm" to setOf("upper_arm"), "thigh" to setOf("hips", "calf"), "calf" to setOf("thigh"),
+        "chest" to setOf("upper_arm", "waist", "neck"), "waist" to setOf("chest", "hips", "upper_arm", "thigh"), "hips" to setOf("thigh", "waist"), "neck" to setOf("chest")
+    )
 
     /** How much of a bigger chest is height, its limit, and the heights (metres) where the rise starts, is largest and has run out in the neck. */
     const val RISE = 0.16f
@@ -152,6 +176,10 @@ internal object BodyRig {
 
     /** Degrees the thighs and the arms open at full growth, and per unit the limbs are thicker than muscle alone makes them, so that nothing passes through. */
     const val STANCE_LEG = 9f
+
+    /** How far below the joint an arm and a thigh need the room for the fat, metres. */
+    const val ROOM_ARM = 0.30f
+    const val ROOM_LEG = 0.40f
     const val STANCE_LEG_FRAME = 7f
     const val STANCE_ARM = 22f
     const val STANCE_ARM_FRAME = 13f
@@ -166,12 +194,30 @@ internal object BodyRig {
     val core = setOf("rectus_abdominis", "abdominal_obliques", "erector_spinae")
     val coreLeaders = listOf("upper_arm_l", "upper_arm_r", "chest", "thigh_l", "thigh_r")
 
+    /** The deltoid has no tape of its own either: it grows with the arm of its side and the chest. */
+    const val DELTOID_SHARE = 1.20f
+    const val ARM_NATURAL = 1.926f
+    const val ARM_PAST = 0.7f
+
+    /** The chest muscles stand out most where a tape goes round them, and the slice of the ribs they are measured at says less than that. */
+    fun chest(ratio: Float, sex: Float): Float = ratio * (1f - (0.024f - 0.014f * sex) * ((ratio - 1f) / 0.2f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) })
+
+    /** How much larger the shoulders usually are for a larger chest, what a tape round them that says something else makes of the deltoid, and at most. */
+    const val SHOULDERS_BY_CHEST = 0.94f
+    const val DELTOID_BY_TAPE = 21f
+    const val DELTOID_TAPE_MOST = 0.35f
+    const val DELTOID_LEAST = -0.85f
+    const val DELTOID_MOST = 1.05f
+
     /** Muscles of the trunk that reach the arm: their ends go with it, their bellies stay with the trunk. */
     val trunkToArm = setOf("latissimus_dorsi", "teres_major", "pectoralis_major", "pectoralis_minor", "serratus_anterior", "rhomboids", "trapezius")
 
     /** What a lat meets when it spreads, and the muscles that are held there. */
     /** Straps on the thigh that keep their width. */
     val straps = listOf("tensor_fasciae_latae", "sartorius")
+
+    /** Where a limb is joined: these breadths belong to the limb a tape goes round. */
+    val joints = setOf(SkeletalAxis.ELBOW_BREADTH, SkeletalAxis.WRIST_BREADTH, SkeletalAxis.KNEE_BREADTH, SkeletalAxis.ANKLE_BREADTH)
 
     val armFlesh = setOf("biceps_brachii", "brachialis", "triceps_brachii", "forearm_extensors", "wrist_flexors", "brachioradialis")
     val underArm = setOf("latissimus_dorsi", "teres_major")
@@ -189,7 +235,9 @@ internal object BodyRig {
             add(FrameRule("thigh_$s", left) { Frame(length = it.leg, offsetX = it.sign * it.preset.thighHeadOffset) })
             add(FrameRule("shin_$s", left) { Frame(length = it.leg) })
         }
-        for (n in 1..12) add(FrameRule("spine_T$n", true) { Frame(girthX = it.preset.chestGirth) })
+        for (n in 1..12) add(FrameRule("spine_T$n", true) { Frame(girthX = it.preset.thoraxGirth) })
+        // the atlas is as broad as the skull asks for, the rest goes over to the thorax
+        for (n in 1..7) add(FrameRule("spine_C$n", true) { Frame(girthX = 1f + (it.preset.cervicalGirth - 1f) * minOf(1f, (n - 1) / 3f)) })
         add(FrameRule("pelvis", true) {
             Frame(girthX = it.preset.pelvisX * it.shape.hipWidth, girthZ = it.preset.pelvisZ)
         })
@@ -212,10 +260,10 @@ internal object BodyRig {
                 it.preset.calfGirth * l(it.shape.calfGirthL, it.shape.calfGirthR)
             })
         }
-        add(Site("chest", null, listOf("pectoralis_major", "pectoralis_minor", "serratus_anterior", "latissimus_dorsi", "teres_major", "rhomboids", "trapezius_middle", "trapezius_lower"), Slice("spine_T8", 0.53f, 0.02f, true), trunk = true, natural = 1f, flesh = 0.65f) { it.shape.chestGirth })
-        add(Site("waist", null, listOf("quadratus_lumborum", "transversus_abdominis"), Slice("spine_L3", 0.5f, 0.02f, true), trunk = true) { it.shape.waistGirth })
-        add(Site("hips", null, listOf("gluteus_maximus", "gluteus_medius_minimus", "tensor_fasciae_latae", "deep_hip_rotators", "iliopsoas"), Slice("pelvis", 0.02f, 0.02f, true), trunk = true, flesh = 0.5f) { it.shape.hipGirth })
-        add(Site("neck", null, listOf("sternocleidomastoid", "splenius", "scalenes", "deep_neck", "levator_scapulae", "trapezius_upper"), Slice("spine_C4", 0.5f, 0.012f, true), trunk = true, natural = 1f, flesh = 0.5f) { it.shape.neckGirth })
+        add(Site("chest", null, listOf("pectoralis_major", "pectoralis_minor", "serratus_anterior", "latissimus_dorsi", "teres_major", "rhomboids", "trapezius_middle", "trapezius_lower"), Slice("spine_T8", 0.53f, 0.02f, true), trunk = true, natural = 1f, flesh = 0.65f) { it.preset.chestGirth * BodyRig.chest(it.shape.chestGirth, it.shape.sex) })
+        add(Site("waist", null, listOf("quadratus_lumborum", "transversus_abdominis"), Slice("spine_L3", 0.5f, 0.02f, true), trunk = true) { it.preset.waistGirth * it.shape.waistGirth })
+        add(Site("hips", null, listOf("gluteus_maximus", "gluteus_medius_minimus", "tensor_fasciae_latae", "deep_hip_rotators", "iliopsoas"), Slice("pelvis", 0.02f, 0.02f, true), trunk = true, flesh = 0.5f) { it.preset.hipGirth * it.shape.hipGirth })
+        add(Site("neck", null, listOf("sternocleidomastoid", "splenius", "scalenes", "deep_neck", "levator_scapulae", "trapezius_upper"), Slice("spine_C4", 0.5f, 0.012f, true), trunk = true, natural = 1f, flesh = 0.5f) { it.preset.neckGirth * it.shape.neckGirth })
     }
 
     /** Muscle name without side and without the deltoid / pectoralis / trapezius region suffix. */
@@ -232,11 +280,12 @@ internal object BodyRig {
  */
 class BodyPose(val rotations: Map<String, FloatArray>)
 
-/** What [BodyDeformer.growthReport] says about one site. */
-class SiteGrowth(val site: String, val target: Float, val achieved: Float, val weight: Float, val saturated: Boolean) {
-    /** the old name of [weight] */
-    val gain: Float get() = weight
-}
+/**
+ * What a [BodyShape] comes to once everything in it has been brought together. [tapes] is the size every tape really has, by site name and in the unit of the
+ * girths of [BodyShape]; it differs from what was asked for where something else does not leave room. [amounts] is the size of every muscle in the unit of
+ * [BodyShape.muscleGrowth], by name with side, and [most] the largest it can have. [skeleton] is the frame with the joints that follow the limbs.
+ */
+class BodyState(val tapes: Map<String, Float>, val amounts: Map<String, Float>, val most: Map<String, Float>, val skeleton: SkeletonShape)
 
 /**
  * Applies a [BodyShape] to a [BodyAsset] by blending precomputed morphs and skinning, in two separate steps.
@@ -247,12 +296,12 @@ class SiteGrowth(val site: String, val target: Float, val achieved: Float, val w
  *
  * Muscle growth is morph blending (chunk MRP1, see [BodyMorphSet]) in the rest pose, before skinning: rest' = rest + sum of each muscle's hypertrophy (piecewise
  * linear in its weight, through the in-between when there is one) or atrophy (negative weight) morph + the group correctives (weight = min of their drivers'
- * weights). A muscle's weight is its measurement site's common weight plus its own extra from [BodyShape.muscleGrowth]. The site weight is SOLVED, not
- * calibrated: the length of a taut tape around the exact mesh cross-section of the site's slice is brought to the target ratio by a monotone
- * one-dimensional solve, then every site is re-measured on the final surface (neighbouring sites touch) and corrected. What muscle alone cannot reach on the
- * chest and the waist is taken over by the rib cage and the belly wall (see [BodyRig.widenings]). Muscles no site drives (deltoid, rotator cuff, ...) grow only
+ * weights). A muscle with a size of its own in [BodyShape.muscleGrowth] has the weight of that size. All the others of a measurement site share one weight, which
+ * is SOLVED, not calibrated: the length of a taut tape around the exact mesh cross-section of the site's slice, with everything it runs around, is brought to the
+ * target ratio by a monotone one-dimensional solve. What muscle alone cannot reach is taken over by the frame (see [BodyRig.widenings]). A site in
+ * [BodyShape.free] has no target: its tape is whatever its muscles make it. Muscles no site drives (deltoid, rotator cuff, ...) grow only
  * through [BodyShape.muscleGrowth]. An asset without MRP1 has no growth beyond the muscularity blend.
- * Reentrant for deform calls (the solve cache is the only shared state and is only filled).
+ * One call at a time: what was worked out last is kept for the next.
  */
 class BodyDeformer internal constructor(private val asset: BodyAsset, private val siteDefs: List<BodyRig.Site>) {
     /** The deformer with the default measurement sites; the site table (slice bone, position, thickness, muscles) is data in [BodyRig.sites] and can be swapped through the internal constructor. */
@@ -268,17 +317,8 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
     private val boneIndexByName = asset.bones.withIndex().associate { it.value.name to it.index }
     private val morphSet = asset.morphs
     private val tables: MorphTables? by lazy(LazyThreadSafetyMode.PUBLICATION) { buildTables() }
-    private val solveCache = HashMap<String, FloatArray>()
+    private val solveCache = HashMap<String, Float>()
     private val restCache = HashMap<String, Float>()
-
-    /**
-     * Optional initial guesses from the morph build's summary (site name to the muscle-shell circumference ratio one unit of site weight gives, e.g. 1.3).
-     * The solve starts from them and always refines on the exact cross-section, so wrong or missing hints only cost iterations.
-     */
-    var circumferenceHints: Map<String, Float> = emptyMap()
-
-    /** after the blend re-measure every site on the final surface and correct its weight, at most twice */
-    var refine = true
 
     /** The channel numbers (see [BodyMorphSet.channels]) with their muscle name, side and measurement site, for diagnostics. */
     val channelNames: List<String> get() = morphSet?.channels?.map { it.name } ?: emptyList()
@@ -299,12 +339,16 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         val ux: FloatArray,
         val uy: FloatArray,
         val axis: FloatArray,
+        /** the parts of all morphs that reach the slice, whichever site moves them */
         val entries: List<Entry>,
-        val channels: IntArray
+        val correctives: List<Pair<BodyCorrective, Entry>>,
+        /** the channels the site drives, and all that reach its slice */
+        val channels: IntArray,
+        val reaching: IntArray
     )
 
     private class MorphTables(
-        val sites: List<SiteTables>,
+        sites: () -> List<SiteTables>,
         /** per channel: its measurement site (-1 when no site drives it), muscle stem and side suffix */
         val channelSite: IntArray,
         val channelStem: Array<String>,
@@ -312,13 +356,16 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         /** per channel: the weight at which its morph reaches the elite shape */
         val channelElite: FloatArray,
         val insertionT: FloatArray?
-    )
+    ) {
+        /** Only solving needs the slices, a model that is given its solution does without. */
+        val sites: List<SiteTables> by lazy(LazyThreadSafetyMode.PUBLICATION) { sites() }
+    }
 
-    /** One site's solved weight and the circumference ratio it reaches. */
-    private class Solved(val site: String, val target: Float, val achieved: Float, val weight: Float, val saturated: Boolean)
+    /** Per-call description of the shape's per-muscle settings; [size] is the weight of a muscle that has one of its own and NaN for all others. */
+    private class ChannelShape(val size: FloatArray, val profile: Array<BellyProfile?>, val abs: AbShape, val forms: MuscleFormShape, val key: String)
 
-    /** Per-call description of the shape's per-muscle settings. */
-    private class ChannelShape(val extra: FloatArray, val profile: Array<BellyProfile?>, val abs: AbShape, val forms: MuscleFormShape, val key: String)
+    /** A shape worked out: the weight of every channel, how much wider the frame is at every site, and what the tapes come to. It holds for every level of detail but for [disp]. */
+    internal class Solution(val weights: FloatArray, val frame: Map<String, Float>, val tapes: FloatArray, val skeleton: SkeletonShape, val disp: FloatArray)
 
     private fun parentsFirst(): IntArray {
         val result = IntArray(boneCount)
@@ -398,8 +445,9 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         val deep = k[SkeletalAxis.THORAX_DEPTH]
         val crest = k[SkeletalAxis.BIILIAC_BREADTH]
         val depth = k[SkeletalAxis.PELVIS_DEPTH]
+        val slim = BodyStature.neck(k.stature)
         // the neck passes from the thorax to the skull
-        for (n in 1..7) size("spine_C$n", k[SkeletalAxis.CERVICAL_LENGTH], between(1f + (head - 1f) * 0.6f, 1f + (upper - 1f) * 0.35f, (n - 2) / 5f), between(1f + (head - 1f) * 0.6f, 1f + (deep - 1f) * 0.25f, (n - 2) / 5f))
+        for (n in 1..7) size("spine_C$n", k[SkeletalAxis.CERVICAL_LENGTH], slim * between(1f + (head - 1f) * 0.6f, 1f + (upper - 1f) * 0.35f, (n - 2) / 5f), slim * between(1f + (head - 1f) * 0.6f, 1f + (deep - 1f) * 0.25f, (n - 2) / 5f))
         for (n in 1..12) size("spine_T$n", k[SkeletalAxis.THORACIC_LENGTH], between(upper, lower, (n - 4) / 5f) * between(1f + (upper - 1f) * -0.35f, 1f, n / 3f), deep)
         for (n in 1..5) size("spine_L$n", k[SkeletalAxis.LUMBAR_LENGTH], between(lower, crest, n / 5f), between(deep, depth, n / 5f))
 
@@ -507,17 +555,17 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
 
     /**
      * What a turn or stretch of whole bones cannot do: the iliac crests spread apart from the hip sockets, the femoral neck lengthens while its head stays in
-     * the socket, and the muscles that hang on the thigh but start on the pelvis follow the pelvis up there. All tissue at a place moves alike, so nothing
-     * comes off its bone.
+     * the socket, and the muscles that hang on the thigh but start on the pelvis follow the pelvis up there. A wide [outlet] opens the pubic arch: the seat
+     * bones move apart below the joints, with all that starts on them. All tissue at a place moves alike, so nothing comes off its bone.
      */
-    private fun warpPelvis(k: ResolvedSkeleton, base: FloatArray, disp: FloatArray) {
+    private fun warpPelvis(k: ResolvedSkeleton, outlet: Float, base: FloatArray, disp: FloatArray) {
         val sockets = k[SkeletalAxis.BIACETABULAR_BREADTH]
         val spread = k[SkeletalAxis.BIILIAC_BREADTH] / sockets - 1f
         val tall = k[SkeletalAxis.PELVIS_HEIGHT] - 1f
         val deep = k[SkeletalAxis.PELVIS_DEPTH] - 1f
         val offL = k[SkeletalAxis.FEMORAL_OFFSET, true] * 0.001f
         val offR = -k[SkeletalAxis.FEMORAL_OFFSET, false] * 0.001f
-        if (abs(spread) + abs(tall) + abs(deep) + abs(sockets - 1f) + abs(offL) + abs(offR) < 1e-5f) return
+        if (abs(spread) + abs(tall) + abs(deep) + abs(sockets - 1f) + abs(offL) + abs(offR) + outlet < 1e-5f) return
         val pelvis = boneIndexByName["pelvis"] ?: return
         val thighL = boneIndexByName["thigh_l"] ?: return
         val thighR = boneIndexByName["thigh_r"] ?: return
@@ -540,6 +588,10 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             val z = base[v * 3 + 2] + disp[v * 3 + 2]
             val crest = ease((z - CREST_FROM) / (CREST_FULL - CREST_FROM))
             var dx = x * spread * crest * (hip + tl + tr) / 255f
+            if (outlet != 0f && z < OUTLET_FROM && !thighBone[v]) {
+                dx += x * outlet * ease((OUTLET_FROM - z) / (OUTLET_FROM - OUTLET_FULL)) * (1f - ease((abs(x) - OUTLET_REACH) / OUTLET_FADE)) *
+                    (1f - ease((OUTLET_FULL - OUTLET_FADE - z) / OUTLET_RUN)) * (hip + tl + tr) / 255f
+            }
             var dy = 0f
             var dz = 0f
             for ((share, b, off) in listOf(Triple(tl, thighL, offL), Triple(tr, thighR, offR))) {
@@ -561,6 +613,11 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         }
     }
 
+    /** The vertices of the thigh bones, which stay in their sockets whatever the pelvis does beside them. */
+    private val thighBone: BooleanArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        BooleanArray(asset.vertexCount).also { out -> for (p in asset.parts) if (p.name.startsWith("femur")) out.fill(true, p.vertexStart, p.vertexStart + p.vertexCount) }
+    }
+
     private fun baseWithDelta(shape: BodyShape): FloatArray {
         val muscularity = (BodyPresets.blend(shape.sex).muscularity * shape.muscularity).coerceAtLeast(0f)
         val pos = asset.positions
@@ -572,15 +629,19 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
 
     private fun buildTables(): MorphTables? {
         val set = morphSet ?: return null
-        val n = asset.vertexCount
-        val pos = asset.positions
         val nch = set.channels.size
         val channelStem = Array(nch) { BodyRig.stem(set.channels[it].name) }
         val channelSide = Array(nch) { sideOf(set.channels[it].name) }
         val channelSite = IntArray(nch) { c ->
             siteDefs.indexOfFirst { it.drives(set.channels[c].name) }
         }
-        val localOf = IntArray(n) { -1 }
+        return MorphTables({ buildSites(set, channelSite) }, channelSite, channelStem, channelSide, FloatArray(nch) { set.limitOf(set.channels[it].name).elite }, asset.extra?.insertionT)
+    }
+
+    private fun buildSites(set: BodyMorphSet, channelSite: IntArray): List<SiteTables> {
+        val nch = set.channels.size
+        val pos = asset.positions
+        val localOf = IntArray(asset.vertexCount) { -1 }
         val idx = asset.indices
         val sites = ArrayList<SiteTables>()
         for ((si, def) in siteDefs.withIndex()) {
@@ -588,7 +649,7 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             val bone = b?.let { asset.bones[it] }
             val chans = (0 until nch).filter { channelSite[it] == si }.toIntArray()
             if (bone == null) {
-                sites.add(SiteTables(def, IntArray(0), IntArray(0), IntArray(0), FloatArray(3), FloatArray(3), FloatArray(3), FloatArray(3), emptyList(), chans))
+                sites.add(SiteTables(def, IntArray(0), IntArray(0), IntArray(0), FloatArray(3), FloatArray(3), FloatArray(3), FloatArray(3), emptyList(), emptyList(), chans, IntArray(0)))
                 continue
             }
             val centre = FloatArray(3) { bone.head[it] + (bone.tail[it] - bone.head[it]) * def.slice.at }
@@ -624,43 +685,44 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             val verts = ArrayList<Int>()
             for (v in trisGlobal) if (localOf[v] < 0) { localOf[v] = verts.size; verts.add(v) }
             val trisLocal = IntArray(trisGlobal.size) { localOf[trisGlobal[it]] }
-            val entries = ArrayList<Entry>()
-            for (c in chans) {
-                val ch = set.channels[c]
-                for ((kind, m) in listOf(0 to ch.hyper, 1 to ch.mid, 2 to ch.atrophy)) {
-                    if (m == null) continue
-                    val keep = (0 until m.count).filter { localOf[m.vertex[it]] >= 0 }
-                    if (keep.isEmpty()) continue
-                    val d = FloatArray(keep.size * 3)
-                    keep.forEachIndexed { j, i -> for (k in 0 until 3) d[j * 3 + k] = m.delta[i * 3 + k] }
-                    entries.add(Entry(c, kind, IntArray(keep.size) { localOf[m.vertex[keep[it]]] }, IntArray(keep.size) { m.vertex[keep[it]] }, d))
-                }
+            fun entry(c: Int, kind: Int, m: BodyMorph): Entry? {
+                val keep = (0 until m.count).filter { localOf[m.vertex[it]] >= 0 }
+                if (keep.isEmpty()) return null
+                val d = FloatArray(keep.size * 3)
+                keep.forEachIndexed { j, i -> for (k in 0 until 3) d[j * 3 + k] = m.delta[i * 3 + k] }
+                return Entry(c, kind, IntArray(keep.size) { localOf[m.vertex[keep[it]]] }, IntArray(keep.size) { m.vertex[keep[it]] }, d)
             }
+            val entries = ArrayList<Entry>()
+            for (ch in set.channels) for ((kind, m) in listOf(0 to ch.hyper, 1 to ch.mid, 2 to ch.atrophy)) if (m != null) entry(ch.index, kind, m)?.let(entries::add)
+            val correctives = set.correctives.mapNotNull { cr -> entry(-1, 0, cr.morph)?.let { cr to it } }
             for (v in verts) localOf[v] = -1
-            sites.add(SiteTables(def, verts.toIntArray(), trisLocal, trisGlobal, centre, ux, uy, axis, entries, chans))
+            sites.add(SiteTables(def, verts.toIntArray(), trisLocal, trisGlobal, centre, ux, uy, axis, entries, correctives, chans, entries.map { it.channel }.distinct().toIntArray()))
         }
-        return MorphTables(sites, channelSite, channelStem, channelSide, FloatArray(nch) { set.limitOf(set.channels[it].name).elite }, asset.extra?.insertionT)
+        return sites
     }
 
     /**
-     * The shape's per-muscle settings per channel. [BodyShape.muscleGrowth] amount a becomes an extra weight on top of the site weight:
-     * a >= 1 gives (a - 1) / [ELITE_EXTRA] times the muscle's elite weight (amount 1.5 = its elite shape), a < 1 gives (a - 1) * 2 of the way down to its starved shape (amount 0.5).
+     * The shape's per-muscle settings per channel. A size a of [BodyShape.muscleGrowth] is the weight
+     * (a - 1) / [ELITE_EXTRA] times the muscle's elite weight for a >= 1 (1.5 = its elite shape), and (a - 1) * 2 of the way down to its starved shape below (0.5).
+     * Both count from the weight the muscle has in the average body of the shape's sex, see [restingWeights].
      * [BodyShape.bellies] is not baked into the morphs (no per-region sub-morphs): a non-default profile scales the morph delta of its muscle by
      * profile.factor(INS1 t) per vertex, a small extra modulation along origin to insertion that is 1 for the default profile.
      */
     private fun channelShape(mt: MorphTables, set: BodyMorphSet, shape: BodyShape): ChannelShape {
         val nch = set.channels.size
-        val extra = FloatArray(nch)
+        val size = FloatArray(nch) { Float.NaN }
         val profile = arrayOfNulls<BellyProfile>(nch)
         val key = StringBuilder()
+        val rest = if (shape.muscleGrowth.isEmpty()) null else restingWeights(mt, set, shape.sex)
         if (shape.muscleGrowth.isNotEmpty() || shape.bellies.isNotEmpty()) {
             for (c in 0 until nch) {
                 val stem = mt.channelStem[c]
                 val side = mt.channelSide[c]
                 val amount = shape.muscleGrowth[stem + side] ?: shape.muscleGrowth[stem]
-                if (amount != null) {
-                    extra[c] = if (amount >= 1f) (amount - 1f) / ELITE_EXTRA * mt.channelElite[c] else ((amount - 1f) * 2f).coerceAtLeast(-1f) * floorOf(set, c)
-                    key.append(c).append('=').append(extra[c]).append(';')
+                if (amount != null && !amount.isNaN()) {
+                    val from = rest?.get(c) ?: 0f
+                    size[c] = if (amount >= 1f) (from + (amount - 1f) / ELITE_EXTRA * mt.channelElite[c]).coerceAtMost(set.mostOf(set.channels[c].name))
+                    else from + ((amount - 1f) * 2f).coerceAtLeast(-1f) * (floorOf(set, c) + from)
                 }
                 val p = shape.bellies[stem + side] ?: shape.bellies[stem]
                 if (p != null && !p.isDefault && mt.insertionT != null) {
@@ -669,10 +731,23 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
                 }
             }
         }
-        return ChannelShape(extra, profile, shape.abs, shape.forms, key.toString())
+        return ChannelShape(size, profile, shape.abs, BodyPresets.forms(shape), key.toString())
     }
 
-    private fun floorOf(set: BodyMorphSet, c: Int): Float = if (set.channels[c].atrophy != null) 1f else set.limitOf(set.channels[c].name).floor
+    /** The size a channel of weight [w] has when [rest] is its weight at rest, the other way round from [channelShape]. */
+    private fun amountOf(mt: MorphTables, set: BodyMorphSet, c: Int, w: Float, rest: Float): Float =
+        if (w >= rest) 1f + (minOf(w, set.mostOf(set.channels[c].name)) - rest) / mt.channelElite[c] * ELITE_EXTRA
+        else 1f + maxOf((w - rest) / (floorOf(set, c) + rest).coerceAtLeast(1e-3f), -1f) * 0.5f
+
+    private val restingWeights = HashMap<Float, FloatArray>()
+
+    /** The weight of every channel in the average body of [sex], the size the muscles are told against. */
+    private fun restingWeights(mt: MorphTables, set: BodyMorphSet, sex: Float): FloatArray = restingWeights.getOrPut(sex) {
+        if (sex <= 0f) FloatArray(set.channels.size) { if (mt.channelSite[it] >= 0) 0f else BodyPresets.untaped(mt.channelStem[it], 0f) }
+        else BodyProportions.follow(BodyShape(sex = sex, free = mt.sites.map { it.def.name }.toSet())).let { solve(it, baseWithDelta(it), tapesOnly = true)!!.weights }
+    }
+
+    private fun floorOf(set: BodyMorphSet, c: Int): Float = set.limitOf(set.channels[c].name).let { if (set.channels[c].atrophy != null) it.least else it.floor }
 
     /** Adds weight * coefficient * delta of the entries of a morph channel into [out], scaled by the belly profile when there is one. */
     private fun addMorph(m: BodyMorph, c: Float, prof: BellyProfile?, tIns: FloatArray?, out: FloatArray) {
@@ -692,6 +767,19 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         }
     }
 
+    /** How much of a group corrective weights [w] call for: as much as the least of its drivers. */
+    private fun driven(cr: BodyCorrective, w: FloatArray): Float {
+        if (cr.driverChannels.isEmpty()) return 0f
+        var c = 1f
+        for (d in cr.driverChannels) {
+            var best = 0f
+            for (i in d) best = maxOf(best, w[i].coerceIn(0f, 1f))
+            c = minOf(c, best)
+            if (c <= 0f) break
+        }
+        return c
+    }
+
     /** The displacement of every vertex for channel weights [w]: hypertrophy / in-between / atrophy of each muscle plus the group correctives. */
     private fun accumulate(set: BodyMorphSet, mt: MorphTables, w: FloatArray, cs: ChannelShape, out: FloatArray) {
         out.fill(0f)
@@ -706,24 +794,17 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             if (coef[2] != 0f && ch.atrophy != null) addMorph(ch.atrophy, coef[2], prof, mt.insertionT, out)
         }
         for (cr in set.correctives) {
-            var c = 1f
-            for (d in cr.driverChannels) {
-                var best = 0f
-                for (i in d) best = maxOf(best, w[i].coerceIn(0f, 1f))
-                c = minOf(c, best)
-                if (c <= 0f) break
-            }
-            if (cr.driverChannels.isEmpty() || c <= 0f) continue
-            addMorph(cr.morph, c, null, null, out)
+            val c = driven(cr, w)
+            if (c > 0f) addMorph(cr.morph, c, null, null, out)
         }
         if (!cs.forms.isNeutral) former?.add(cs.forms, w, { floorOf(set, it) }, out)
-        addAbs(set, mt, w, cs, out)
+        addAbs(set, w, cs, out)
     }
 
     private val former: BodyFormer? by lazy(LazyThreadSafetyMode.PUBLICATION) { morphSet?.let { BodyFormer(asset, it) } }
 
     /** The blocks of the abs, raised by the growth of each side's rectus. */
-    private fun addAbs(set: BodyMorphSet, mt: MorphTables, w: FloatArray, cs: ChannelShape, out: FloatArray) {
+    private fun addAbs(set: BodyMorphSet, w: FloatArray, cs: ChannelShape, out: FloatArray) {
         val share = asset.extra?.abShare ?: return
         val relief = AbRelief(cs.abs)
         class Size(val block: Float, val fibre: Float, val swell: Float)
@@ -752,48 +833,69 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
 
     /** Length of a taut tape around the site's slice (its convex outline), the mean over a few planes close to each other. */
     private fun tape(t: SiteTables, tris: IntArray, base: FloatArray, d: FloatArray): Float {
-        var total = 0f
-        for (o in PLANE_OFFSETS) total += tapePlane(t, tris, base, d, t.def.slice.band * o)
-        return total / PLANE_OFFSETS.size
-    }
-
-    private fun tapePlane(t: SiteTables, tris: IntArray, base: FloatArray, d: FloatArray, offset: Float): Float {
         // the perimeter of a convex outline is the integral over all directions of how far it reaches in that direction
-        val reach = FloatArray(BINS) { -Float.MAX_VALUE }
-        val ax = t.axis
+        val planes = PLANE_OFFSETS.size
+        val reach = FloatArray(BINS * planes) { -Float.MAX_VALUE }
+        // the least reach of each plane: a point nearer to the middle than that cannot change anything
+        val least = FloatArray(planes) { -Float.MAX_VALUE }
+        val since = IntArray(planes)
+        val band = t.def.slice.band
+        val ax = t.axis[0]
+        val ay = t.axis[1]
+        val az = t.axis[2]
         val h = FloatArray(3)
         val px = FloatArray(3)
         val py = FloatArray(3)
         val pz = FloatArray(3)
         for (k in 0 until tris.size / 3) {
             for (j in 0 until 3) {
-                val v = tris[k * 3 + j]
-                px[j] = base[v * 3] + d[v * 3] - t.centre[0]
-                py[j] = base[v * 3 + 1] + d[v * 3 + 1] - t.centre[1]
-                pz[j] = base[v * 3 + 2] + d[v * 3 + 2] - t.centre[2]
-                h[j] = px[j] * ax[0] + py[j] * ax[1] + pz[j] * ax[2] - offset
+                val v = tris[k * 3 + j] * 3
+                px[j] = base[v] + d[v] - t.centre[0]
+                py[j] = base[v + 1] + d[v + 1] - t.centre[1]
+                pz[j] = base[v + 2] + d[v + 2] - t.centre[2]
+                h[j] = px[j] * ax + py[j] * ay + pz[j] * az
             }
-            for (i in 0 until 3) {
-                val j = (i + 1) % 3
-                if ((h[i] < 0f) == (h[j] < 0f)) continue
-                val u = h[i] / (h[i] - h[j])
-                val x = px[i] + (px[j] - px[i]) * u
-                val y = py[i] + (py[j] - py[i]) * u
-                val z = pz[i] + (pz[j] - pz[i]) * u
-                val a = x * t.ux[0] + y * t.ux[1] + z * t.ux[2]
-                val c = x * t.uy[0] + y * t.uy[1] + z * t.uy[2]
-                for (b in 0 until BINS) {
-                    val r = a * BIN_X[b] + c * BIN_Y[b]
-                    if (r > reach[b]) reach[b] = r
+            val low = minOf(h[0], h[1], h[2])
+            val high = maxOf(h[0], h[1], h[2])
+            for (plane in 0 until planes) {
+                val offset = band * PLANE_OFFSETS[plane]
+                if (low - offset >= 0f || high - offset < 0f) continue
+                for (i in 0 until 3) {
+                    val j = if (i == 2) 0 else i + 1
+                    val hi = h[i] - offset
+                    val hj = h[j] - offset
+                    if ((hi < 0f) == (hj < 0f)) continue
+                    val u = hi / (hi - hj)
+                    val x = px[i] + (px[j] - px[i]) * u
+                    val y = py[i] + (py[j] - py[i]) * u
+                    val z = pz[i] + (pz[j] - pz[i]) * u
+                    val a = x * t.ux[0] + y * t.ux[1] + z * t.ux[2]
+                    val c = x * t.uy[0] + y * t.uy[1] + z * t.uy[2]
+                    if (least[plane] > 0f && a * a + c * c < least[plane] * least[plane] * 0.9999f) continue
+                    val from = plane * BINS
+                    for (b in 0 until BINS) {
+                        val r = a * BIN_X[b] + c * BIN_Y[b]
+                        if (r > reach[from + b]) reach[from + b] = r
+                    }
+                    if (++since[plane] == 24) {
+                        since[plane] = 0
+                        var m = Float.MAX_VALUE
+                        for (b in from until from + BINS) if (reach[b] < m) m = reach[b]
+                        least[plane] = m
+                    }
                 }
             }
         }
-        var sum = 0f
-        for (r in reach) if (r > -Float.MAX_VALUE) sum += r
-        return sum * (2f * PI.toFloat() / BINS)
+        var total = 0f
+        for (plane in 0 until planes) {
+            var sum = 0f
+            for (b in plane * BINS until (plane + 1) * BINS) if (reach[b] > -Float.MAX_VALUE) sum += reach[b]
+            total += sum * (2f * PI.toFloat() / BINS)
+        }
+        return total / planes
     }
 
-    /** Displacement of the local vertices of a site for channel weights [w] (only the site's own channels, no correctives). */
+    /** Displacement of the local vertices of a site for channel weights [w] (without forms and the relief of the abs). */
     private fun siteDisp(set: BodyMorphSet, mt: MorphTables, t: SiteTables, w: FloatArray, cs: ChannelShape, out: FloatArray) {
         out.fill(0f)
         val coef = FloatArray(3)
@@ -813,6 +915,10 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
                 out[o] += s * e.delta[i * 3]; out[o + 1] += s * e.delta[i * 3 + 1]; out[o + 2] += s * e.delta[i * 3 + 2]
             }
         }
+        for ((cr, e) in t.correctives) {
+            val c = driven(cr, w)
+            if (c > 0f) for (i in e.local.indices) for (k in 0 until 3) out[e.local[i] * 3 + k] += c * e.delta[i * 3 + k]
+        }
     }
 
     private class SiteWork(val t: SiteTables, val base: FloatArray, val disp: FloatArray, val rest: Float)
@@ -828,16 +934,15 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
     }
 
     /**
-     * The common weight x of a site's muscles (each muscle's own weight is x plus its extra) that brings the tape around the slice to
-     * [target] times its rest value: a one-dimensional monotone solve on the exact cross-section of the mesh (from the starved to the largest shape, secant steps
-     * guarded by bisection, starting from the hint when there is one). Returns the weight and the ratio reached; [saturated] when the target is out of reach.
+     * The common weight of a site's [moving] muscles that brings the tape around the slice to [target] times its rest value, with every other muscle as [w] says:
+     * a one-dimensional monotone solve on the exact cross-section of the mesh (from the starved to the largest shape, secant steps guarded by bisection).
+     * The nearest end when the target is out of reach.
      */
-    private fun solveSite(set: BodyMorphSet, mt: MorphTables, si: Int, sw: SiteWork, cs: ChannelShape, target: Float, w: FloatArray): Solved {
+    private fun solveSite(set: BodyMorphSet, mt: MorphTables, sw: SiteWork, cs: ChannelShape, target: Float, moving: List<Int>, w: FloatArray): Float {
         val t = sw.t
-        val name = t.def.name
-        if (t.entries.isEmpty() || sw.rest <= 0f || abs(target - 1f) < 1e-5f && cs.key.isEmpty()) return Solved(name, target, 1f, 0f, t.entries.isEmpty() && abs(target - 1f) > 1e-5f)
+        if (moving.isEmpty() || sw.rest <= 0f) return 0f
         fun ratio(x: Float): Float {
-            for (c in t.channels) w[c] = x + cs.extra[c]
+            for (c in moving) w[c] = x
             siteDisp(set, mt, t, w, cs, sw.disp)
             return tape(t, t.trisLocal, sw.base, sw.disp) / sw.rest
         }
@@ -845,202 +950,332 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         var b = t.def.natural
         var fa = ratio(a)
         var fb = ratio(b)
-        if (target <= fa) return Solved(name, target, fa, a, target < fa - TOL)
-        if (target >= fb) return Solved(name, target, fb, b, target > fb + TOL)
-        val hint = circumferenceHints[name]
-        var x = if (hint != null && hint > 1.001f) ((target - 1f) / (hint - 1f)).coerceIn(a + 0.01f, b - 0.01f) else (target - 1f) / 0.3f
-        x = x.coerceIn(a + 0.01f, b - 0.01f)
-        var fx = fa
+        if (target <= fa) return a
+        if (target >= fb) return b
+        var x = ((target - 1f) / 0.3f).coerceIn(a + 0.01f, b - 0.01f)
         for (it in 0 until 48) {
-            fx = ratio(x)
+            val fx = ratio(x)
             if (abs(fx - target) < TOL * 0.5f) break
             if (fx < target) { a = x; fa = fx } else { b = x; fb = fx }
             var next = a + (target - fa) * (b - a) / (fb - fa)
             if (it % 4 == 3 || next <= a + 1e-6f || next >= b - 1e-6f) next = 0.5f * (a + b)
             if (b - a < 1e-5f) {
-                if (abs(fa - target) < abs(fb - target)) { x = a; fx = fa } else { x = b; fx = fb }
+                x = if (abs(fa - target) < abs(fb - target)) a else b
                 break
             }
             x = next
         }
-        return Solved(name, target, fx, x, false)
+        return x
     }
 
-    private fun targetOf(def: BodyRig.Site, shape: BodyShape): Float =
-        def.ratio(BodyRig.Ctx(shape, BodyPresets.blend(shape.sex), def.left ?: true)).coerceAtLeast(0.05f)
+    /** The girth the sex preset gives a site: the size of a tape nobody set. */
+    private fun presetOf(def: BodyRig.Site, sex: Float): Float =
+        def.ratio(BodyRig.Ctx(BodyShape(sex = sex), BodyPresets.blend(sex), def.left ?: true)).coerceAtLeast(0.05f)
 
-    private class MorphResult(val disp: FloatArray, val weights: FloatArray, val report: List<Solved>)
+    private fun targetOf(def: BodyRig.Site, shape: BodyShape): Float =
+        def.ratio(BodyRig.Ctx(shape, BodyPresets.blend(shape.sex), def.left ?: true)).coerceIn(0.05f, (BodyRig.largestLean[siteOf(def)] ?: BodyRig.largest[siteOf(def)])?.times(maxOf(1f, presetOf(def, shape.sex))) ?: 9f)
+
+    private fun siteOf(def: BodyRig.Site): String = def.name.removeSuffix("_l").removeSuffix("_r")
+
+    /** Every vertex any slice needs, each once. */
+    private val sliceVertices: IntArray by lazy(LazyThreadSafetyMode.PUBLICATION) { tables?.sites?.flatMap { it.vertices.asList() }?.distinct()?.toIntArray() ?: IntArray(0) }
+
+    /** Per site how small the frame may get: together with starved muscles it makes the smallest tape there is. */
+    private val leastFrame: FloatArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val set = morphSet!!
+        val mt = tables!!
+        val base = baseWithDelta(BodyShape())
+        val none = channelShape(mt, set, BodyShape())
+        FloatArray(mt.sites.size) { si ->
+            val sw = siteWork(mt.sites[si], base)
+            val w = FloatArray(set.channels.size)
+            for (c in mt.sites[si].channels) w[c] = set.minWeight
+            siteDisp(set, mt, sw.t, w, none, sw.disp)
+            (BodyRig.SMALLEST_FRAME * sw.rest / tape(sw.t, sw.t.trisLocal, sw.base, sw.disp)).coerceIn(BodyRig.SMALLEST_FRAME, 1f)
+        }
+    }
+
+    private var lastSolved: Pair<BodyShape, Solution>? = null
+
+    /** What the forms and the relief of the abs add to every tape, for the last ones seen. */
+    private var lastRelief: Pair<Any, FloatArray>? = null
 
     /**
-     * Solves the site weights for [shape] (or takes [override], site name to weight), builds the per-channel weights and the full displacement, then
-     * re-measures every site on the blended surface and corrects its weight (see [refine]).
+     * Brings everything in [shape] together. First the muscles: those with a size of their own have it, the others of every site answer its tape. Then the frame:
+     * every tape is measured on the surface as it ends up, with all that lies in it, and the frame under it corrected until the tape is right or the frame can give no
+     * more. What the tapes are then is what they are, whatever was asked for. With [tapesOnly] just the slices are worked out and the displacement is not whole.
      */
-    private fun morphDisplacement(shape: BodyShape, base: FloatArray, override: Map<String, Float>?, needDisp: Boolean = true): MorphResult? {
+    private fun solve(shape: BodyShape, base: FloatArray, tapesOnly: Boolean = false): Solution? {
+        lastSolved?.let { if (it.first == shape) return it.second }
         val set = morphSet ?: return null
         val mt = tables ?: return null
         val cs = channelShape(mt, set, shape)
         val nch = set.channels.size
-        val w = FloatArray(nch)
         val nsite = mt.sites.size
+        val free = BooleanArray(nsite) { mt.sites[it].def.name in shape.free }
+        val wanted = FloatArray(nsite) { if (free[it]) presetOf(mt.sites[it].def, shape.sex) else targetOf(mt.sites[it].def, shape) }
+        val flesh = FloatArray(nsite) { if (wanted[it] > 1f) 1f + (wanted[it] - 1f) * mt.sites[it].def.flesh else wanted[it] }
         val x = FloatArray(nsite)
-        val targets = FloatArray(nsite)
-        val wanted = FloatArray(nsite)
-        val report = ArrayList<Solved>(nsite)
+        val w = FloatArray(nch)
         val sig = "${shape.sex}|${shape.muscularity}|${cs.key}"
-        for ((si, t) in mt.sites.withIndex()) {
-            wanted[si] = targetOf(t.def, shape)
-            targets[si] = if (wanted[si] > 1f) 1f + (wanted[si] - 1f) * t.def.flesh else wanted[si]
-            if (override != null) {
-                x[si] = override[t.def.name] ?: 0f
-                continue
+        val works = arrayOfNulls<SiteWork>(nsite)
+        /** what each tape says about the body as a whole: the weight of its muscles if none had a size of its own */
+        val lead = FloatArray(nsite)
+        /** the same for the average body of the sex */
+        val usual = FloatArray(nsite)
+        val chest = mt.sites.indexOfFirst { it.def.name == "chest" }
+        fun deltoid(side: String): Float {
+            val arm = mt.sites.indexOfFirst { it.def.name == "upper_arm_$side" }
+            var by = BodyPresets.untaped("deltoid", shape.sex)
+            if (arm < 0 || chest < 0) return by
+            // an arm past its natural end takes the shoulder along as it is: with growth of its own on top that would stand over the arm like a roof
+            val own = 1f - ((wanted[arm] / BodyRig.ARM_NATURAL - 1f) / BodyRig.ARM_PAST).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+            by += BodyRig.DELTOID_SHARE * (1f - 0.25f * shape.sex) * ((lead[arm] - usual[arm] + lead[chest] - usual[chest]) / 2f).coerceAtLeast(0f) * own
+            if (!shape.shoulderWidth.isNaN()) {
+                val off = shape.shoulderWidth - (1f + BodyRig.SHOULDERS_BY_CHEST * (shape.chestGirth - 1f))
+                by += (off * BodyRig.DELTOID_BY_TAPE).coerceIn(-BodyRig.DELTOID_TAPE_MOST, BodyRig.DELTOID_TAPE_MOST)
             }
-            val key = "${t.def.name}|${targets[si]}|$sig"
-            val cached = solveCache[key]
-            if (cached != null) {
-                x[si] = cached[0]
-                continue
-            }
-            val sw = siteWork(t, base)
-            restCache["${t.def.name}|${shape.sex}|${shape.muscularity}"] = sw.rest
-            val s = solveSite(set, mt, si, sw, cs, targets[si], w)
-            x[si] = s.weight
-            if (solveCache.size > 256) solveCache.clear()
-            solveCache[key] = floatArrayOf(s.weight)
+            return by.coerceIn(BodyRig.DELTOID_LEAST, BodyRig.DELTOID_MOST)
         }
-        fun fillWeights() {
+        fun weigh() {
+            val shoulders = floatArrayOf(deltoid("l"), deltoid("r"))
             var core = 0f
-            for (si in 0 until nsite) if (mt.sites[si].def.name in BodyRig.coreLeaders) core += x[si] / BodyRig.coreLeaders.size
+            for (si in 0 until nsite) if (mt.sites[si].def.name in BodyRig.coreLeaders) core += lead[si] / BodyRig.coreLeaders.size
             core *= shape.coreShare
-            for (c in 0 until nch) w[c] = cs.extra[c] + (if (mt.channelSite[c] >= 0) x[mt.channelSite[c]] else if (mt.channelStem[c] in BodyRig.core) core else 0f)
+            for (c in 0 until nch) w[c] = if (!cs.size[c].isNaN()) cs.size[c] else if (mt.channelSite[c] >= 0) x[mt.channelSite[c]] else if (mt.channelStem[c] in BodyRig.core) core
+            else if (mt.channelStem[c] == "deltoid") shoulders[if (mt.channelSide[c].startsWith("_r")) 1 else 0] else BodyPresets.untaped(mt.channelStem[c], shape.sex)
         }
-        val disp = FloatArray(asset.vertexCount * 3)
-        fillWeights()
-        accumulate(set, mt, w, cs, disp)
-        val achieved = FloatArray(nsite) { 1f }
-        val restSums = FloatArray(nsite)
-        for ((si, t) in mt.sites.withIndex()) {
-            if (t.entries.isEmpty()) continue
-            val rk = "${t.def.name}|${shape.sex}|${shape.muscularity}"
-            restSums[si] = restCache[rk] ?: siteWork(t, base).rest.also { restCache[rk] = it }
-        }
-        val measure = { si: Int ->
+        /** The weight for one site as things are; [alone] as if nothing else had grown. */
+        fun weight(si: Int, relief: Float, alone: Boolean, aim: Float = flesh[si]): Float {
             val t = mt.sites[si]
-            if (t.trisGlobal.isEmpty() || restSums[si] <= 0f) 1f else {
-                tape(t, t.trisGlobal, base, disp) / restSums[si]
+            val target = aim - relief
+            val moving = if (alone) t.channels.asList() else t.channels.filter { cs.size[it].isNaN() }
+            val others = if (alone) emptyList() else t.reaching.filter { it !in moving && w[it] != 0f }
+            if (abs(target - 1f) < 1e-5f && others.isEmpty()) return 0f
+            val key = StringBuilder(t.def.name).append('|').append(target).append('|').append(sig).append(alone)
+            for (c in others) key.append('|').append(c).append('=').append(w[c])
+            return solveCache.getOrPut(key.toString()) {
+                if (solveCache.size > 400) solveCache.clear()
+                val work = works[si] ?: siteWork(t, base).also { works[si] = it }
+                solveSite(set, mt, work, cs, target, moving, if (alone) FloatArray(nch) else w.copyOf())
             }
         }
-        val active = mt.sites.indices.filter { mt.sites[it].entries.isNotEmpty() }
-        val resting = targets.all { abs(it - 1f) < 1e-5f }
-        var rounds = if (refine && override == null && !resting) 2 else 0
-        for (si in active) achieved[si] = measure(si)
-        while (rounds-- > 0) {
-            var changed = false
-            for (si in active) {
-                val err = targets[si] - achieved[si]
-                if (abs(err) < TOL) continue
-                val slope = if (abs(x[si]) > 0.05f && achieved[si] != 1f) ((achieved[si] - 1f) / x[si]).coerceIn(0.05f, 2f) else 0.3f
-                val next = (x[si] + err / slope).coerceIn(set.minWeight, mt.sites[si].def.natural)
-                if (next != x[si]) changed = true
-                x[si] = next
+        val resting = (0 until nsite).all { abs(wanted[it] - 1f) < 1e-5f } && cs.size.indices.all { (if (cs.size[it].isNaN()) BodyPresets.untaped(mt.channelStem[it], shape.sex) else cs.size[it]) == 0f }
+        val disp = FloatArray(asset.vertexCount * 3)
+        // the abs of the resting model lie in its waist already
+        val plain by lazy(LazyThreadSafetyMode.NONE) { FloatArray(disp.size).also { addAbs(set, w, channelShape(mt, set, BodyShape()), it) } }
+        val rest = FloatArray(nsite) { si ->
+            val t = mt.sites[si]
+            if (t.entries.isEmpty()) 0f else restCache.getOrPut("${t.def.name}|${shape.sex}|${shape.muscularity}") { tape(t, t.trisGlobal, base, plain) }
+        }
+        val active = (0 until nsite).filter { rest[it] > 0f }
+        val achieved = FloatArray(nsite) { 1f }
+        fun measure(d: FloatArray, out: FloatArray, sites: List<Int> = active) = BodyWork.each(sites) { out[it] = tape(mt.sites[it], mt.sites[it].trisGlobal, base, d) / rest[it] }
+        val reliefOf: Any = Triple(BodyPresets.forms(shape), shape.abs, "${shape.sex}|${shape.muscularity}")
+        var relief = lastRelief?.takeIf { it.first == reliefOf }?.second ?: FloatArray(nsite)
+        // the tapes that have to be right; what the others come to is measured at the end
+        val held = active.filter { !free[it] }
+        for (attempt in 0 until 2) {
+            if (!resting) {
+                for (si in active) {
+                    if (free[si] || shape.coreShare > 0f && mt.sites[si].def.name in BodyRig.coreLeaders) {
+                        lead[si] = weight(si, 0f, true)
+                        val average = presetOf(mt.sites[si].def, shape.sex)
+                        usual[si] = weight(si, 0f, true, if (average > 1f) 1f + (average - 1f) * mt.sites[si].def.flesh else average)
+                    }
+                    if (free[si]) x[si] = lead[si]
+                }
+                weigh()
+                for (round in 0 until 3) {
+                    var moved = 0f
+                    for (si in active) if (!free[si]) {
+                        val to = weight(si, relief[si], false)
+                        moved = maxOf(moved, abs(to - x[si]))
+                        x[si] = to
+                        weigh()
+                    }
+                    if (moved < 2e-4f) break
+                }
             }
-            if (!changed) break
-            fillWeights()
+            weigh()
+            if (tapesOnly) {
+                BodyWork.each(active) { si ->
+                    val work = works[si] ?: siteWork(mt.sites[si], base).also { works[si] = it }
+                    siteDisp(set, mt, work.t, w, cs, work.disp)
+                }
+                for (si in active) works[si]!!.let { work -> for ((i, v) in work.t.vertices.withIndex()) for (k in 0 until 3) disp[v * 3 + k] = work.disp[i * 3 + k] }
+                measure(disp, achieved)
+                for (si in active) achieved[si] += relief[si]
+                break
+            }
             accumulate(set, mt, w, cs, disp)
-            for (si in active) achieved[si] = measure(si)
+            measure(disp, achieved)
+            if (resting || attempt == 1 || lastRelief?.first == reliefOf) break
+            val now = FloatArray(nsite)
+            BodyWork.each(active) { si ->
+                val work = works[si] ?: siteWork(mt.sites[si], base).also { works[si] = it }
+                siteDisp(set, mt, work.t, w, cs, work.disp)
+                now[si] = achieved[si] - tape(work.t, work.t.trisLocal, work.base, work.disp) / work.rest
+            }
+            val off = active.maxOfOrNull { if (free[it]) 0f else abs(now[it] - relief[it]) } ?: 0f
+            relief = now
+            lastRelief = reliefOf to now
+            if (off < 0.004f) break
         }
-        for ((si, t) in mt.sites.withIndex()) {
-            val sat = t.entries.isEmpty() && abs(targets[si] - 1f) > 1e-5f || abs(achieved[si] - targets[si]) > 0.01f
-            report.add(Solved(t.def.name, wanted[si], achieved[si], x[si], sat))
+
+        val skeleton = if (shape.proportioned) BodyProportions.joints(shape.skeleton) { site -> mt.sites.indexOfFirst { it.def.name == site }.let { if (it < 0) 1f else if (free[it]) achieved[it] else wanted[it] } } else shape.skeleton
+        val frame = FloatArray(nsite) { 1f }
+        val tapes = achieved.copyOf()
+        if (!resting) {
+            val joints = ResolvedSkeleton(SkeletonShape(skeleton.values.filter { it.key in BodyRig.joints }, skeleton.left.filter { it.key in BodyRig.joints }, skeleton.right.filter { it.key in BodyRig.joints }), shape.sex, shape.stature)
+            fun limited(si: Int, f: Float): Float = f.coerceIn(leastFrame[si] * minOf(1f, presetOf(mt.sites[si].def, shape.sex)), BodyRig.largest[siteOf(mt.sites[si].def)] ?: 1f).let { if (abs(it - 1f) < 2e-3f) 1f else it }
+            for (si in active) if (!free[si]) frame[si] = limited(si, wanted[si] / achieved[si])
+            // no muscle makes the waist of either sex: the frame does, whatever the muscles round it come to
+            for (si in active) if (free[si] && mt.sites[si].def.name == "waist") frame[si] = limited(si, wanted[si])
+            val tried = FloatArray(disp.size)
+            for (round in 0 until FRAME_ROUNDS) {
+                for (v in sliceVertices) for (k in v * 3 until v * 3 + 3) tried[k] = disp[k]
+                enlargeFrame(BoneParams(boneCount), base, tried, names(mt, frame), joints, sliceVertices)
+                measure(tried, tapes, held)
+                if (tapesOnly) for (si in held) tapes[si] += relief[si]
+                if (round == FRAME_ROUNDS - 1) break
+                var off = false
+                for (si in held) {
+                    val to = limited(si, frame[si] * wanted[si] / tapes[si])
+                    if (abs(to - frame[si]) > 1.5e-3f) { off = true; frame[si] = to }
+                }
+                if (!off) break
+            }
+            if (!tapesOnly) measure(tried, tapes, active.filter { free[it] })
         }
-        return MorphResult(disp, w.copyOf(), report)
+        for (si in 0 until nsite) tapes[si] /= presetOf(mt.sites[si].def, shape.sex)
+        if (chest >= 0) tapes[chest] *= shape.chestGirth / BodyRig.chest(shape.chestGirth, shape.sex)
+        return Solution(w, names(mt, frame), tapes, skeleton, disp).also { if (!tapesOnly) lastSolved = shape to it }
     }
 
-    /** Per site: target and achieved muscle circumference ratio on the final (blended) surface and the solved site weight. */
-    fun growthReport(shape: BodyShape): List<SiteGrowth> {
-        val r = morphDisplacement(shape, baseWithDelta(shape), null) ?: return emptyList()
-        return r.report.map { SiteGrowth(it.site, it.target, it.achieved, it.weight, it.saturated) }
+    private fun names(mt: MorphTables, values: FloatArray): Map<String, Float> = mt.sites.indices.associate { mt.sites[it].def.name to values[it] }
+
+    /** The tapes of [solved] by their sites, next to the average of the sex. */
+    internal fun tapes(solved: Solution?): Map<String, Float> = tables?.let { mt -> solved?.let { names(mt, it.tapes) } }.orEmpty()
+
+    /** What [asked] comes to, see [BodyState]; null when the asset has no morphs. */
+    fun state(asked: BodyShape): BodyState? {
+        val growth = BodyGrowth.of(asked)
+        val shape = growth?.sound ?: asked
+        val s = solve(shape, baseWithDelta(shape)) ?: return null
+        val mt = tables!!
+        val set = morphSet!!
+        val rest = restingWeights(mt, set, shape.sex)
+        fun amounts(weight: (Int) -> Float): Map<String, Float> = set.channels.indices.groupBy { mt.channelStem[it] + mt.channelSide[it] }
+            .mapValues { (_, all) -> all.sumOf { amountOf(mt, set, it, weight(it), rest[it]).toDouble() }.toFloat() / all.size }
+        return BodyState(names(mt, s.tapes).mapValues { it.value * (growth?.gain(it.key) ?: 1f) }, amounts { s.weights[it] }, amounts { Float.MAX_VALUE }, s.skeleton)
     }
 
-    /** The weight of each morph channel (muscle name with side) for [shape], for diagnostics and tests. */
-    fun channelWeights(shape: BodyShape): Map<String, Float> {
-        val set = morphSet ?: return emptyMap()
-        val r = morphDisplacement(shape, baseWithDelta(shape), null) ?: return emptyMap()
-        return set.channels.associate { it.name to r.weights[it.index] }
+    /** The muscles, by name without side, that lie in the tape of [site]. */
+    fun lyingIn(site: String): Set<String> = tables?.let { mt -> mt.sites.firstOrNull { it.def.name == site }?.reaching?.map { mt.channelStem[it] }?.toSet() }.orEmpty()
+
+    /** The smallest the tape of [site] can get while everything else in [shape] stays as it was asked for. */
+    fun smallest(shape: BodyShape, site: String): Float {
+        val si = tables?.sites?.indexOfFirst { it.def.name == site } ?: -1
+        if (si < 0) return BodyRig.SMALLEST_FRAME
+        val low = shape.withTape(site, 0.05f)
+        return (solve(low, baseWithDelta(low), tapesOnly = true) ?: return BodyRig.SMALLEST_FRAME).tapes[si]
     }
 
     /** The displacement the morphs add to the rest shape for [shape] (three floats a vertex, metres), or null when the asset has no morphs. */
-    fun morphDelta(shape: BodyShape): FloatArray? = morphDisplacement(shape, baseWithDelta(shape), null)?.disp
+    fun morphDelta(shape: BodyShape): FloatArray? = solve(shape, baseWithDelta(shape))?.disp?.copyOf()
 
-    /** Like [deform] with the site weights given by name instead of solved from the shape's measurements (sites not named get weight 0). */
-    fun deform(shape: BodyShape, gains: Map<String, Float>?): DeformedBody = deformInternal(shape, gains, null)
-
-    fun deform(shape: BodyShape): DeformedBody = deformInternal(shape, null, null)
+    fun deform(shape: BodyShape): DeformedBody = deformInternal(shape, null)
 
     /** The shaped body in [pose]: the grown rest shape skinned with the bone rotations. */
-    fun deform(shape: BodyShape, pose: BodyPose): DeformedBody = deformInternal(shape, null, pose)
+    fun deform(shape: BodyShape, pose: BodyPose): DeformedBody = deformInternal(shape, pose)
 
-    private fun deformInternal(shape: BodyShape, gainOverride: Map<String, Float>?, pose: BodyPose?): DeformedBody {
+    /** [shape] solved on this model, for [deform] on another level of detail. */
+    internal fun solved(shape: BodyShape): Solution? = (BodyGrowth.of(shape)?.sound ?: shape).let { solve(it, baseWithDelta(it)) }
+
+    /** The body in [shape] as [solved] on another level, so that both have the same muscles and the same frame. */
+    internal fun deform(shape: BodyShape, solved: Solution?): DeformedBody = deformInternal(shape, null, solved)
+
+    private fun displaced(shape: BodyShape, weights: FloatArray): FloatArray {
+        val out = FloatArray(asset.vertexCount * 3)
+        val set = morphSet ?: return out
+        val mt = tables ?: return out
+        accumulate(set, mt, weights, channelShape(mt, set, shape.copy(muscleGrowth = emptyMap())), out)
+        return out
+    }
+
+    private fun deformInternal(asked: BodyShape, pose: BodyPose?, solved: Solution? = null): DeformedBody {
+        val growth = BodyGrowth.of(asked)
+        val shape = growth?.sound ?: asked
         val params = paramsFor(shape)
         val n = asset.vertexCount
         val base = baseWithDelta(shape)
-        val grown = morphDisplacement(shape, base, gainOverride)
-        val disp = grown?.disp ?: FloatArray(n * 3)
-        val skeleton = if (shape.skeleton.isNeutral) null else ResolvedSkeleton(shape.skeleton)
+        val grown = solved ?: solve(shape, base)
+        val disp = if (solved != null) displaced(shape, solved.weights) else grown?.disp?.copyOf() ?: FloatArray(n * 3)
+        val frame = grown?.skeleton ?: shape.skeleton
+        val skeleton = ResolvedSkeleton(frame, shape.sex, shape.stature)
         if (grown != null) {
-            if (gainOverride == null) enlargeFrame(params, base, disp, grown.report, skeleton)
-            openStance(params, grown.weights, if (gainOverride == null) shoulderShift(params) else 0f)
+            enlargeFrame(params, base, disp, grown.frame, skeleton)
+            openStance(params, grown.weights, shoulderShift(params))
         }
+        if (shape.armRoom > 0f || shape.legRoom > 0f) makeRoom(params, shape)
         if (skeleton != null) {
             applySkeleton(skeleton, params)
-            warpPelvis(skeleton, base, disp)
+            warpPelvis(skeleton, BodyPresets.blend(shape.sex).outlet, base, disp)
         }
         var skin = skinMatrices(params, pose)
         if (skeleton != null && pose == null && partLegs(params, skin)) skin = skinMatrices(params, pose)
         val bi = asset.boneIdx
         val bw = asset.boneW
         val out = FloatArray(n * 3)
-        var minZ = Float.MAX_VALUE
-        var maxZ = -Float.MAX_VALUE
-        for (v in 0 until n) {
-            val px = base[v * 3] + disp[v * 3]
-            val py = base[v * 3 + 1] + disp[v * 3 + 1]
-            val pz = base[v * 3 + 2] + disp[v * 3 + 2]
-            var x = 0f
-            var y = 0f
-            var z = 0f
-            for (k in 0 until 4) {
-                val w = (bw[v * 4 + k].toInt() and 0xFF) * (1f / 255f)
-                if (w == 0f) continue
-                val m = (bi[v * 4 + k].toInt() and 0xFF) * 16
-                x += w * (skin[m] * px + skin[m + 4] * py + skin[m + 8] * pz + skin[m + 12])
-                y += w * (skin[m + 1] * px + skin[m + 5] * py + skin[m + 9] * pz + skin[m + 13])
-                z += w * (skin[m + 2] * px + skin[m + 6] * py + skin[m + 10] * pz + skin[m + 14])
-            }
-            val side = sideSign[v].toInt()
-            if (side != 0 && grown != null && x * side < CONTACT_ZONE) {
-                // where the two sides meet they press flat against each other: never deeper than the vertex sat before it grew
-                var rx = 0f
+        val skinned = skin
+        val spans = BodyWork.parts(n) { _, from, to ->
+            var minZ = Float.MAX_VALUE
+            var maxZ = -Float.MAX_VALUE
+            for (v in from until to) {
+                val px = base[v * 3] + disp[v * 3]
+                val py = base[v * 3 + 1] + disp[v * 3 + 1]
+                val pz = base[v * 3 + 2] + disp[v * 3 + 2]
+                var x = 0f
+                var y = 0f
+                var z = 0f
                 for (k in 0 until 4) {
                     val w = (bw[v * 4 + k].toInt() and 0xFF) * (1f / 255f)
                     if (w == 0f) continue
                     val m = (bi[v * 4 + k].toInt() and 0xFF) * 16
-                    rx += w * (skin[m] * base[v * 3] + skin[m + 4] * base[v * 3 + 1] + skin[m + 8] * base[v * 3 + 2] + skin[m + 12])
+                    x += w * (skinned[m] * px + skinned[m + 4] * py + skinned[m + 8] * pz + skinned[m + 12])
+                    y += w * (skinned[m + 1] * px + skinned[m + 5] * py + skinned[m + 9] * pz + skinned[m + 13])
+                    z += w * (skinned[m + 2] * px + skinned[m + 6] * py + skinned[m + 10] * pz + skinned[m + 14])
                 }
-                val from = rx * side
-                val to = x * side
-                if (to < from) {
-                    val floor = minOf(from, CONTACT_GAP)
-                    val t = (to - floor) / CONTACT_SOFT
-                    val soft = floor + CONTACT_SOFT * (if (t > 20f) t else kotlin.math.ln(1f + kotlin.math.exp(t)))
-                    x = minOf(from, soft) * side
+                val side = sideSign[v].toInt()
+                if (side != 0 && grown != null && x * side < CONTACT_ZONE) {
+                    // where the two sides meet they press flat against each other: never deeper than the vertex sat before it grew
+                    var rx = 0f
+                    for (k in 0 until 4) {
+                        val w = (bw[v * 4 + k].toInt() and 0xFF) * (1f / 255f)
+                        if (w == 0f) continue
+                        val m = (bi[v * 4 + k].toInt() and 0xFF) * 16
+                        rx += w * (skinned[m] * base[v * 3] + skinned[m + 4] * base[v * 3 + 1] + skinned[m + 8] * base[v * 3 + 2] + skinned[m + 12])
+                    }
+                    val from = rx * side
+                    val to = x * side
+                    if (to < from) {
+                        val floor = minOf(from, CONTACT_GAP)
+                        val t = (to - floor) / CONTACT_SOFT
+                        val soft = floor + CONTACT_SOFT * (if (t > 20f) t else kotlin.math.ln(1f + kotlin.math.exp(t)))
+                        x = minOf(from, soft) * side
+                    }
                 }
+                out[v * 3] = x
+                out[v * 3 + 1] = y
+                out[v * 3 + 2] = z
+                if (z < minZ) minZ = z
+                if (z > maxZ) maxZ = z
             }
-            out[v * 3] = x
-            out[v * 3 + 1] = y
-            out[v * 3 + 2] = z
-            if (z < minZ) minZ = z
-            if (z > maxZ) maxZ = z
+            floatArrayOf(minZ, maxZ)
         }
+        val minZ = spans.minOf { it[0] }
+        val maxZ = spans.maxOf { it[1] }
         if (grown != null && pose == null) tuckBack(base, out)
 
         val scale = if (maxZ > minZ) shape.height / (maxZ - minZ) else 1f
@@ -1056,7 +1291,87 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
                 if (value > bbox[c + 3]) bbox[c + 3] = value
             }
         }
-        return DeformedBody(asset, out, smoothNormals(asset, out, weldGroup), bbox, BodyTendons.of(asset, shape))
+        fun joint(bone: String, end: Boolean = false): FloatArray {
+            val b = boneIndexByName.getValue(bone)
+            val p = if (end) asset.bones[b].tail else asset.bones[b].head
+            val m = b * 16
+            val q = FloatArray(3) { c -> skinned[m + c] * p[0] + skinned[m + 4 + c] * p[1] + skinned[m + 8 + c] * p[2] + skinned[m + 12 + c] }
+            return floatArrayOf(q[0] * scale, q[1] * scale, (q[2] - minZ) * scale)
+        }
+        for ((s, side) in listOf("l" to "_left", "r" to "_right")) {
+            val m = boneIndexByName.getValue("upper_arm_$s") * 16
+            val x = if (s == "l") 1f else -1f
+            // the second time takes what the smoothing of the first left
+            repeat(2) { BodyArm.fill(out, asset.parts, asset.indices, side, joint("upper_arm_$s"), joint("forearm_$s"), FloatArray(3) { x * skinned[m + it] }, FloatArray(3) { -skinned[m + 4 + it] }) }
+        }
+        asset.upperArm.shape(out, shape.forms)
+        if (grown != null) asset.upperArm.fit(out, armRound(shape, grown))
+        asset.upperArm.drape(out)
+        asset.upperArm.unfold(out)
+        for ((s, side) in listOf("l" to "_left", "r" to "_right")) {
+            val m = boneIndexByName.getValue("upper_arm_$s") * 16
+            BodyDeltoidEnd.lay(out, asset.parts, side, joint("upper_arm_$s"), joint("forearm_$s"), FloatArray(3) { (if (s == "l") 1f else -1f) * skinned[m + it] })
+        }
+        asset.anchors.hold(out)
+        asset.pectoralSlip.lay(out)
+        asset.pectoralSlab.flatten(out)
+        for ((s, side) in listOf("l" to "_left", "r" to "_right")) {
+            fun back(bone: String, way: Float) = boneIndexByName.getValue(bone).let { m -> FloatArray(3) { way * skinned[m * 16 + 4 + it] } }
+            fun lay(muscle: List<String>, bones: List<String>, top: String, end: String, way: Float, from: Float, full: Float, wide: Float, thick: Float) =
+                BodyJoints.lay(out, asset.parts, asset.indices, muscle.map { it + side }, bones.map { it + side }, joint("${top}_$s"), joint("${end}_$s"), back("${top}_$s", way), from, full, wide, thick)
+            lay(listOf("quadriceps"), listOf("patella", "tibia"), "thigh", "shin", -1f, 0.84f, 0.95f, 0.022f, 0.0025f)
+            lay(listOf("gastrocnemius", "soleus"), listOf("foot_skeleton"), "shin", "foot", 1f, 0.90f, 1.0f, 0.016f, 0.003f)
+        }
+        BodyWaist.order(out, asset.parts, asset.indices)
+        val more = growth?.let { g ->
+            val limbs = Array(4) { i ->
+                val s = if (i % 2 == 0) "l" else "r"
+                if (i < 2) joint("upper_arm_$s") + joint("forearm_$s") + joint("hand_$s") + joint("hand_$s", true) else joint("thigh_$s") + joint("shin_$s") + joint("foot_$s") + joint("foot_$s", true)
+            }
+            val sound = out.copyOf()
+            val joints = BodyGrowth.Joints(limbs, joint("pelvis"), joint("spine_C4"), joint("spine_C4", true).also { it[2] += 0.08f * scale }, shape.height / OuterBody.REST_HEIGHT)
+            val warp = g.warp(sound, joints, armPart, legPart)
+            warp.apply(out, armPart, legPart)
+            for (c in 0 until 3) {
+                bbox[c] = Float.MAX_VALUE
+                bbox[c + 3] = -Float.MAX_VALUE
+            }
+            for (i in out.indices) {
+                bbox[i % 3] = minOf(bbox[i % 3], out[i])
+                bbox[i % 3 + 3] = maxOf(bbox[i % 3 + 3], out[i])
+            }
+            DeformedBody.Grown(g, sound, warp, armPart, legPart)
+        }
+        return DeformedBody(asset, out, smoothNormals(asset, out, weldGroup), bbox, BodyTendons.of(asset, shape), more)
+    }
+
+    /** How far round the muscles of each upper arm are to be, metres: what the tape says less the skin and fat of most people. */
+    // the skin, spanning from muscle to muscle, goes a little over the muscles and what covers them: that much is taken off them
+    private fun armRound(shape: BodyShape, grown: Solution): FloatArray {
+        val usual = FatModel.girths(shape.sex, FatShape(FatModel.median(shape.sex)))
+        return FloatArray(2) { side ->
+            val tape = if (side == 0) MeasurementSite.BICEP_LEFT else MeasurementSite.BICEP_RIGHT
+            val site = BodyShape.siteOf.getValue(tape)
+            val by = if (site in shape.free) tapes(grown)[site] ?: 1f else shape.tape(site)
+            by * (BodyReference.unit(tape, shape.sex, shape.height * 100f, shape.skeleton, shape.keepProportions) - usual.getValue(tape)) / 100f - 0.011f
+        }
+    }
+
+    /** How much of every vertex goes by an arm and by a leg, more than 0 on the left and less on the right. */
+    private val armPart: FloatArray by lazy(LazyThreadSafetyMode.PUBLICATION) { limbPart("upper_arm") }
+    private val legPart: FloatArray by lazy(LazyThreadSafetyMode.PUBLICATION) { limbPart("thigh") }
+
+    private fun limbPart(root: String): FloatArray {
+        val sign = FloatArray(boneCount)
+        for (b in 0 until boneCount) {
+            var at = b
+            while (at >= 0) {
+                if (asset.bones[at].name == "${root}_l") sign[b] = 1f
+                if (asset.bones[at].name == "${root}_r") sign[b] = -1f
+                at = asset.bones[at].parent
+            }
+        }
+        return FloatArray(asset.vertexCount) { v -> (0 until 4).sumOf { k -> (sign[asset.boneIdx[v * 4 + k].toInt() and 0xFF] * (asset.boneW[v * 4 + k].toInt() and 0xFF)).toDouble() }.toFloat() / 255f }
     }
 
     /**
@@ -1136,31 +1451,25 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         }
     }
 
-    /** How much bigger than its muscle the frame of a site has to be. */
-    private fun factor(report: List<Solved>, site: String): Float {
-        val r = report.firstOrNull { it.site == site } ?: return 1f
-        val most = BodyRig.largest[site.removeSuffix("_l").removeSuffix("_r")] ?: 1f
-        val f = (minOf(r.target, most) / r.achieved).coerceIn(BodyRig.SMALLEST_FRAME, most)
-        return if (abs(f - 1f) < 2e-3f) 1f else f
-    }
-
     /**
      * The part of every measurement that muscle alone does not reach: the trunk is scaled about the spine and the limbs about their bones, all layers and the
-     * bones alike, so the body gets bigger without any muscle changing its shape. Shoulders and hips move out with the trunk they sit on.
+     * bones alike, so the body gets bigger without any muscle changing its shape. Shoulders and hips move out with the trunk they sit on. [frame] says by how much
+     * at every site. With [only] nothing but these vertices is moved.
      */
-    private fun enlargeFrame(p: BoneParams, base: FloatArray, disp: FloatArray, report: List<Solved>, k: ResolvedSkeleton?) {
-        val crests = k?.get(SkeletalAxis.BIILIAC_BREADTH) ?: 1f
+    private fun enlargeFrame(p: BoneParams, base: FloatArray, disp: FloatArray, frame: Map<String, Float>, k: ResolvedSkeleton?, only: IntArray? = null) {
+        fun factor(site: String) = frame[site] ?: 1f
+        val crests = k?.own(SkeletalAxis.BIILIAC_BREADTH) ?: 1f
         // a pelvis that is broad already needs less widening
-        val hips = (factor(report, "hips") - 1f) / (if (crests > 1f) 1f + 3f * (crests - 1f) else 1f)
+        val hips = (factor("hips") - 1f) / (if (crests > 1f) 1f + 3f * (crests - 1f) else 1f)
         val limbs = ArrayList<Limb>()
         for (s in listOf("l", "r")) {
-            limb(p, report, s, "upper_arm", "upper_arm", "forearm", "forearm", k?.get(SkeletalAxis.ELBOW_BREADTH, s == "l") ?: 1f, k?.get(SkeletalAxis.WRIST_BREADTH, s == "l") ?: 1f, ARM_ROOT, 0f)?.let(limbs::add)
-            limb(p, report, s, "thigh", "thigh", "calf", "shin", k?.get(SkeletalAxis.KNEE_BREADTH, s == "l") ?: 1f, k?.get(SkeletalAxis.ANKLE_BREADTH, s == "l") ?: 1f, LEG_ROOT, hips)?.let(limbs::add)
+            limb(p, frame, s, "upper_arm", "upper_arm", "forearm", "forearm", k?.get(SkeletalAxis.ELBOW_BREADTH, s == "l") ?: 1f, k?.get(SkeletalAxis.WRIST_BREADTH, s == "l") ?: 1f, ARM_ROOT, 0f)?.let(limbs::add)
+            limb(p, frame, s, "thigh", "thigh", "calf", "shin", k?.get(SkeletalAxis.KNEE_BREADTH, s == "l") ?: 1f, k?.get(SkeletalAxis.ANKLE_BREADTH, s == "l") ?: 1f, LEG_ROOT, hips)?.let(limbs::add)
         }
-        for (l in limbs) thicken(l, base, disp)
-        for (s in listOf("left", "right")) for (name in BodyRig.straps) hold("${name}_$s", if (s == "left") "l" else "r", base, disp)
+        for (l in limbs) thicken(l, base, disp, only)
+        if (only == null) for (s in listOf("left", "right")) for (name in BodyRig.straps) hold("${name}_$s", if (s == "left") "l" else "r", base, disp)
         val parts = BodyRig.widenings.mapNotNull { w ->
-            val f = if (w.site == "hips") hips else factor(report, w.site) - 1f
+            val f = if (w.site == "hips") hips else factor(w.site) - 1f
             if (f == 0f) null else w to f
         }
         if (parts.isEmpty()) return
@@ -1184,19 +1493,21 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             p.offset[b * 3 + 1] += f * (h[1] - BodyRig.SPINE_Y)
             p.offset[b * 3 + 2] += lift(h[2])
         }
-        for (v in trunkShare.indices) {
+        over(only) { from, to -> for (i in from until to) {
+            val v = only?.get(i) ?: i
             if (trunkShare[v] == 0f) continue
             val f = at(base[v * 3 + 2]) * trunkShare[v]
             disp[v * 3 + 2] += lift(base[v * 3 + 2] + disp[v * 3 + 2]) * trunkShare[v]
             if (f == 0f) continue
             disp[v * 3] += f * (base[v * 3] + disp[v * 3])
             disp[v * 3 + 1] += f * (base[v * 3 + 1] + disp[v * 3 + 1] - BodyRig.SPINE_Y)
-        }
+        } }
         // what hangs on a thigh but lies above the hip joint moves like the pelvis under it, not like the joint
         for (name in listOf("thigh_l", "thigh_r")) {
             val b = boneIndexByName[name] ?: continue
             val top = asset.bones[b].head[2]
-            for (v in 0 until asset.vertexCount) {
+            over(only) { from, to -> for (i in from until to) {
+                val v = only?.get(i) ?: i
                 val z = base[v * 3 + 2]
                 if (z <= top) continue
                 var share = 0
@@ -1207,16 +1518,16 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
                 val f = at(z)
                 disp[v * 3] += e * (f * (base[v * 3] + disp[v * 3]) - p.offset[b * 3])
                 disp[v * 3 + 1] += e * (f * (base[v * 3 + 1] + disp[v * 3 + 1] - BodyRig.SPINE_Y) - p.offset[b * 3 + 1])
-            }
+            } }
         }
     }
 
     /** A limb that is thicker than its muscle: its joints, and the factor at knots along it (in metres from the first joint). */
     private class Limb(val bones: BooleanArray, val a: FloatArray, val b: FloatArray, val c: FloatArray, val at: FloatArray, val factor: FloatArray, val ball: Float, val trunk: Float, val trunkEnd: Float)
 
-    private fun limb(p: BoneParams, report: List<Solved>, s: String, upperSite: String, upper: String, lowerSite: String, lower: String, joint: Float, end: Float, root: FloatArray, trunk: Float): Limb? {
-        val f1 = factor(report, "${upperSite}_$s")
-        val f2 = factor(report, "${lowerSite}_$s")
+    private fun limb(p: BoneParams, frame: Map<String, Float>, s: String, upperSite: String, upper: String, lowerSite: String, lower: String, joint: Float, end: Float, root: FloatArray, trunk: Float): Limb? {
+        val f1 = frame["${upperSite}_$s"] ?: 1f
+        val f2 = frame["${lowerSite}_$s"] ?: 1f
         if (f1 == 1f && f2 == 1f && joint == 1f && end == 1f && trunk == 0f) return null
         val i1 = boneIndexByName["${upper}_$s"] ?: return null
         val i2 = boneIndexByName["${lower}_$s"] ?: return null
@@ -1250,6 +1561,7 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         val l = distance(a, b)
         val range = p.vertexStart until p.vertexStart + p.vertexCount
         val along = FloatArray(p.vertexCount)
+        val area = areas.getOrPut(part) { areaOf(p) }
         val x0 = FloatArray(STRAP_BINS)
         val y0 = FloatArray(STRAP_BINS)
         val x1 = FloatArray(STRAP_BINS)
@@ -1260,10 +1572,11 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             along[v - p.vertexStart] = t
             val i = (t * STRAP_BINS).toInt()
             if (t < 0f || i >= STRAP_BINS) continue
-            x0[i] += base[v * 3] - ax(0, t)
-            y0[i] += base[v * 3 + 1] - ax(1, t)
-            x1[i] += base[v * 3] + disp[v * 3] - ax(0, t)
-            y1[i] += base[v * 3 + 1] + disp[v * 3 + 1] - ax(1, t)
+            val w = area[v - p.vertexStart]
+            x0[i] += w * (base[v * 3] - ax(0, t))
+            y0[i] += w * (base[v * 3 + 1] - ax(1, t))
+            x1[i] += w * (base[v * 3] + disp[v * 3] - ax(0, t))
+            y1[i] += w * (base[v * 3 + 1] + disp[v * 3 + 1] - ax(1, t))
         }
         fun middle(xs: FloatArray, ys: FloatArray, t: Float): Float {
             val q = (t * STRAP_BINS - 0.5f).coerceIn(0f, STRAP_BINS - 1.001f)
@@ -1280,9 +1593,9 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             return atan2(y, x)
         }
         val under = if (part.startsWith("tensor")) thighSurface(s, base, disp, a, b) else null
-        val rest = if (under != null) thighSurface(s, base, null, a, b) else null
-        // large triangles cut the curve of the muscle: they need more room
-        val over = (STRAP_OVER * (STRAP_FINE / p.vertexCount).pow(0.85f)).coerceIn(STRAP_OVER, 0.0075f)
+        val rest = if (under != null) restingThigh.getOrPut(s) { thighSurface(s, asset.positions, null, a, b) } else null
+        // large triangles cut the curve of the muscle: they need more room, but the draft only shows how the model moves
+        val over = if (asset.lod == BodyQuality.DRAFT) STRAP_OVER else (STRAP_OVER * (STRAP_FINE / p.vertexCount).pow(0.85f)).coerceIn(STRAP_OVER, 0.0075f)
         for (v in range) {
             val t = along[v - p.vertexStart]
             val share = ease((t - 0.06f) / 0.26f) * ease((1f - t) / 0.12f)
@@ -1306,6 +1619,30 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             disp[v * 3] += cos(angle) * out - cx
             disp[v * 3 + 1] += sin(angle) * out - cy
         }
+    }
+
+    private val restingThigh = HashMap<String, Surface>()
+    private val areas = HashMap<String, FloatArray>()
+
+    /** The area around every vertex of [p] at rest, so that the middle of a band does not depend on where a mesh has more vertices. */
+    private fun areaOf(p: BodyPart): FloatArray {
+        val out = FloatArray(p.vertexCount)
+        val pos = asset.positions
+        val u = FloatArray(3)
+        val v = FloatArray(3)
+        val n = FloatArray(3)
+        for (t in p.triStart until p.triStart + p.triCount) {
+            val a = asset.indices[t * 3]
+            val b = asset.indices[t * 3 + 1]
+            val c = asset.indices[t * 3 + 2]
+            for (k in 0 until 3) { u[k] = pos[b * 3 + k] - pos[a * 3 + k]; v[k] = pos[c * 3 + k] - pos[a * 3 + k] }
+            cross(u, v, n)
+            val s = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+            out[a - p.vertexStart] += s
+            out[b - p.vertexStart] += s
+            out[c - p.vertexStart] += s
+        }
+        return out
     }
 
     /** How far the outside of the thigh muscles is from the bone line, over the height (0 hip .. 1 knee) and the direction. */
@@ -1338,15 +1675,32 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         val side = if (s == "l") "_left" else "_right"
         for (p in asset.parts) {
             if (p.name != "quadriceps$side" && p.name != "hamstrings$side") continue
-            for (v in p.vertexStart until p.vertexStart + p.vertexCount) {
-                val t = (a[2] - base[v * 3 + 2]) / (a[2] - b[2])
+            fun put(px: Float, py: Float, z: Float) {
+                val t = (a[2] - z) / (a[2] - b[2])
                 val i = (t * Surface.ROWS).toInt()
-                if (t < 0f || i >= Surface.ROWS) continue
-                val x = base[v * 3] + (disp?.get(v * 3) ?: 0f) - (a[0] + (b[0] - a[0]) * t)
-                val y = base[v * 3 + 1] + (disp?.get(v * 3 + 1) ?: 0f) - (a[1] + (b[1] - a[1]) * t)
-                val j = ((atan2(y, x) / (2f * PI.toFloat()) + 1f) * Surface.COLUMNS).toInt() % Surface.COLUMNS
+                if (t < 0f || i >= Surface.ROWS) return
+                val x = px - (a[0] + (b[0] - a[0]) * t)
+                val y = py - (a[1] + (b[1] - a[1]) * t)
+                val j = (roundTo(y, x) * Surface.COLUMNS).toInt() % Surface.COLUMNS
                 val q = sqrt(x * x + y * y)
                 if (q > r[i * Surface.COLUMNS + j]) r[i * Surface.COLUMNS + j] = q
+            }
+            fun x(v: Int) = base[v * 3] + (disp?.get(v * 3) ?: 0f)
+            fun y(v: Int) = base[v * 3 + 1] + (disp?.get(v * 3 + 1) ?: 0f)
+            for (v in p.vertexStart until p.vertexStart + p.vertexCount) put(x(v), y(v), base[v * 3 + 2])
+            // triangles larger than a cell are felt for inside too
+            for (t in p.triStart until p.triStart + p.triCount) {
+                val i = asset.indices[t * 3]
+                val j = asset.indices[t * 3 + 1]
+                val k = asset.indices[t * 3 + 2]
+                fun edge(m: Int, n: Int) = maxOf(abs(base[m * 3] - base[n * 3]), abs(base[m * 3 + 1] - base[n * 3 + 1]), abs(base[m * 3 + 2] - base[n * 3 + 2]))
+                val steps = (maxOf(edge(i, j), edge(j, k), edge(k, i)) / SURFACE_STEP).toInt() + 1
+                if (steps > 1) for (m in 0..steps) for (n in 0..steps - m) {
+                    val v = m.toFloat() / steps
+                    val w = n.toFloat() / steps
+                    val u = 1f - v - w
+                    put(u * x(i) + v * x(j) + w * x(k), u * y(i) + v * y(j) + w * y(k), u * base[i * 3 + 2] + v * base[j * 3 + 2] + w * base[k * 3 + 2])
+                }
             }
         }
         // cells between the points of a coarse mesh take the value of the points around them
@@ -1378,6 +1732,18 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         return Surface(out)
     }
 
+    /** atan2 as a share of the full circle, 0..1, good to a hundredth of a degree. */
+    private fun roundTo(y: Float, x: Float): Float {
+        val ax = abs(x)
+        val ay = abs(y)
+        val q = minOf(ax, ay) / maxOf(ax, ay, 1e-12f)
+        val s = q * q
+        var t = (((-0.0464964749f * s + 0.15931422f) * s - 0.327622764f) * s * q + q) / (2f * PI.toFloat())
+        if (ay > ax) t = 0.25f - t
+        if (x < 0f) t = 0.5f - t
+        return if (y < 0f) 1f - t else t
+    }
+
     private fun turn(angle: Float): Float {
         val full = 2f * PI.toFloat()
         var q = angle
@@ -1396,8 +1762,11 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         out
     }
 
+    /** Runs [body] over the vertices in [only], or all, split between the threads. */
+    private fun over(only: IntArray?, body: (Int, Int) -> Unit) = BodyWork.ranges(only?.size ?: asset.vertexCount, body)
+
     /** Scales everything that hangs on a limb about the limb's axis. */
-    private fun thicken(l: Limb, base: FloatArray, disp: FloatArray) {
+    private fun thicken(l: Limb, base: FloatArray, disp: FloatArray, only: IntArray?) = over(only) { from, to ->
         val u = FloatArray(3) { l.b[it] - l.a[it] }
         val w = FloatArray(3) { l.c[it] - l.b[it] }
         val lu = distance(l.a, l.b)
@@ -1405,7 +1774,8 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         for (k in 0 until 3) { u[k] /= lu; w[k] /= lw }
         val d = FloatArray(3)
         val e = FloatArray(3)
-        for (v in 0 until asset.vertexCount) {
+        for (i0 in from until to) {
+            val v = only?.get(i0) ?: i0
             var share = 0
             for (k in v * 4 until v * 4 + 4) if (l.bones[asset.boneIdx[k].toInt() and 0xFF]) share += asset.boneW[k].toInt() and 0xFF
             if (share == 0) continue
@@ -1432,7 +1802,8 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
             for (k in 0 until 3) { du += d[k] * u[k]; dw += e[k] * w[k] }
             // around the first joint the limb grows in every direction, like the ball it is there; further down only across
             val ball = if (l.ball <= 0f) 0f else 1f - ((su - l.ball * 0.2f) / (l.ball * 0.8f)).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-            val along = du * ball
+            // but not without end: what is higher up would pass what lies below and the muscle fold
+            val along = if (f > ALONG_MOST) du * ball * ALONG_MOST / f else du * ball
             var near = 1f
             if (trunkMuscle[v]) {
                 var o = 0f
@@ -1447,26 +1818,39 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
     /** How far (metres) the shoulders moved out with a wider trunk. */
     private fun shoulderShift(p: BoneParams): Float = boneIndexByName["upper_arm_l"]?.let { p.offset[it * 3] } ?: 0f
 
+    /** Turns the arms and the legs outwards by what [BodyShape.armRoom] and [BodyShape.legRoom] ask for. */
+    private fun makeRoom(p: BoneParams, shape: BodyShape) {
+        fun turn(bone: String, degrees: Float) = listOf("l" to 1f, "r" to -1f).forEach { (s, sign) -> boneIndexByName["${bone}_$s"]?.let { p.turn[it] += degrees * sign } }
+        val arm = shape.armRoom / BodyRig.ROOM_ARM * 180f / PI.toFloat()
+        val leg = shape.legRoom / BodyRig.ROOM_LEG * 180f / PI.toFloat()
+        turn("thigh", -leg)
+        turn("foot", leg)
+        turn("upper_arm", -arm)
+        turn("forearm", arm * 0.3f)
+    }
+
     /** Arms and legs open a little as they grow; elbows and feet turn back so that the hands stay down and the soles flat. */
     private fun openStance(p: BoneParams, weights: FloatArray, shift: Float) {
         val mt = tables ?: return
-        fun most(stems: Set<String>): Float {
+        fun most(stems: Set<String>, side: String): Float {
             var m = 0f
-            for (c in weights.indices) if (mt.channelStem[c] in stems) m = maxOf(m, weights[c])
-            return m
+            for (c in weights.indices) if (mt.channelStem[c] in stems && mt.channelSide[c].startsWith("_$side")) m = maxOf(m, weights[c])
+            return m.coerceIn(0f, 1f)
         }
-        fun thicker(vararg names: String): Float = names.maxOf { n -> boneIndexByName[n]?.let { p.frame[it] } ?: 1f } - 1f
-        val leg = most(BodyRig.legStance).coerceIn(0f, 1f) * BodyRig.STANCE_LEG + thicker("thigh_l", "thigh_r").coerceAtLeast(0f) * BodyRig.STANCE_LEG_FRAME
-        val arm = most(BodyRig.armStance).coerceIn(0f, 1f) * BodyRig.STANCE_ARM + thicker("upper_arm_l", "upper_arm_r").coerceAtLeast(0f) * BodyRig.STANCE_ARM_FRAME
-        val hang = (arm - shift * BodyRig.STANCE_ARM_SHIFT).coerceAtLeast(minOf(arm, BodyRig.STANCE_ARM_LEAST))
+        fun thicker(name: String): Float = ((boneIndexByName[name]?.let { p.frame[it] } ?: 1f) - 1f).coerceAtLeast(0f)
+        fun open(side: String): Float = most(BodyRig.legStance, side) * BodyRig.STANCE_LEG + thicker("thigh_$side") * BodyRig.STANCE_LEG_FRAME
+        // the thighs share the room between them, every arm hangs beside its own half of the trunk
+        val leg = (open("l") + open("r")) / 2f
         for ((s, sign) in listOf("l" to 1f, "r" to -1f)) {
+            val arm = most(BodyRig.armStance, s) * BodyRig.STANCE_ARM + thicker("upper_arm_$s") * BodyRig.STANCE_ARM_FRAME
+            val hang = (arm - shift * BodyRig.STANCE_ARM_SHIFT).coerceAtLeast(minOf(arm, BodyRig.STANCE_ARM_LEAST))
             fun turn(bone: String, degrees: Float) {
                 boneIndexByName[bone]?.let { p.turn[it] += degrees * sign }
             }
             turn("thigh_$s", -leg)
             turn("foot_$s", leg)
             turn("upper_arm_$s", -hang)
-            turn("forearm_$s", hang * 0.45f)
+            turn("forearm_$s", hang * 0.8f)
         }
     }
 
@@ -1543,6 +1927,14 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         /** metres: the heights between which the hip bones widen from the sockets to the crests; the height of the waist, how far below the middle of the teres major a lat is widest, how far it stands off the flank there, and how much thicker held width makes it at most */
         private const val CREST_FROM = 0.885f
         private const val CREST_FULL = 0.985f
+
+        /** metres: the heights between which the pelvis widens to the seat bones, how far to the side that reaches, where it has faded out there, and how far down the thigh it runs out */
+        private const val OUTLET_FROM = 0.875f
+        private const val OUTLET_FULL = 0.815f
+        private const val OUTLET_REACH = 0.055f
+        private const val OUTLET_FADE = 0.035f
+        private const val OUTLET_RUN = 0.12f
+
         private const val LAT_WAIST = 1.05f
         private const val LAT_PIT = 0.045f
         private const val LAT_EDGE = 0.004f
@@ -1557,6 +1949,9 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         private val ARM_ROOT = floatArrayOf(-0.05f, 0.03f, 1.05f, 1.2f, 0.14f, FULL_ABOVE)
         private val LEG_ROOT = floatArrayOf(-0.10f, 0.05f, 0.3f, 1.8f, 0f, 1.6f)
         private const val FULL_ABOVE = 1.2f
+
+        /** The most a limb grows along itself around its first joint. */
+        private const val ALONG_MOST = 0.6f
         private const val FULL_BELOW = 1.04f
 
         /** metres from a limb's axis up to which a muscle of the trunk that ends on the limb takes part in its thickness */
@@ -1566,6 +1961,9 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         /** metres above the hip joint over which the muscles go over from the thigh to the pelvis */
         private const val HIP_RISE = 0.07f
 
+        /** metres between the places at which the surface of the thigh is felt for */
+        private const val SURFACE_STEP = 0.006f
+
         private const val STRAP_BINS = 28
         private const val STRAP_GIVE = 1.12f
         private const val STRAP_OVER = 0.0022f
@@ -1574,6 +1972,9 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
         private fun ease(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
         /** accepted error of a solved circumference ratio */
         const val TOL = 2e-4f
+
+        /** how often the frame is corrected until the tapes are right */
+        private const val FRAME_ROUNDS = 4
 
         private val BIN_X = FloatArray(BINS) { kotlin.math.cos(2f * PI.toFloat() * it / BINS) }
         private val BIN_Y = FloatArray(BINS) { kotlin.math.sin(2f * PI.toFloat() * it / BINS) }
@@ -1611,37 +2012,50 @@ class BodyDeformer internal constructor(private val asset: BodyAsset, private va
 
         fun smoothNormals(asset: BodyAsset, p: FloatArray, groups: IntArray): FloatArray {
             val idx = asset.indices
-            val acc = FloatArray(groups.maxOrNull()?.plus(1)?.times(3) ?: 0)
-            var t = 0
-            while (t < idx.size) {
-                val a = idx[t] * 3
-                val b = idx[t + 1] * 3
-                val c = idx[t + 2] * 3
-                val e1x = p[b] - p[a]
-                val e1y = p[b + 1] - p[a + 1]
-                val e1z = p[b + 2] - p[a + 2]
-                val e2x = p[c] - p[a]
-                val e2y = p[c + 1] - p[a + 1]
-                val e2z = p[c + 2] - p[a + 2]
-                val nx = e1y * e2z - e1z * e2y
-                val ny = e1z * e2x - e1x * e2z
-                val nz = e1x * e2y - e1y * e2x
-                for (k in 0 until 3) {
-                    val gi = groups[idx[t + k]] * 3
-                    acc[gi] += nx
-                    acc[gi + 1] += ny
-                    acc[gi + 2] += nz
+            val size = (groups.maxOrNull() ?: return FloatArray(p.size)) + 1
+            val sums = BodyWork.parts(idx.size / 3) { _, from, to ->
+                val acc = FloatArray(size * 3)
+                for (tri in from until to) {
+                    val t = tri * 3
+                    val a = idx[t] * 3
+                    val b = idx[t + 1] * 3
+                    val c = idx[t + 2] * 3
+                    val e1x = p[b] - p[a]
+                    val e1y = p[b + 1] - p[a + 1]
+                    val e1z = p[b + 2] - p[a + 2]
+                    val e2x = p[c] - p[a]
+                    val e2y = p[c + 1] - p[a + 1]
+                    val e2z = p[c + 2] - p[a + 2]
+                    val nx = e1y * e2z - e1z * e2y
+                    val ny = e1z * e2x - e1x * e2z
+                    val nz = e1x * e2y - e1y * e2x
+                    for (k in 0 until 3) {
+                        val gi = groups[idx[t + k]] * 3
+                        acc[gi] += nx
+                        acc[gi + 1] += ny
+                        acc[gi + 2] += nz
+                    }
                 }
-                t += 3
+                acc
             }
             val nrm = FloatArray(p.size)
-            for (v in 0 until p.size / 3) {
-                val gi = groups[v] * 3
-                val len = sqrt(acc[gi] * acc[gi] + acc[gi + 1] * acc[gi + 1] + acc[gi + 2] * acc[gi + 2])
-                if (len > 1e-12f) {
-                    nrm[v * 3] = acc[gi] / len
-                    nrm[v * 3 + 1] = acc[gi + 1] / len
-                    nrm[v * 3 + 2] = acc[gi + 2] / len
+            BodyWork.ranges(p.size / 3) { from, to ->
+                for (v in from until to) {
+                    val gi = groups[v] * 3
+                    var x = 0f
+                    var y = 0f
+                    var z = 0f
+                    for (acc in sums) {
+                        x += acc[gi]
+                        y += acc[gi + 1]
+                        z += acc[gi + 2]
+                    }
+                    val len = sqrt(x * x + y * y + z * z)
+                    if (len > 1e-12f) {
+                        nrm[v * 3] = x / len
+                        nrm[v * 3 + 1] = y / len
+                        nrm[v * 3 + 2] = z / len
+                    }
                 }
             }
             return nrm

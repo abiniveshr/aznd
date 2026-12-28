@@ -1,0 +1,678 @@
+material {
+    name : BodySkin,
+    shadingModel : lit,
+    customSurfaceShading : true,
+    blending : opaque,
+    doubleSided : true,
+    specularAntiAliasing : true,
+    variantFilter : [ fog, ssr, stereo ],
+    requires : [ custom0, custom1, custom2, custom3, custom4, custom5, uv0, uv1 ],
+    flipUV : false,
+    variables : [ cover, place, tint, extra, rest ],
+    parameters : [
+        { type : float3, name : skinColor },
+        { type : float3, name : clothColor },
+        { type : float,  name : roughness },
+        { type : float,  name : oil },
+        { type : float,  name : sweat },
+        { type : float,  name : pore },
+        { type : float,  name : striation },
+        { type : float,  name : vascular },
+        { type : float,  name : freckles },
+        { type : float,  name : freckleShoulders },
+        { type : float,  name : freckleArms },
+        { type : float,  name : moles },
+        { type : float,  name : marks },
+        { type : float,  name : areolaRadius },
+        { type : float,  name : areolaStrength },
+        { type : float3, name : areolaColor },
+        { type : float3, name : lipColor },
+        { type : float3, name : iris },
+        { type : float3, name : hairColor },
+        { type : float,  name : hair },
+        { type : float,  name : brow },
+        { type : float,  name : browLift },
+        { type : float,  name : beard },
+        { type : float,  name : art },
+        { type : float4, name : fuzz },
+        { type : float4, name : browForm },
+        { type : float3, name : browPlace },
+        { type : float4, name : flaws },
+        { type : float3, name : tints },
+        { type : float4, name : beardParts },
+        { type : float3, name : wrap },
+        { type : float,  name : veinCount },
+        { type : "float4[160]", name : veinStarts, precision : high },
+        { type : "float4[160]", name : veinEnds, precision : high },
+        { type : sampler2d, name : detail },
+        { type : sampler2d, name : fibre }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        // how far from the edge of the fabric, whether it is an eye, the thickness of the layer, whether it is fabric
+        float4 c = getCustom0();
+        material.cover = float4(c.x, c.z, getCustom5().x, c.y);   // hem, eye, along the bundles (m), fabric
+        material.place = getCustom1();       // rest position, distance to the nearest vein
+        // fat lies over the veins and takes them away from the eye
+        material.place.w += 1.2 * max(0.0, c.w - 0.0035);
+        material.tint = getCustom2();        // colour of the place as half the multiplier, weight of stretch marks
+        material.extra = getCustom3();       // across the fibres (m), how much they show, curvature (1/m), 1 in the open
+        material.rest = getCustom4();        // rest normal, how thin the part is
+    }
+}
+fragment {
+    #define GRIT 0.5
+    #define FURROW 0.60
+    #define EDGE 0.45
+    highp float gCurv; float gThin; float gCloth; float gEye; float gSweat; float3 gForm; float gShine; float gVein; float gFace;
+
+    highp float hash13(highp float3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.zyx + 31.32);
+        return fract((p.x + p.y) * p.z);
+    }
+    float noise(highp float3 p) {
+        highp float3 i = floor(p), f = p - i;
+        f = f * f * (3.0 - 2.0 * f);
+        float a = mix(hash13(i), hash13(i + float3(1.0, 0.0, 0.0)), f.x);
+        float b = mix(hash13(i + float3(0.0, 1.0, 0.0)), hash13(i + float3(1.0, 1.0, 0.0)), f.x);
+        float c = mix(hash13(i + float3(0.0, 0.0, 1.0)), hash13(i + float3(1.0, 0.0, 1.0)), f.x);
+        float d = mix(hash13(i + float3(0.0, 1.0, 1.0)), hash13(i + float3(1.0, 1.0, 1.0)), f.x);
+        return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+    }
+    // nearest random point: distance and the point's own random number
+    highp float2 cells(highp float3 p) {
+        highp float3 i = floor(p), f = p - i;
+        highp float2 best = float2(8.0, 0.0);
+        for (int x = 0; x <= 1; x++) for (int y = 0; y <= 1; y++) for (int z = 0; z <= 1; z++) {
+            highp float3 o = float3(float(x), float(y), float(z)) - step(f, float3(0.5));
+            highp float3 h = float3(hash13(i + o), hash13(i + o + 17.0), hash13(i + o + 41.0));
+            highp float3 d = o + 0.08 + 0.84 * h - f;
+            highp float q = dot(d, d);
+            if (q < best.x) best = float2(q, h.x);
+        }
+        return float2(sqrt(best.x), best.y);
+    }
+    // triplanar slope (xyz) and pore depth (w), in model axes
+    float4 tri(highp float3 p, float3 w) {
+        float3 a = texture(materialParams_detail, p.yz).rgb, b = texture(materialParams_detail, p.zx).rgb, c = texture(materialParams_detail, p.xy).rgb;
+        float3 g = float3(0.0, a.r - 0.5, a.g - 0.5) * w.x + float3(b.g - 0.5, 0.0, b.r - 0.5) * w.y + float3(c.r - 0.5, c.g - 0.5, 0.0) * w.z;
+        return float4(g, a.b * w.x + b.b * w.y + c.b * w.z);
+    }
+    // slope along the surface of a value given per fragment
+    highp float3 slope(highp float h, highp float3 up) {
+        highp float3 px = dFdx(getWorldPosition()), py = dFdy(getWorldPosition());
+        highp float3 r1 = cross(py, up), r2 = cross(up, px);
+        highp float det = dot(px, r1);
+        det = det < 0.0 ? min(det, -1e-12) : max(det, 1e-12);
+        return (dFdx(h) * r1 + dFdy(h) * r2) / det;
+    }
+    highp float3 reflect_(highp float3 v, highp float3 n) { return 2.0 * dot(v, n) * n - v; }
+
+    // tilt of the normal from a height given per fragment (metres)
+    highp float3 bumpTilt(highp float h, highp float3 up) {
+        highp float3 g = slope(h, up);
+        return g * min(1.0, 0.7 / max(length(g), 1e-4));
+    }
+    // furrows between muscles and the edges of their tendons: the slope of the surface there (along it, per metre) and in w how deep in a furrow this is
+    highp float4 lines(highp float4 at, highp float3 up, float mm) {
+        highp float4 sum = float4(0.0);
+        // the floor of the furrow is round, and no finer than what a pixel can show
+        float round = max(0.0060, 0.0015 * mm);
+        if (at.y > 0.004) {
+            highp float3 g = slope(at.x, up);
+            // the distance grows as fast as one walks; where the lines of three muscles meet it leaps or folds, and no line is there
+            float l = length(g);
+            float real = (1.0 - smoothstep(1.2, 1.7, l)) * smoothstep(0.35, 0.8, l) * at.y;
+            highp float x = at.x / 0.013;
+            // both bellies curve down to it from far out
+            sum += float4(g * (exp(-x * x) * real * FURROW * at.x / sqrt(at.x * at.x + round * round)), exp(-0.5 * at.x * at.x / (round * round)) * real);
+        }
+        if (at.w > 0.004) {
+            highp float3 g = slope(at.z, up);
+            float l = length(g);
+            float real = (1.0 - smoothstep(1.2, 1.7, l)) * smoothstep(0.35, 0.8, l) * at.w;
+            // the belly stands above its tendon and comes down to it, the tendon is flat
+            highp float x = at.z / (at.z < 0.0 ? 0.012 : 0.0042);
+            float side = 0.5 - 0.5 * at.z / sqrt(at.z * at.z + round * round);
+            sum += float4(-g * (exp(-x * x) * real * side * EDGE), 0.3 * exp(-0.5 * at.z * at.z / (round * round)) * real);
+        }
+        return sum;
+    }
+    // how much of a vein is here, and how high it stands (m)
+    // the nearest vein: the way up its side, for each metre, and how much of it is here; [mm] is the size of a pixel
+    highp float4 veins(highp float3 p, float3 n, float mm) {
+        highp float4 best = float4(0.0);
+        highp float near = 1e6;
+        int count = int(materialParams.veinCount + 0.5);
+        // on the legs they come out later than on the arms
+        // the fuller they are the further they stand out
+        float high = 0.30 + 0.65 * materialParams.vascular * materialParams.vascular;
+        float later = 0.30 * (1.0 - smoothstep(0.75, 0.95, p.z));
+        for (int i = 0; i < count; i++) {
+            highp float4 a = materialParams.veinStarts[i];
+            highp float4 b = materialParams.veinEnds[i];
+            highp float shown = smoothstep(b.w + later, b.w + later + 0.3, materialParams.vascular);
+            if (shown <= 0.0) continue;
+            highp float3 e = b.xyz - a.xyz, d = p - a.xyz;
+            d -= e * clamp(dot(d, e) / max(dot(e, e), 1e-9), 0.0, 1.0);
+            // along the skin; what lies deeper or higher than the chord of the segment does not count
+            highp float off = dot(d, n);
+            if (abs(off) > 0.012) continue;
+            highp float wide = a.w * (0.9 + 0.35 * shown);
+            highp float3 away = (d - n * off) / wide;
+            highp float far = dot(away, away);
+            if (far < near) {
+                near = far;
+                // what is much finer than a pixel is only a trace
+                highp float much = exp(-far) * shown * (1.0 - smoothstep(0.8, 2.0, mm * 0.001 / wide));
+                best = float4(-away * (2.0 * a.w * high / wide * much), much);
+            }
+        }
+        return best;
+    }
+
+    float bell(float x) { return exp(-x * x); }
+    // where hair grows on the body, the same places the hairs themselves have
+    float fuzzAt(highp float3 q, float a, float3 up) {
+        float4 much = materialParams.fuzz;
+        if (a > (q.z < 1.18 ? 0.170 : 0.1835)) {
+            float fore = smoothstep(0.815, 0.865, q.z) * (1.0 - smoothstep(1.10, 1.20, q.z));
+            return much.z * (fore * (0.12 + 0.88 * smoothstep(-0.35, 0.55, up.y + 0.65 * up.x * sign(q.x))) + 0.16 * smoothstep(1.05, 1.15, q.z) * (1.0 - smoothstep(1.30, 1.36, q.z)));
+        }
+        if (q.z < 0.80) {
+            float knee = 1.0 - 0.75 * bell((q.z - 0.495) / 0.045) * smoothstep(-0.012, 0.008, -q.y);
+            return much.w * smoothstep(0.115, 0.175, q.z) * knee * (1.0 - 0.35 * smoothstep(0.50, 0.70, q.z)) * (0.55 + 0.45 * smoothstep(-0.75, 0.45, -up.y));
+        }
+        float front = smoothstep(0.015, 0.055, -q.y);
+        float bare = 1.0 - bell(length(float2(a - 0.106, q.z - 1.254)) / 0.013);
+        float chest = bare * max(bell(a / 0.042) * (1.0 - smoothstep(1.345, 1.395, q.z)) * smoothstep(1.150, 1.210, q.z), 0.80 * bell((a - 0.075) / 0.052) * bell((q.z - 1.285) / 0.058));
+        float belly = bell(a / (0.013 + 0.022 * smoothstep(0.0, 0.09, 1.03 - q.z))) * (1.0 - smoothstep(1.12, 1.19, q.z)) + 0.16 * bell(a / 0.085) * (1.0 - smoothstep(1.08, 1.16, q.z));
+        return front * max(much.x * chest, much.y * belly);
+    }
+
+    void material(inout MaterialInputs material) {
+        gCloth = step(0.5, variable_cover.w);
+        gEye = step(0.5, variable_cover.y);
+        gCurv = variable_extra.z;
+        gThin = variable_rest.w;
+        float cav = variable_extra.w;
+        float skin = (1.0 - gCloth) * (1.0 - gEye);
+        highp float3 q = variable_place.xyz;
+        highp float3 side = float3(abs(q.x), q.y, q.z);
+        highp float mm = length(fwidth(q)) * 1000.0;            // size of a pixel on the body
+        highp float3 up = normalize(getWorldGeometricNormalVector());
+        float3 restUp = normalize(variable_rest.xyz);
+
+        float3 colour = materialParams.skinColor * variable_tint.rgb * 2.0;
+        // skin is never one colour: patches of more blood and more pigment
+        float blood = noise(q * 55.0) * 0.6 + noise(q * 170.0) * 0.4 - 0.5;
+        float pigment = noise(q * 33.0 + 7.0) * 0.5 + noise(q * 420.0) * 0.5 - 0.5;
+        float art = materialParams.art;
+        float painted = smoothstep(0.5, 1.0, art);
+        float patchy = mix(1.0, 0.18, art) * (0.55 + 1.5 * materialParams.flaws.w) * (1.0 - painted);
+        colour *= float3(1.0) + patchy * (blood * float3(0.02, -0.14, -0.10) + pigment * float3(0.11, 0.13, 0.15));
+        // the blood under it
+        colour *= mix(float3(1.04, 0.955, 0.925), float3(1.0), max(gCloth, art));
+        // a drawn skin has somewhat more colour than a photographed one
+        float grey = dot(colour, float3(0.2126, 0.7152, 0.0722));
+        colour = max(mix(float3(grey), colour, 1.0 + 0.22 * art + 0.05 * painted), float3(0.0));
+        highp float h = 0.0;
+        float rough = materialParams.roughness + (noise(q * 90.0 + 3.0) - 0.5) * 0.10;
+
+        // no body is one colour from crown to toe
+        if (skin > 0.5) {
+            // how much the colour of the blood shows through this skin
+            float fair = clamp(materialParams.skinColor.g * 4.0, 0.30, 1.0);
+            float front = smoothstep(0.1, -0.5, restUp.y), back = smoothstep(-0.1, 0.5, restUp.y);
+            float armX = smoothstep(0.180, 0.200, side.x) * step(0.65, q.z);
+            float forearm = armX * (1.0 - smoothstep(1.02, 1.20, q.z));
+            float hand = armX * (1.0 - smoothstep(0.84, 0.90, q.z));
+            highp float3 el = (side - float3(0.222, 0.085, 1.095)) / float3(0.040, 0.045, 0.042);
+            // over the kneecap and the tendon under it
+            highp float3 kn = (side - float3(0.069, -0.052, 0.440 + 0.010 * (noise(q * 60.0) - 0.5))) / float3(0.030, 0.040, 0.046);
+            highp float3 sh = (side - float3(0.175, 0.005, 1.405)) / float3(0.085, 0.100, 0.075);
+            highp float3 ch = (side - float3(0.0, -0.085, 1.390)) / float3(0.110, 0.080, 0.085);
+            float joint = max(exp(-dot(el, el)), exp(-dot(kn, kn)));
+            float blotch = smoothstep(0.20, 0.80, noise(q * 190.0 + 11.0) * 0.6 + noise(q * 75.0 + 41.0) * 0.4);
+            float red = 0.55 * exp(-dot(sh, sh)) + 0.45 * front * exp(-dot(ch, ch)) + joint * (0.20 + 1.5 * blotch)
+                + 0.28 * hand + 0.45 * (1.0 - smoothstep(0.045, 0.085, q.z)) + 0.20 * forearm;
+            colour *= mix(float3(1.0), float3(1.035, 0.845, 0.835), clamp(red, 0.0, 1.0) * fair);
+            colour *= mix(float3(1.0), float3(0.89, 0.80, 0.76), joint * (0.12 + 0.68 * blotch));
+            float sun = clamp(0.8 * forearm + 0.5 * exp(-dot(sh, sh)) + 0.4 * back * smoothstep(1.43, 1.47, q.z), 0.0, 1.0);
+            colour *= mix(float3(1.0), float3(0.915, 0.865, 0.835), sun);
+            float belly = front * smoothstep(0.96, 1.03, q.z) * (1.0 - smoothstep(1.14, 1.26, q.z)) * (1.0 - smoothstep(0.08, 0.14, side.x));
+            float inner = smoothstep(0.17, 0.19, side.x) * smoothstep(1.10, 1.17, q.z) * (1.0 - smoothstep(1.26, 1.33, q.z)) * smoothstep(0.1, -0.6, restUp.x * sign(q.x));
+            colour *= mix(float3(1.0), float3(1.025, 1.045, 1.060), max(belly, inner));
+            // fine mottling that only shows close by
+            float fleck = noise(q * 240.0 + 29.0) * 0.6 + noise(q * 560.0) * 0.4 - 0.5;
+            colour *= float3(1.0) + fleck * float3(0.035, -0.085, -0.075) * fair * (1.0 - 0.7 * art) * (1.0 - painted) * (1.0 - smoothstep(1.2, 3.0, mm));
+            // very fair skin goes grey without some warmth
+            colour *= mix(float3(1.0), float3(1.02, 1.0, 0.95), smoothstep(0.24, 0.36, materialParams.skinColor.g));
+            // a face is mottled at the size of a finger tip
+            float visage = smoothstep(1.490, 1.510, q.z) * front * (1.0 - painted);
+            float patch_ = noise(q * 130.0 + 51.0) * 0.6 + noise(q * 310.0) * 0.4 - 0.5;
+            colour *= float3(1.0) + visage * patch_ * float3(0.06, -0.14, -0.11) * fair;
+            rough += 0.05 * visage;
+            highp float3 ns = (q - float3(0.0, -0.112, 1.566)) / float3(0.013, 0.020, 0.012);
+            highp float3 so = (side - float3(0.033, -0.078, 1.599)) / float3(0.022, 0.030, 0.014);
+            highp float3 lw = (q - float3(0.0, -0.100, 1.526)) / float3(0.016, 0.016, 0.0045);
+            float tip_ = exp(-dot(ns, ns)) * visage, socket = exp(-dot(so, so)) * visage;
+            colour *= mix(float3(1.0), float3(1.02, 0.88, 0.87), tip_ * fair);
+            colour *= mix(float3(1.0), float3(0.86, 0.81, 0.80), socket);
+            rough -= 0.14 * tip_ + 0.14 * exp(-dot(lw, lw)) * visage;
+            // skin is more oily where it lies over bone and at the top
+            float gloss = max(max(exp(-dot(sh, sh)), 0.8 * front * exp(-dot(ch, ch))),
+                max(0.9 * smoothstep(1.615, 1.650, q.z) * front, front * (1.0 - smoothstep(0.34, 0.44, q.z)) * step(q.z, 0.40) * smoothstep(0.08, 0.16, q.z)));
+            rough += 0.04 - 0.08 * gloss + (noise(q * 420.0 + 5.0) - 0.5) * 0.14 * (1.0 - smoothstep(1.0, 3.0, mm));
+            // where a painter puts a highlight, and where no light from behind belongs
+            highp float3 tip2 = (q - float3(0.0, -0.112, 1.566)) / float3(0.011, 0.020, 0.014);
+            highp float3 low2 = (q - float3(0.0, -0.100, 1.526)) / float3(0.014, 0.016, 0.004);
+            gShine = max(max(exp(-dot(sh, sh)), front * exp(-dot(ch, ch))), front * max(exp(-dot(tip2, tip2)), exp(-dot(low2, low2))));
+            gFace = front * smoothstep(1.490, 1.520, q.z) * (1.0 - smoothstep(0.050, 0.070, side.x));
+            // creases over elbow and knee, gone before a pixel is as wide as they are
+            float crease = joint * (1.0 - smoothstep(0.5, 1.1, mm));
+            if (crease > 0.01) h += crease * 0.00022 * (noise(float3(q.x * 130.0, q.y * 130.0, q.z * 420.0)) - 0.5);
+        }
+
+        // lips
+        float lx = clamp(q.x / 0.0235, -1.0, 1.0);
+        highp float mouth = q.z - 1.5318 + lx * lx * 0.0018;
+        // the upper lip has two peaks beside the middle, the lower is fullest in the middle; both run out in the corners
+        float peak = (side.x - 0.0055) / 0.0050;
+        float full = mouth > 0.0 ? 0.0066 * pow(1.0 - lx * lx, 0.75) + 0.0011 * exp(-peak * peak) : 0.0092 * pow(1.0 - lx * lx, 0.65);
+        float ragged = (noise(q * 900.0) - 0.5) * 0.0005;
+        float lip = (1.0 - smoothstep(full - 0.0011, full + 0.0007, abs(mouth) + ragged)) * step(q.y, -0.080) * smoothstep(0.0, 0.0012, full);
+        lip *= skin;
+        colour *= mix(float3(1.0), materialParams.lipColor * (0.94 + 0.12 * noise(float3(q.x * 1100.0, 3.0, q.z * 180.0))), lip * (0.42 + 0.60 * materialParams.tints.z));
+        float parting = lip * (1.0 - smoothstep(0.0002, 0.0014, abs(mouth)));
+        colour *= 1.0 - 0.30 * parting;
+        float nook = exp(-(pow((side.x - 0.0235) / 0.0030, 2.0) + pow(mouth / 0.0022, 2.0))) * step(q.y, -0.075) * skin;
+        colour *= 1.0 - 0.38 * nook;
+        // fine upright creases
+        h += lip * (noise(float3(q.x * 1300.0, q.y * 150.0, q.z * 140.0)) * 0.00010);
+        rough -= 0.13 * lip;
+
+        // areolae of a man; strength is 0 for a woman
+        highp float3 a = side - float3(0.106, -0.126, 1.254);
+        float ar = (1.0 - smoothstep(0.75, 1.15, length(a) / materialParams.areolaRadius)) * materialParams.areolaStrength * step(q.y, 0.0) * skin;
+        colour *= mix(float3(1.0), materialParams.areolaColor, ar);
+
+        // freckles where people have them: across the nose and cheeks, on top of the shoulders, on the back of the forearms; and a few moles
+        float fk = (1.0 - smoothstep(1.2, 3.5, mm)) * skin;
+        if (materialParams.freckles > 0.0 && fk > 0.0) {
+            highp float3 cheek = (side - float3(0.040, -0.088, 1.563)) / float3(0.032, 0.040, 0.019);
+            highp float3 nose = (q - float3(0.0, -0.110, 1.573)) / float3(0.024, 0.030, 0.021);
+            highp float3 cap = (side - float3(0.150, 0.020, 1.395)) / float3(0.075, 0.080, 0.060);
+            highp float3 fore = (side - float3(0.255, 0.060, 0.980)) / float3(0.060, 0.080, 0.110);
+            float where_ = max(exp(-dot(cheek, cheek)), exp(-dot(nose, nose)));
+            where_ = max(where_, 0.75 * materialParams.freckleShoulders * exp(-dot(cap, cap)) * smoothstep(-0.2, 0.5, restUp.z + 0.4 * restUp.y));
+            where_ = max(where_, 0.55 * materialParams.freckleArms * exp(-dot(fore, fore)) * smoothstep(-0.1, 0.6, restUp.y + 0.4 * restUp.x * sign(q.x)));
+            // the edge of a patch is ragged, and there is none at all outside it
+            where_ = smoothstep(0.10, 0.80, where_ + (noise(q * 75.0 + 23.0) - 0.5) * 0.35) * step(0.05, where_);
+            float clump = smoothstep(0.32, 0.72, noise(q * 45.0 + 5.0) * 0.6 + noise(q * 14.0) * 0.4);
+            float dens = materialParams.freckles * where_ * clump * 1.7;
+            float wobble = (noise(q * 900.0) - 0.5) * 0.22 + (noise(q * 1900.0) - 0.5) * 0.10;
+            highp float3 turned = float3(0.80 * q.x - 0.48 * q.y + 0.36 * q.z, 0.60 * q.x + 0.64 * q.y - 0.48 * q.z, 0.60 * q.y + 0.80 * q.z);
+            highp float2 c = cells(q * 230.0), d = cells(turned * 420.0 + 31.0);
+            float big = fract(c.y * 37.7), small = fract(d.y * 53.3);
+            float dot1 = (1.0 - smoothstep(0.7, 1.25, (c.x + wobble) / (0.10 + 0.30 * big * big))) * step(1.0 - 0.55 * dens, c.y) * (0.45 + 0.55 * fract(c.y * 11.3));
+            float dot2 = (1.0 - smoothstep(0.7, 1.25, (d.x + wobble) / (0.08 + 0.28 * small))) * step(1.0 - 0.45 * dens, d.y) * (0.35 + 0.5 * fract(d.y * 17.9));
+            colour *= mix(float3(1.0), float3(0.68, 0.52, 0.42), max(dot1, dot2) * fk);
+        }
+        if (materialParams.moles > 0.0) {
+            highp float2 c = cells(q * 28.0);
+            float mole = (1.0 - smoothstep(0.035, 0.05 + 0.02 * mm / 3.0, c.x)) * step(1.0 - materialParams.moles, c.y) * skin;
+            colour = mix(colour, colour * float3(0.42, 0.30, 0.25), mole);
+            h += mole * 0.0002;
+        }
+        // stretch marks: pale stripes, only where the weight says
+        float mk = variable_tint.a * materialParams.marks * skin * step(q.z, 1.55);
+        if (mk > 0.0) {
+            // short, each with its own slant and distance to the next, and soft at both ends
+            float slant = noise(q * 14.0 + 5.0) - 0.5;
+            highp float s = q.z * 74.0 + q.x * 60.0 * slant + (noise(q * 26.0) - 0.5) * 2.6;
+            float own = hash13(float3(floor(s), 3.0, 7.0));
+            float run = smoothstep(0.52, 0.74, noise(float3(q.x * 30.0, q.y * 30.0, floor(s) * 5.3)));
+            float line = (1.0 - smoothstep(0.03, 0.05 + 0.10 * own, abs(fract(s) - 0.5))) * run * (1.0 - smoothstep(2.0, 5.0, mm));
+            float weight = smoothstep(0.02, 0.45, mk);
+            colour = mix(colour, colour * float3(1.12, 1.07, 1.10), line * weight);
+            h -= line * weight * 0.00012;
+        }
+        // hair on the body: a shade, since the hairs themselves are too small to be drawn from further off
+        if (q.z < 1.42 && skin > 0.5 && dot(materialParams.fuzz, float4(1.0)) > 0.0) {
+            float some = fuzzAt(q, side.x, restUp);
+            if (some > 0.01) {
+                // up close the hairs are there themselves, over a trace of those under them
+                float cover = mix(0.10, 0.34, smoothstep(0.45, 1.6, mm)) * smoothstep(0.02, 0.75, some) * (0.75 + 0.5 * noise(q * float3(240.0, 240.0, 90.0)));
+                colour = mix(colour, materialParams.hairColor * 1.5 + colour * 0.12, clamp(cover, 0.0, 0.7));
+                rough += 0.10 * cover;
+            }
+        }
+        // brows: hairs that stand up near the nose and lie down towards the temple, thick in the middle and thin at the end
+        if (q.z > 1.590 && q.z < 1.640 && q.y < -0.05 && materialParams.brow > 0.0 && skin > 0.5) {
+            highp float bx = side.x;
+            float4 form = materialParams.browForm;
+            // where it begins and ends
+            highp float from = 0.0135 + 0.0065 * materialParams.browPlace.x, until = 0.0600 + 0.0055 * form.w;
+            float s = clamp((bx - from) / (until - from), 0.0, 1.0);
+            highp float ridge = 1.6140 + materialParams.browLift + 0.0038 * materialParams.browPlace.y + 0.0026 * (1.0 + 1.3 * form.x) * smoothstep(from, from + 0.023, bx)
+                - 0.0085 * (1.0 + 0.55 * form.x) * smoothstep(0.038, until + 0.002, bx) + 0.13 * form.y * (bx - 0.034);
+            float half_ = (0.0034 + 0.0026 * materialParams.brow) * (1.0 + 0.55 * form.z) * mix(1.0, 0.38, smoothstep(0.40, 1.0, s)) * mix(0.75, 1.0, smoothstep(0.0, 0.18, s));
+            highp float t = (q.z - ridge) / half_;
+            float ends = smoothstep(from - 0.001, from + 0.005, bx) * (1.0 - smoothstep(until - 0.005, until + 0.0015, bx));
+            float cover = (1.0 - smoothstep(mix(0.45, 0.72, art), 1.15 - 0.10 * art, abs(t) + (noise(q * 700.0) - 0.5) * mix(0.5, 0.22, art))) * ends;
+            if (cover > 0.0) {
+                float lean = mix(1.15, 0.05, smoothstep(0.0, 0.45, s)) - 0.35 * s - 0.25 * t * (1.0 - 0.5 * s);
+                highp float2 way = float2(cos(lean), sin(lean));
+                highp float2 own = float2(bx - 0.036, q.z - ridge);
+                highp float along = own.x * way.x + own.y * way.y, off = own.y * way.x - own.x * way.y;
+                float one = smoothstep(0.50, 0.66, noise(float3(off * 2300.0, along * 110.0, 1.0)));
+                float two = smoothstep(0.54, 0.70, noise(float3(off * 1700.0 + along * 260.0, along * 90.0, 9.0)));
+                float hairs = mix(mix(max(one, two), 0.68, smoothstep(0.12, 0.40, mm)), 0.80, 0.45 * art);
+                colour = mix(colour, materialParams.hairColor, cover * clamp(0.30 + 0.80 * hairs, 0.0, 1.0) * min(1.0, 0.72 + 0.40 * materialParams.brow));
+            }
+        }
+        // the lashes make a dark line along the upper lid and a faint one along the lower
+        highp float3 fromEye = q - float3(sign(q.x) * 0.0325, -0.0655, 1.5925);
+        highp float round_ = length(fromEye);
+        if (round_ < 0.020 && skin > 0.5) {
+            float edge = 1.0 - smoothstep(0.0152, 0.0172, round_);
+            float front = smoothstep(0.004, 0.009, -fromEye.y);
+            colour = mix(colour, materialParams.hairColor * 0.5, edge * front * (fromEye.z > 0.0 ? 0.80 : 0.22));
+            // the corner by the nose is moist and red
+            float corner = 1.0 - smoothstep(0.0195, 0.0225, side.x);
+            colour = mix(colour, float3(0.42, 0.15, 0.12), corner * edge * 0.6);
+        }
+        // hair that is cut to a few millimetres: dots up close, a shade from further off
+        float head = step(1.47, q.z) * skin, hidden = 0.0;
+        if (head > 0.0) {
+            // the hairline from the forehead over the temple, down before the ear, round it and down to the nape
+            highp float y = q.y + (noise(q * 420.0) - 0.5) * 0.005;
+            float low = y < -0.076 ? 1.656 + 0.004 * exp(-pow((side.x - 0.042) / 0.012, 2.0))
+                : y < -0.054 ? mix(1.656, 1.634, (y + 0.076) / 0.022)
+                : y < -0.041 ? mix(1.634, 1.574, (y + 0.054) / 0.013)
+                : y < -0.020 ? 1.574
+                : y < -0.012 ? mix(1.574, 1.603, (y + 0.020) / 0.008)
+                : y < 0.022 ? 1.606
+                : y < 0.044 ? mix(1.606, 1.572, (y - 0.022) / 0.022)
+                : mix(1.572, 1.545, clamp((y - 0.044) / 0.026, 0.0, 1.0));
+            float scalp = smoothstep(-0.004, 0.007, q.z - low - 0.030 * materialParams.browPlace.z * exp(-pow(max(y + 0.098, 0.0) / 0.055, 4.0)) * (0.55 + 0.9 * smoothstep(0.012, 0.040, side.x)) + (noise(q * 260.0) - 0.5) * 0.006 + (noise(q * 900.0) - 0.5) * 0.004) * materialParams.hair;
+            float area = variable_extra.x + (noise(q * 200.0) - 0.5) * 0.25;
+            float over = smoothstep(1.5325, 1.5365, q.z) * (1.0 - smoothstep(0.026, 0.034, side.x));
+            float chin = (1.0 - smoothstep(1.5290, 1.5335, q.z)) * (1.0 - smoothstep(0.021, 0.029, side.x)) * smoothstep(0.045, 0.06, -q.y);
+            float strip = smoothstep(-0.050, -0.043, q.y + (noise(q * 420.0) - 0.5) * 0.005) * (1.0 - smoothstep(-0.022, -0.012, q.y)) * smoothstep(1.500, 1.512, q.z) * (1.0 - smoothstep(1.562, 1.602, q.z)) * smoothstep(0.045, 0.055, side.x);
+            float cheek = (1.0 - over) * (1.0 - chin);
+            float4 parts = materialParams.beardParts;
+            area = max(smoothstep(0.15, 0.85, area) * (over * parts.x + chin * parts.y + cheek * parts.z), strip * parts.w);
+            float beard = area * materialParams.beard * (1.0 - lip);
+            float much = max(scalp, beard);
+            // under locks the skin is as good as covered
+            float covered = clamp(much - 1.0, 0.0, 1.0);
+            much = min(much, 1.0);
+            hidden = much;
+            if (much > 0.004) {
+                highp float2 c = cells(q * 950.0);
+                float dot_ = (1.0 - smoothstep(0.14, 0.32, c.x)) * step(c.y, 0.35 + 0.65 * much);
+                float seen = 1.0 - smoothstep(0.15, 0.50, mm);
+                float shade = much * mix(0.80, 0.50, seen) * (0.90 + 0.10 * noise(q * 120.0) + 0.14 * noise(q * float3(700.0, 700.0, 260.0)));
+                colour = mix(colour, materialParams.hairColor * 1.6, clamp(shade + dot_ * seen * 0.6 * sqrt(much), 0.0, 0.92));
+                colour = mix(colour, materialParams.hairColor * 0.9, covered);
+                rough += 0.12 * much;
+            }
+        }
+        // veins
+        float vein = 0.0;
+        highp float3 veinTilt = float3(0.0);
+        if (materialParams.vascular > 0.0 && variable_place.w < 0.010) {
+            highp float3 bent = q + 0.0050 * float3(noise(q * 70.0), noise(q * 70.0 + 19.0), noise(q * 70.0 + 37.0)) - 0.0025;
+            highp float4 v = veins(float3(abs(bent.x), bent.y, bent.z), float3(restUp.x * sign(q.x), restUp.y, restUp.z), mm);
+            v *= 1.0 - smoothstep(0.0065, 0.010, variable_place.w);
+            vein = v.w * skin;
+            // from the axes of the model (z up) to those of the world
+            veinTilt = -float3(v.x * sign(q.x), v.z, -v.y) * skin;
+            colour *= mix(float3(1.0), float3(0.93, 0.965, 1.01), vein);
+        }
+        // the complexion: red cheeks and nose, dark under the eyes, spots and what they leave
+        if (head > 0.0) {
+            highp float3 a1_ = (side - float3(0.046, -0.080, 1.560)) / float3(0.026, 0.040, 0.020);
+            highp float3 a2_ = (q - float3(0.0, -0.110, 1.566)) / float3(0.016, 0.022, 0.014);
+            highp float3 a3_ = (side - float3(0.033, -0.082, 1.5800)) / float3(0.015, 0.020, 0.0062);
+            float cheeks = exp(-dot(a1_, a1_)), tip = exp(-dot(a2_, a2_)), under = exp(-dot(a3_, a3_));
+            float free = head * (1.0 - lip) * (1.0 - 0.85 * hidden);
+            float red = materialParams.flaws.z * (0.35 + 0.65 * max(cheeks, tip)) * (0.6 + 0.8 * noise(q * 90.0));
+            colour *= mix(float3(1.0), float3(1.04, 0.72, 0.70), clamp(red, 0.0, 1.0) * free);
+            colour *= mix(float3(1.0), float3(1.03, 0.74, 0.72), cheeks * materialParams.tints.y * 0.9 * free);
+            colour *= mix(float3(1.0), float3(0.70, 0.60, 0.66), under * materialParams.tints.x * free);
+            float where_ = max(max(cheeks, 0.75 * smoothstep(1.625, 1.645, q.z) * step(q.y, -0.05)), 0.85 * (1.0 - smoothstep(1.512, 1.526, q.z)) * step(q.y, -0.055)) * free;
+            if (materialParams.flaws.x > 0.0 && where_ > 0.05) {
+                highp float2 c = cells(q * 170.0);
+                float own = fract(c.y * 41.3), there = step(1.0 - 0.85 * materialParams.flaws.x * where_, c.y);
+                float size = 0.13 + 0.17 * own;
+                float halo = (1.0 - smoothstep(size * 0.6, size * 2.1, c.x)) * there, bump = (1.0 - smoothstep(0.0, size, c.x)) * there;
+                colour = mix(colour, colour * float3(1.02, 0.52, 0.48), halo * 0.85);
+                colour = mix(colour, float3(0.62, 0.50, 0.36), (1.0 - smoothstep(size * 0.18, size * 0.34, c.x)) * there * step(0.62, own) * 0.8);
+                h += bump * 0.00045;
+            }
+            if (materialParams.flaws.y > 0.0 && where_ > 0.05) {
+                highp float2 c = cells(q * 210.0 + 13.0);
+                float there = step(1.0 - 0.8 * materialParams.flaws.y * where_, c.y);
+                float pit = (1.0 - smoothstep(0.08, 0.30 + 0.12 * fract(c.y * 23.1), c.x)) * there;
+                h -= pit * 0.00055;
+                colour *= 1.0 - 0.16 * pit;
+            }
+        }
+        float3 w = restUp * restUp;
+        w *= w;
+        w /= (w.x + w.y + w.z);
+        float4 g = tri(q * 40.0, w);          // a tile is 25 mm
+        float pores = materialParams.pore * skin * (1.0 - lip) * mix(1.0, 0.30, art) * (1.0 - painted);
+        // the skin of the face is finer than that of the body
+        float face = smoothstep(1.485, 1.505, q.z) * skin;
+        if (face > 0.0) {
+            float4 fine_ = tri(q * 92.0, w);
+            fine_.xyz *= 0.75;
+            fine_.w = mix(1.0, fine_.w, 0.65);
+            g = mix(g, fine_, face);
+        }
+        // skin never shines evenly
+        rough += (noise(q * 260.0) - 0.5) * 0.16 * skin * (1.0 - smoothstep(1.5, 4.0, mm));
+        highp float3 tilt = veinTilt - bumpTilt(h, up) - float3(g.x, g.z, -g.y) * (pores * 2.0);       // model axes (z up) to world axes
+        float fine = (1.0 - g.w) * pores * (1.0 - smoothstep(0.6, 2.0, mm));
+        colour *= 1.0 - 0.30 * fine;
+        rough += 0.25 * fine;
+
+        highp float4 line = float4(0.0);
+        // what is large enough for the light not to run through it under the skin
+        highp float3 form = 0.7 * veinTilt;
+        gVein = vein;
+        // a painted skin keeps its small relief to the colour
+        form *= 1.0 - smoothstep(0.5, 1.0, materialParams.art);
+        if (skin > 0.5) {
+            line = lines(float4(getUV0(), getUV1()), up, mm);
+            float middle = (1.0 - smoothstep(0.006, 0.022, side.x)) * step(q.y, 0.0) * smoothstep(0.85, 0.92, q.z) * (1.0 - smoothstep(1.24, 1.30, q.z));
+            line *= 1.0 - middle * mix(1.0, 0.70, smoothstep(1.02, 1.10, q.z));
+            tilt -= line.xyz;
+            form -= line.xyz;
+            colour *= mix(float3(1.0), float3(0.985, 0.972, 0.968), min(line.w, 1.0));
+        }
+
+        // the navel: a small pit under a soft upper rim
+        if (q.y < 0.0 && abs(q.x) < 0.03 && abs(q.z - 1.016) < 0.04) {
+            highp float2 at = float2(q.x / 0.0062, (q.z - 1.016 + 0.002 * abs(q.x) / 0.006) / 0.0078);
+            float pit = exp(-dot(at, at)) * skin;
+            colour *= mix(float3(1.0), float3(0.52, 0.42, 0.40), pit);
+            rough += 0.15 * pit;
+        }
+
+        // the bundles of the muscle underneath, as far as the layer over it lets them through
+        float show = variable_extra.y * materialParams.striation * skin * (1.0 - 0.6 * min(line.w, 1.0));
+        if (show > 0.002) {
+            highp float across = variable_extra.x, along = variable_cover.z;
+            float3 b = texture(materialParams_fibre, float2(across / 0.048, along / 0.192), 0.4).rgb;
+            highp float3 ga = slope(across, up), gl = slope(along, up);
+            // where the fibres of two muscles meet the coordinates leap
+            show *= (1.0 - smoothstep(1.5, 2.2, length(ga))) * (1.0 - smoothstep(1.5, 2.2, length(gl)));
+            highp float3 strands = (ga * (b.r * 2.0 - 1.0) + gl * (b.g * 2.0 - 1.0)) * (show * GRIT * mix(1.0, 0.35, art));
+            tilt -= strands;
+            form -= 0.6 * strands;
+            colour *= 1.0 - 0.12 * show * (1.0 - b.b);
+        }
+
+        gForm = normalize(up + form - up * dot(up, form));
+
+        // sweat: scattered drops and a water film
+        gSweat = materialParams.sweat * skin;
+        float drop = 0.0;
+        if (gSweat > 0.0 && mm < 2.6) {
+            highp float2 c = cells(q * 150.0);
+            float fade = 1.0 - smoothstep(1.6, 2.6, mm);
+            drop = (1.0 - smoothstep(0.16, 0.30, c.x)) * step(1.0 - 0.4 * gSweat * (0.4 + 1.2 * noise(q * 14.0)), c.y) * fade;
+            tilt += -bumpTilt(drop * 0.0006, up);
+        }
+
+        // furrows are darker, and redder for the light going in and out of them
+        colour *= mix(float3(1.0), float3(0.97, 0.955, 0.952), (1.0 - cav) * skin * (1.0 - 0.8 * art));
+
+        rough = rough - 0.16 * materialParams.oil - 0.12 * gSweat - 0.25 * drop;
+        rough = clamp(rough - 0.05 * skin, 0.14, 0.9);
+        float reflect = 0.50;
+
+        // fabric: a fine knit and two lines of stitches along every hem
+        if (gCloth > 0.5) {
+            highp float hem = variable_cover.x * 1000.0;
+            highp float soft = max(fwidth(hem), 0.05);
+            float seam = (1.0 - smoothstep(0.35, 0.35 + soft, abs(hem - 9.0))) + (1.0 - smoothstep(0.35, 0.35 + soft, abs(hem - 12.0)));
+            seam *= (1.0 - smoothstep(0.8, 2.5, soft)) * smoothstep(0.5, 0.75, length(slope(variable_cover.x, up))) * (1.0 - smoothstep(1.358, 1.374, variable_place.z));
+            // stretched fabric shows its knit no sooner than the rest
+            highp float wide = length(fwidth(getWorldPosition())) * 1000.0;
+            float knit = (noise(q * 700.0) - 0.5) * (1.0 - smoothstep(0.8, 2.0, max(mm, wide))) * clamp(1.6 * mm / max(wide, 1e-3) - 0.4, 0.0, 1.0);
+            colour = materialParams.clothColor * (1.0 - 0.45 * seam) * (1.0 + 0.35 * knit * (1.0 - art));
+            rough = 0.90;
+            reflect = 0.22;
+            float yarn = noise(q * 260.0) * 0.55 + noise(q * 800.0) * 0.45 - 0.5;
+            colour *= 1.0 + 0.20 * yarn * (1.0 - painted) * (1.0 - smoothstep(1.5, 4.0, mm));
+            // folds run round the body, most where the cloth is loose
+            highp float fold = noise(q * float3(34.0, 34.0, 105.0) + 3.0 * noise(q * 19.0)) * smoothstep(0.35, 0.75, noise(q * 16.0 + 9.0));
+            tilt = -bumpTilt(fold * 0.0015, up);
+        }
+        float3 nb = normalize(up + tilt - up * dot(up, tilt));
+
+        if (gEye > 0.5) {
+            highp float3 centre = float3(sign(q.x) * 0.0325, -0.0655, 1.5925);
+            highp float3 d = normalize(q - centre);
+            float ang = degrees(acos(clamp(-d.y, -1.0, 1.0))) / (1.0 + 0.07 * art);
+            float soft = clamp(mm * 2.0, 0.6, 5.0);
+            float3 white = mix(float3(0.50, 0.45, 0.42), float3(0.70, 0.67, 0.66), art) * (1.0 - 0.35 * smoothstep(30.0, 65.0, ang));
+            // fine vessels, and the red of the inner corner
+            float red = smoothstep(0.55, 0.75, noise(q * float3(900.0, 900.0, 3200.0))) * smoothstep(35.0, 60.0, ang) * 0.25;
+            red = max(red, 0.5 * (1.0 - smoothstep(0.0195, 0.0235, side.x)));
+            white = mix(white, float3(0.45, 0.17, 0.14), red);
+            float spoke = noise(float3(atan(d.x, d.z) * 14.0, ang * 0.25, sign(q.x)));
+            float3 ring = materialParams.iris * (1.0 + 0.8 * art) * (0.65 + 0.9 * spoke) * (1.0 + 0.5 * (1.0 - smoothstep(10.0, 18.0, ang)));
+            ring *= 1.0 - 0.65 * smoothstep(23.0, 28.0, ang);
+            colour = mix(ring, white, smoothstep(28.0 - soft, 28.0 + soft, ang));
+            colour = mix(float3(0.004), colour, smoothstep(11.5 - soft, 11.5 + soft, ang));
+            // the shade of the upper lid
+            colour *= 1.0 - 0.55 * smoothstep(0.0015, 0.0060, q.z - centre.z);
+            highp float3 cornea = normalize(q - (centre + float3(0.0, -0.0054, 0.0)));
+            float inside = 1.0 - smoothstep(26.0, 34.0, ang);
+            highp float3 flat_ = float3(cornea.x, cornea.z, -cornea.y);
+            nb = normalize(mix(up, flat_, inside));
+            rough = 0.10;
+            reflect = 0.35;
+            // a window that the eye mirrors
+            highp float3 to = normalize(getWorldViewVector());
+            highp float3 back = reflect_(to, nb);
+            highp float3 lamp = normalize(to + float3(0.0, 0.62, 0.0) + 0.38 * normalize(cross(float3(0.0, 1.0, 0.0), to)));
+            colour = mix(colour, float3(0.92), 0.85 * smoothstep(0.965, 0.985, dot(back, lamp)));
+        }
+
+        mat3 frame = getWorldTangentFrame();
+        material.normal = normalize(float3(dot(frame[0], nb), dot(frame[1], nb), dot(frame[2], nb)));
+        prepareMaterial(material);
+        material.baseColor = float4(colour, 1.0);
+        material.roughness = rough;
+        material.reflectance = reflect;
+        material.metallic = 0.0;
+        material.ambientOcclusion = mix(1.0, mix(1.0, cav, 0.35 - 0.22 * art) * (1.0 - 0.07 * min(line.w, 1.0)), skin) * (1.0 - 0.30 * art - 0.25 * smoothstep(0.5, 1.0, art));
+    }
+
+    float ggx(float NoH, float a) {
+        float a2 = a * a, d = (NoH * a2 - NoH) * NoH + 1.0;
+        return a2 / (3.14159265 * d * d);
+    }
+
+    vec3 surfaceShading(const MaterialInputs mi, const ShadingData sd, const LightData ld) {
+        float3 n = getWorldNormalVector();            // with detail
+        float3 ng = gForm;
+        float3 l = ld.l, v = getWorldViewVector();
+        float3 h = normalize(v + l);
+        float NoL = ld.NdotL, NoV = max(dot(n, v), 1e-3), NoH = saturate(dot(n, h)), LoH = saturate(dot(l, h));
+        float skin = (1.0 - gCloth) * (1.0 - gEye);
+        // diffuse: red sees the smooth surface, blue the detailed one; light wraps more where the surface is round
+        float art = materialParams.art;
+        float3 k = float3(0.60, 0.32, 0.15) * skin * (1.0 - 0.9 * art);
+        float3 nl = float3(dot(normalize(mix(n, ng, k.r)), l), dot(normalize(mix(n, ng, k.g)), l), dot(normalize(mix(n, ng, k.b)), l));
+        float c = clamp(gCurv / 200.0, 0.0, 1.0);
+        float3 wr = materialParams.wrap * (0.4 + 0.6 * c) * skin * (1.0 - 0.75 * art);
+        float3 diff = saturate((nl + wr) / (1.0 + wr));
+        diff *= mix(float3(1.0), diff, wr * 0.8);
+        // where the light runs out it has gone through blood
+        float dusk = exp(-pow((dot(ng, l) - 0.12) / 0.26, 2.0)) * skin * (1.0 - 0.6 * art);
+        diff *= mix(float3(1.0), float3(1.14, 0.93, 0.87), dusk);
+        // drawn light: a clear step from lit to shaded and a plane of light above it, with a warm edge between
+        float3 steps = 0.62 * smoothstep(float3(0.0), float3(0.42), diff) + 0.38 * smoothstep(float3(0.38), float3(0.95), diff);
+        float turn = 4.0 * steps.g * (1.0 - steps.g);
+        steps *= mix(float3(1.0), float3(1.10, 0.97, 0.93), turn * skin);
+        diff = mix(diff, steps, 0.50 * art);
+        // two specular lobes
+        float a1 = max(sd.roughness * 0.75, 0.01), a2 = min(sd.roughness * 1.5, 1.0);
+        float D = mix(ggx(NoH, a1), ggx(NoH, a2), 0.2);
+        float V = 0.125 / max(LoH * LoH * (NoL + NoV), 0.12);
+        float3 F = sd.f0 + (float3(0.35) - sd.f0) * pow(1.0 - LoH, 5.0);      // skin never turns into a mirror edge on
+        float spec = min(D * V, 12.0);
+        // water film: a sharp extra lobe
+        spec += min(ggx(NoH, 0.035), 40.0) * V * 0.35 * gSweat;
+        // light through ears, nostrils, fingers
+        float back = pow(saturate(dot(v, -normalize(l + ng * 0.3))), 4.0) + 0.3 * saturate(-dot(ng, l));
+        float3 through = float3(0.55, 0.12, 0.06) * back * gThin * skin;
+        // a dark skin mirrors the lamp far more against its own colour
+        spec *= mix(1.0, (1.08 - 0.33 * art) * mix(0.55, 1.0, smoothstep(0.06, 0.24, sd.diffuseColor.g)), skin);
+        // cloth has no shine, only a soft bloom where it turns away
+        float cloth = gCloth * (1.0 - gEye);
+        spec *= 1.0 - 0.75 * cloth;
+        // the side of a vein does not gleam
+        spec *= 1.0 - 0.65 * gVein;
+        float edge = art * pow(1.0 - NoV, 3.0) * smoothstep(-0.2, 0.5, dot(n, l)) * (1.0 - gEye);
+        float3 color = sd.diffuseColor * (diff * (1.0 - F) + 0.55 * edge) / 3.14159265 + spec * F * NoL + through * sd.diffuseColor / 3.14159265;
+        color += cloth * pow(1.0 - NoV, 3.0) * saturate(NoL + 0.4) * (sd.diffuseColor * 0.9 + 0.012) / 3.14159265;
+        // painted light: two broad planes over a violet shade, a warm line between them, clean highlights and a light from behind
+        float painted = smoothstep(0.5, 1.0, art);
+        if (painted > 0.0) {
+            float3 nm = normalize(mix(n, ng, 0.85));
+            float t = dot(nm, l);
+            // the cloth between the legs lies flat
+            highp float3 at_ = variable_place.xyz;
+            t = mix(t, 0.45, gCloth * exp(-(pow(at_.x / 0.050, 2.0) + pow((at_.z - 0.835) / 0.060, 2.0))) * step(at_.y, 0.06));
+            float plane = 0.62 * smoothstep(-0.05, 0.22, t) + 0.38 * smoothstep(0.48, 0.74, t);
+            float3 tone = mix(float3(0.45, 0.39, 0.54), float3(1.08, 1.02, 0.93), plane);
+            // only where the form is round enough to turn: not on a back or a forehead
+            tone += float3(0.065, 0.008, 0.0) * exp(-pow((t - 0.08) / 0.12, 2.0)) * skin * smoothstep(12.0, 32.0, gCurv);
+            float shine = smoothstep(0.945, 0.985, dot(nm, h)) * plane * gShine * (1.0 - gVein) * skin;
+            float seen = max(dot(normalize(mix(n, ng, 0.6)), v), 0.0);
+            // a thin edge on the side turned away from the lamp
+            float3 aside = ng - v * dot(ng, v), lamp = l - v * dot(l, v);
+            float away = dot(aside, lamp) / max(length(aside) * length(lamp), 1e-4);
+            float rim = smoothstep(0.76, 0.88, 1.0 - seen) * smoothstep(0.35, 0.85, -away) * (1.0 - gEye) * (1.0 - 0.85 * gFace);
+            float3 drawn = sd.diffuseColor * tone + shine * (sd.diffuseColor * 0.20 + 0.012) * float3(1.0, 0.93, 0.82)
+                + rim * sd.diffuseColor * 0.35;
+            color = mix(color, drawn / 3.14159265 + through * sd.diffuseColor / 3.14159265, painted * (1.0 - 0.8 * gEye));
+        }
+        // the edge of a shadow is red: that light went in beside it and came out here. Close to where the light runs out a map cannot tell
+        float seen_ = mix(1.0, ld.visibility, smoothstep(0.05, 0.50, dot(ng, l)));
+        float3 lit = mix(float3(seen_), pow(float3(seen_), float3(0.55, 1.0, 1.25)), skin);
+        return color * lit * ld.colorIntensity.rgb * ld.colorIntensity.w * ld.attenuation;
+    }
+}

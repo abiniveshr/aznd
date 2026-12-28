@@ -82,6 +82,7 @@ import com.ashrdev.aznd.ui.calendar.CalendarDatePickerDialog
 import com.ashrdev.aznd.ui.calendar.dayKeyOf
 import com.ashrdev.aznd.ui.common.BarPage
 import com.ashrdev.aznd.ui.common.InfoButton
+import com.ashrdev.aznd.ui.common.MuscleHeatmap
 import com.ashrdev.aznd.ui.common.PhotoViewerDialog
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.common.SearchableDropdown
@@ -101,6 +102,7 @@ import com.ashrdev.aznd.ui.components.AlertDialog
 import com.ashrdev.aznd.ui.components.Card
 import com.ashrdev.aznd.ui.components.OutlinedButton
 import com.ashrdev.aznd.ui.components.OutlinedTextField
+import com.ashrdev.aznd.ui.settings.HeatmapStore
 import com.ashrdev.aznd.ui.theme.Space
 import com.ashrdev.aznd.ui.workout.formatClock
 import com.ashrdev.aznd.ui.workout.formatDuration
@@ -366,6 +368,14 @@ private fun SummaryPage(
                             TotalTile(total, Modifier.weight(1f).fillMaxHeight())
                         }
                         if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                if (HeatmapStore.shown && data.muscles.isNotEmpty()) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            Text("Muscles worked", style = MaterialTheme.typography.titleMedium)
+                            MuscleHeatmap(data.muscles)
+                        }
                     }
                 }
             }

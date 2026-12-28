@@ -53,7 +53,7 @@ fun MeScreen(
             SettingsRow(
                 icon = Icons.Default.AccessibilityNew,
                 title = "Body",
-                subtitle = "Muscle size, insertions, bones, saved shapes",
+                subtitle = "Muscles, bones, saved shapes",
                 onClick = onOpenBody
             )
         }

@@ -43,7 +43,7 @@ private const val THREE_D_TEXT =
         "It looks best but uses the most graphics power, memory and battery, and can feel slow on older phones."
 
 private const val TWO_D_TEXT =
-    "Body screens show a flat drawing of the body instead of the 3D model. " +
+    "Body screens show a drawing of the model from the front and the back instead of the 3D model. Your own measurements do not change it. " +
         "It opens instantly and uses far less graphics power, memory and battery: the better choice for older phones."
 
 private fun qualityNote(quality: BodyQuality): String = when (quality) {
@@ -54,7 +54,8 @@ private fun qualityNote(quality: BodyQuality): String = when (quality) {
 }
 
 private fun drawTypeNote(mode: BodyRenderMode): String = when (mode) {
-    BodyRenderMode.SOLID -> "Opaque, lit muscles."
+    BodyRenderMode.TEXTURED -> "Opaque, lit muscles with their fibres."
+    BodyRenderMode.SOLID -> "Smooth, plain surfaces: the shape of every muscle and nothing on it."
     BodyRenderMode.XRAY -> "Muscles that are not highlighted turn almost transparent, so highlighted ones and bones show through."
     BodyRenderMode.WIREFRAME -> "Every muscle as a mesh of edges; highlighted ones are also filled."
     BodyRenderMode.FIBRE_LINES -> "Fibre hatching along every muscle in the group colours, with faint outlines. See through to the layers below."
@@ -204,7 +205,7 @@ fun BodyModelSettingsScreen(
                 Column(Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text("Model credits", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Sources and licences of the 3D body model",
+                        "Sources and licences of the 3D body model and the exercise movements",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -216,7 +217,7 @@ fun BodyModelSettingsScreen(
         val text by produceState("", credits) {
             value = withContext(Dispatchers.IO) {
                 try {
-                    AppAssets.readText("body/CREDITS.txt")
+                    AppAssets.readText("body/CREDITS.txt") + "\n\ntalktofit-3d-exercises\n\n" + AppAssets.readText("form/LICENSE.txt")
                 } catch (e: Exception) {
                     "Credits could not be loaded."
                 }

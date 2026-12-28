@@ -20,13 +20,19 @@ import io.github.erkko68.filament.VertexBuffer
  */
 internal class BodyGpuModel(
     private val engine: Engine,
-    private val scene: Scene,
+    private var scene: Scene,
     private val materials: BodyMaterials,
-    val asset: BodyAsset,
+    asset: BodyAsset,
     private val normalMap: Texture?,
     private val blank: Texture,
+    private val bundles: Texture,
     frame: BodyGpuFrame
 ) {
+    val asset = asset
+
+    /** The figure its vertices have now. */
+    var frame = frame
+        private set
     private val geo = asset.gpuGeometry
     private val parts = asset.parts
     private val rm = engine.renderableManager
@@ -35,6 +41,8 @@ internal class BodyGpuModel(
     private var lineIb: IndexBuffer? = null
     private val sampler = TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR)
         .also { it.anisotropy = 8f }
+    private val bundleSampler = TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT)
+        .also { it.anisotropy = 4f }
 
     private val surface = IntArray(parts.size)
     private val surfaceRi = IntArray(parts.size)
@@ -48,6 +56,9 @@ internal class BodyGpuModel(
     private val lineMi = arrayOfNulls<MaterialInstance>(parts.size)
 
     private var disposed = false
+
+    /** Whether its vertices have the normals of the plain look. */
+    private var plain = false
 
     val hasNormalMap: Boolean get() = normalMap != null
 
@@ -103,6 +114,7 @@ internal class BodyGpuModel(
         val mi = mat.createInstance("${parts[part].name}.$kind")
         if (kind == Fill.LIT || kind == Fill.FADE) {
             mi.setParameter("nm", normalMap ?: blank, sampler)
+            mi.setParameter("bundles", bundles, bundleSampler)
             mi.setParameter("roughness", ROUGHNESS)
         }
         surfaceMi[slot] = mi
@@ -111,8 +123,10 @@ internal class BodyGpuModel(
 
     /** Moves the vertices to the new shape. */
     fun update(frame: BodyGpuFrame) {
+        if (frame === this.frame) return
+        this.frame = frame
         vb.setBufferAt(engine, 0, frame.positionBytes)
-        vb.setBufferAt(engine, 1, frame.tangentBytes)
+        vb.setBufferAt(engine, 1, if (plain) frame.plainTangentBytes else frame.tangentBytes)
         vb.setBufferAt(engine, 6, frame.tendonBytes)
         for (i in parts.indices) {
             val b = box(frame.boxes, i)
@@ -121,8 +135,26 @@ internal class BodyGpuModel(
         }
     }
 
+    /** Takes the body out of its scene but keeps it on the GPU, for [moveTo]. */
+    fun park() {
+        for (i in parts.indices) {
+            setSurfaceVisible(i, false)
+            if (lines[i] != 0) setLinesVisible(i, false)
+        }
+    }
+
+    /** Puts a parked body into [scene]; [apply] then shows its parts. */
+    fun moveTo(scene: Scene) {
+        this.scene = scene
+    }
+
     /** Sets what every part looks like. [maps] turns the normal map on where the asset has one. */
     fun apply(style: GpuStyle, maps: Boolean) {
+        if (plain != style.plain) {
+            plain = style.plain
+            vb.setBufferAt(engine, 1, if (plain) frame.plainTangentBytes else frame.tangentBytes)
+        }
+        val fibred = if (plain) 0f else 1f
         val useNm = if (maps && normalMap != null && asset.uv != null) 1f else 0f
         for (i in parts.indices) {
             val kind = style.fill[i]
@@ -138,11 +170,13 @@ internal class BodyGpuModel(
                     Fill.LIT -> {
                         mi.setParameter("baseColor", style.base[i * 3], style.base[i * 3 + 1], style.base[i * 3 + 2])
                         mi.setParameter("useNm", useNm)
+                        mi.setParameter("fibred", fibred)
                     }
                     Fill.FADE -> {
                         mi.setParameter("baseColor", style.base[i * 3], style.base[i * 3 + 1], style.base[i * 3 + 2])
                         mi.setParameter("alpha", style.alpha[i])
                         mi.setParameter("useNm", useNm)
+                        mi.setParameter("fibred", fibred)
                         mi.setParameter("holo", style.holo[i])
                         mi.setParameter("rimColor", style.rim[i * 3], style.rim[i * 3 + 1], style.rim[i * 3 + 2])
                     }
@@ -172,12 +206,12 @@ internal class BodyGpuModel(
         val mi = materials.line.createInstance("${parts[part].name}.line")
         mi.setParameter("bias", LINE_BIAS)
         lineMi[part] = mi
-        val from = geo.lineStart[part]
-        val count = geo.lineStart[part + 1] - from
+        val from = geo.lines.start[part]
+        val count = geo.lines.start[part + 1] - from
         var buffer = lineIb
         if (buffer == null) {
-            buffer = IndexBuffer.Builder().indexCount(geo.lineBytes.size / 4).bufferType(IndexBuffer.IndexType.UINT).build(engine)
-            buffer.setBuffer(engine, geo.lineBytes)
+            buffer = IndexBuffer.Builder().indexCount(geo.lines.bytes.size / 4).bufferType(IndexBuffer.IndexType.UINT).build(engine)
+            buffer.setBuffer(engine, geo.lines.bytes)
             lineIb = buffer
         }
         val e = engine.entityManager.create()

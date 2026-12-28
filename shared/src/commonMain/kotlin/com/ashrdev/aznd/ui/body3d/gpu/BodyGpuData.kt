@@ -2,9 +2,12 @@ package com.ashrdev.aznd.ui.body3d.gpu
 
 import com.ashrdev.aznd.ui.body3d.BodyAsset
 import com.ashrdev.aznd.ui.body3d.BodyDeformer
+import com.ashrdev.aznd.ui.body3d.BodyPart
+import com.ashrdev.aznd.ui.body3d.BodyShape
+import com.ashrdev.aznd.ui.body3d.BodyWork
 import com.ashrdev.aznd.ui.body3d.DeformedBody
+import com.ashrdev.aznd.ui.body3d.GearMesh
 import com.ashrdev.aznd.ui.body3d.PartPca
-import io.github.erkko68.filament.SurfaceOrientation
 import io.github.erkko68.filament.toBytes
 import kotlin.math.PI
 import kotlin.math.cos
@@ -19,91 +22,73 @@ internal fun toWorld(out: FloatArray, at: Int, x: Float, y: Float, z: Float) {
     out[at + 2] = -y
 }
 
+/** Feature edges as vertex index pairs, part after part; [start] holds the first index of each part and the total. */
+internal class BodyLines(val bytes: ByteArray, val start: IntArray)
+
 /**
  * Everything of an asset the GPU needs that does not change with the body's shape: index buffers, texture
  * coordinates, the fibre attribute and the feature edges for the wireframe. Built once per asset, off the main thread.
  */
-internal class BodyGpuGeometry(val asset: BodyAsset) {
-    val triangleBytes: ByteArray = asset.indices.toBytes()
-
-    val uvBytes: ByteArray = (asset.uv ?: FloatArray(asset.vertexCount * 2)).toBytes()
-
+internal class BodyGpuGeometry(
+    val triangleBytes: ByteArray,
+    val uvBytes: ByteArray,
     /**
      * CUSTOM0, per vertex: (cos, sin, t, u) of the angle around the muscle's principal axis, the position along it and the position across its width.
      */
-    val fibreBytes: ByteArray
-
+    val fibreBytes: ByteArray,
     /** CUSTOM1, per vertex: the smooth normal of the resting body in Filament world space, which the normal map is relative to. */
-    val restNormalBytes: ByteArray
+    val restNormalBytes: ByteArray,
+    /** CUSTOM2, per vertex: the place across and along the muscle bundles (metres) and how fast the first grows over the surface, 0 where there are none. */
+    val strandBytes: ByteArray,
+    /** Evenly spaced stripes around each muscle, from its circumference. */
+    val stripes: IntArray,
+    /** Parts whose stripes run across their width instead of around their axis. */
+    val ribbon: BooleanArray,
+    lines: () -> BodyLines
+) {
+    /** The edges for the wireframe. Only that needs them and they take a while: ask for them off the main thread first. */
+    val lines: BodyLines by lazy(LazyThreadSafetyMode.PUBLICATION) { lines() }
 
-    /** CUSTOM2, per vertex: which fibre of the muscle it lies on (two coordinates in metres) and the place along it (metres). */
-    val strandBytes: ByteArray
+    private var smoothing: BodySmoothing? = null
 
-    /** Evenly spaced stripes around each muscle, from its circumference . */
-    val stripes: IntArray
+    fun smoothing(asset: BodyAsset): BodySmoothing = smoothing ?: BodySmoothing(asset).also { smoothing = it }
 
-    /** Parts whose stripes run across their width instead of around their axis . */
-    val ribbon: BooleanArray
-
-    /** Feature edges as vertex index pairs, part after part; [lineStart] holds the first index of each part and the total. */
-    val lineBytes: ByteArray
-    val lineStart: IntArray
-
-    init {
-        val parts = asset.parts
-        val pos = asset.positions
-        val vc = asset.vertexCount
-        val fibre = FloatArray(vc * 4)
-        stripes = IntArray(parts.size)
-        ribbon = BooleanArray(parts.size)
-        principalFibres(fibre)
-        fibreBytes = fibre.toBytes()
-        restNormalBytes = restNormals().toBytes()
-        strandBytes = strands().toBytes()
-
-        val edges = asset.edges
-        val idx = asset.indices
-        val keep = IntArray(edges.count * 2)
-        lineStart = IntArray(parts.size + 1)
-        var n = 0
-        val limit = cos(FEATURE_ANGLE_DEG * PI / 180.0).toFloat()
-        val n0 = FloatArray(3)
-        val n1 = FloatArray(3)
-        for (p in parts.indices) {
-            lineStart[p] = n
-            for (e in edges.partStart[p] until edges.partStart[p + 1]) {
-                val t1 = edges.t1[e]
-                var feature = t1 < 0
-                if (!feature) {
-                    triangleNormal(pos, idx, edges.t0[e], n0)
-                    triangleNormal(pos, idx, t1, n1)
-                    feature = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < limit
-                }
-                if (feature) {
-                    keep[n++] = edges.a[e]
-                    keep[n++] = edges.b[e]
-                }
-            }
+    companion object {
+        fun of(asset: BodyAsset): BodyGpuGeometry {
+            val w = BodyGeometryWork(asset)
+            return BodyGpuGeometry(
+                asset.indices.toBytes(), (asset.uv ?: FloatArray(asset.vertexCount * 2)).toBytes(), w.fibre.toBytes(), w.restNormals().toBytes(),
+                w.strands().toBytes(), w.stripes, w.ribbon
+            ) { linesOf(asset) }
         }
-        lineStart[parts.size] = n
-        lineBytes = keep.copyOf(n).toBytes()
-    }
 
-    private fun restNormals(): FloatArray {
+        fun linesOf(asset: BodyAsset): BodyLines = BodyGeometryWork.lines(asset)
+    }
+}
+
+private class BodyGeometryWork(private val asset: BodyAsset) {
+    val stripes = IntArray(asset.parts.size)
+    val ribbon = BooleanArray(asset.parts.size)
+    val fibre = FloatArray(asset.vertexCount * 4).also { principalFibres(it) }
+
+    fun restNormals(): FloatArray {
         val n = BodyDeformer.smoothNormals(asset, asset.positions, BodyDeformer.weldGroups(asset))
         val out = FloatArray(asset.vertexCount * 4)
         for (v in 0 until asset.vertexCount) toWorld(out, v * 4, n[v * 3], n[v * 3 + 1], n[v * 3 + 2])
         return out
     }
 
-    private fun strands(): FloatArray {
+    fun strands(): FloatArray {
         val out = FloatArray(asset.vertexCount * 3)
         val s = asset.extra?.strands ?: return out
-        val t = asset.extra.insertionT
-        for (v in 0 until asset.vertexCount) {
-            out[v * 3] = s[v * 2]
-            out[v * 3 + 1] = s[v * 2 + 1]
-            out[v * 3 + 2] = (t?.get(v) ?: 0f) * FIBRE_LENGTH
+        val pitch = asset.extra.fibrePitch
+        for (part in asset.parts) {
+            if (part.isBone) continue
+            for (v in part.vertexStart until part.vertexStart + part.vertexCount) {
+                out[v * 3] = s[v * 2]
+                out[v * 3 + 1] = s[v * 2 + 1]
+                out[v * 3 + 2] = (pitch?.get(v) ?: 1f).coerceIn(0.1f, 6.5f)
+            }
         }
         return out
     }
@@ -169,25 +154,6 @@ internal class BodyGpuGeometry(val asset: BodyAsset) {
         }
     }
 
-    private fun triangleNormal(pos: FloatArray, idx: IntArray, t: Int, out: FloatArray) {
-        val a = idx[t * 3] * 3
-        val b = idx[t * 3 + 1] * 3
-        val c = idx[t * 3 + 2] * 3
-        val ux = pos[b] - pos[a]
-        val uy = pos[b + 1] - pos[a + 1]
-        val uz = pos[b + 2] - pos[a + 2]
-        val vx = pos[c] - pos[a]
-        val vy = pos[c + 1] - pos[a + 1]
-        val vz = pos[c + 2] - pos[a + 2]
-        val x = uy * vz - uz * vy
-        val y = uz * vx - ux * vz
-        val z = ux * vy - uy * vx
-        val l = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-12f)
-        out[0] = x / l
-        out[1] = y / l
-        out[2] = z / l
-    }
-
     companion object {
         const val STRIPE_SPACING = 0.009f
 
@@ -195,9 +161,57 @@ internal class BodyGpuGeometry(val asset: BodyAsset) {
         const val TUBE_ROUNDNESS = 0.35f
         const val MIN_STRIPES = 4
         const val MAX_STRIPES = 64
-        /** metres a muscle counts as long when its strands vary along it */
-        const val FIBRE_LENGTH = 0.25f
         const val FEATURE_ANGLE_DEG = 12.0
+
+        fun lines(asset: BodyAsset): BodyLines {
+            val parts = asset.parts
+            val pos = asset.positions
+            val edges = asset.edges
+            val idx = asset.indices
+            val keep = IntArray(edges.count * 2)
+            val start = IntArray(parts.size + 1)
+            var n = 0
+            val limit = cos(FEATURE_ANGLE_DEG * PI / 180.0).toFloat()
+            val n0 = FloatArray(3)
+            val n1 = FloatArray(3)
+            for (p in parts.indices) {
+                start[p] = n
+                for (e in edges.partStart[p] until edges.partStart[p + 1]) {
+                    val t1 = edges.t1[e]
+                    var feature = t1 < 0
+                    if (!feature) {
+                        triangleNormal(pos, idx, edges.t0[e], n0)
+                        triangleNormal(pos, idx, t1, n1)
+                        feature = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < limit
+                    }
+                    if (feature) {
+                        keep[n++] = edges.a[e]
+                        keep[n++] = edges.b[e]
+                    }
+                }
+            }
+            start[parts.size] = n
+            return BodyLines(keep.copyOf(n).toBytes(), start)
+        }
+
+        private fun triangleNormal(pos: FloatArray, idx: IntArray, t: Int, out: FloatArray) {
+            val a = idx[t * 3] * 3
+            val b = idx[t * 3 + 1] * 3
+            val c = idx[t * 3 + 2] * 3
+            val ux = pos[b] - pos[a]
+            val uy = pos[b + 1] - pos[a + 1]
+            val uz = pos[b + 2] - pos[a + 2]
+            val vx = pos[c] - pos[a]
+            val vy = pos[c + 1] - pos[a + 1]
+            val vz = pos[c + 2] - pos[a + 2]
+            val x = uy * vz - uz * vy
+            val y = uz * vx - ux * vz
+            val z = ux * vy - uy * vx
+            val l = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-12f)
+            out[0] = x / l
+            out[1] = y / l
+            out[2] = z / l
+        }
     }
 }
 
@@ -209,31 +223,43 @@ internal class BodyGpuFrame(
     /** CUSTOM3, per vertex: how much is tendon. */
     val tendonBytes: ByteArray,
     /** Per part: centre x, y, z and half extent x, y, z. */
-    val boxes: FloatArray
+    val boxes: FloatArray,
+    plain: (() -> ByteArray)? = null
 ) {
+    /** The shape it was worked out for and the draft in the same shape, for [BodyCarrier]; null while they are not known. */
+    var shape: BodyShape? = null
+    var draft: DeformedBody? = null
+
+    /** The finished figure this one was carried on from, null for a finished one. */
+    var base: BodyGpuFrame? = null
+
+    /** What a body in a pose holds or lies on. */
+    var gear: GearMesh? = null
+
+    /** The tangent frames for the plain look, see [BodySmoothing]. They take a moment: ask for them off the main thread first. */
+    val plainTangentBytes: ByteArray by lazy(LazyThreadSafetyMode.PUBLICATION) { plain?.invoke() ?: body.asset.gpuGeometry.smoothing(body.asset).tangents(tangentBytes) }
+
     companion object {
-        /** Needs the Filament natives to be loaded ([SurfaceOrientation] lives there); safe off the main thread. */
+        /** Safe off the main thread. */
         fun build(body: DeformedBody): BodyGpuFrame {
             val asset = body.asset
             asset.gpuGeometry
             val n = asset.vertexCount
             val pos = FloatArray(n * 3)
-            val nor = FloatArray(n * 3)
-            for (v in 0 until n) {
-                toWorld(pos, v * 3, body.positions[v * 3], body.positions[v * 3 + 1], body.positions[v * 3 + 2])
-                toWorld(nor, v * 3, body.normals[v * 3], body.normals[v * 3 + 1], body.normals[v * 3 + 2])
-            }
-            val uv = asset.uv ?: FloatArray(n * 2)
-            val builder = SurfaceOrientation.Builder().vertexCount(n).normals(nor).positions(pos)
-                .triangleCount(asset.triCount).triangles(asset.indices)
-            if (asset.uv != null) builder.uvs(uv)
-            val orientation = checkNotNull(builder.build()) { "surface orientation failed" }
             val quats = ShortArray(n * 4)
-            orientation.getQuats(quats, n)
-            orientation.destroy()
+            BodyWork.ranges(n) { from, to ->
+                for (v in from until to) {
+                    toWorld(pos, v * 3, body.positions[v * 3], body.positions[v * 3 + 1], body.positions[v * 3 + 2])
+                    tangentFrame(quats, v, body.normals[v * 3], body.normals[v * 3 + 2], -body.normals[v * 3 + 1])
+                }
+            }
+            return BodyGpuFrame(body, pos.toBytes(), quats.toBytes(), (body.tendon ?: FloatArray(n)).toBytes(), boxesOf(asset.parts, pos))
+        }
 
-            val boxes = FloatArray(asset.parts.size * 6)
-            for ((i, part) in asset.parts.withIndex()) {
+        /** The box of each of [parts] around its vertices, which are at [pos] in the world of the GPU. */
+        fun boxesOf(parts: List<BodyPart>, pos: FloatArray): FloatArray {
+            val boxes = FloatArray(parts.size * 6)
+            for ((i, part) in parts.withIndex()) {
                 var x0 = Float.MAX_VALUE
                 var y0 = Float.MAX_VALUE
                 var z0 = Float.MAX_VALUE
@@ -261,9 +287,121 @@ internal class BodyGpuFrame(
                 boxes[i * 6 + 4] = (y1 - y0) * 0.5f + BOX_PAD
                 boxes[i * 6 + 5] = (z1 - z0) * 0.5f + BOX_PAD
             }
-            return BodyGpuFrame(body, pos.toBytes(), quats.toBytes(), (body.tendon ?: FloatArray(n)).toBytes(), boxes)
+            return boxes
         }
 
-        private const val BOX_PAD = 0.01f
+        const val BOX_PAD = 0.01f
+    }
+}
+
+/** Puts the turn that takes +Z to the normal ([x], [y], [z]) at vertex [v]; which way the other two axes point does not matter, nothing reads them. */
+internal fun tangentFrame(quats: ShortArray, v: Int, x: Float, y: Float, z: Float) {
+    var qx = -y
+    var qy = x
+    var qw = 1f + z
+    if (qw < 1e-3f) {
+        qx = 1f
+        qy = 0f
+        qw = 1e-3f
+    }
+    val s = 32767f / sqrt(qx * qx + qy * qy + qw * qw)
+    quats[v * 4] = (qx * s).roundToInt().toShort()
+    quats[v * 4 + 1] = (qy * s).roundToInt().toShort()
+    quats[v * 4 + 3] = (qw * s).roundToInt().coerceAtLeast(1).toShort()
+}
+
+/**
+ * Takes the fine grooves in the surface of the model out of its light. No point of the body moves: only the normals are evened out, over about [REACH], and
+ * less and less towards neighbours that face elsewhere, so that the furrows between muscles and their heads stay as clear as they are.
+ */
+internal class BodySmoothing(asset: BodyAsset) {
+    private val place = BodyDeformer.weldGroups(asset)
+    private val count = (place.maxOrNull() ?: -1) + 1
+    private val start = IntArray(count + 1)
+    private val neighbour: IntArray
+    private val first = IntArray(count) { -1 }
+    private val rounds: Int
+
+    init {
+        val idx = asset.indices
+        for (v in place.indices) if (first[place[v]] < 0) first[place[v]] = v
+        for (i in idx) start[place[i] + 1] += 2
+        for (p in 0 until count) start[p + 1] += start[p]
+        neighbour = IntArray(start[count])
+        val at = start.copyOf()
+        var length = 0.0
+        for (t in 0 until idx.size / 3) for (k in 0 until 3) {
+            val a = place[idx[t * 3 + k]]
+            val b = idx[t * 3 + (k + 1) % 3]
+            neighbour[at[a]++] = place[b]
+            neighbour[at[a]++] = place[idx[t * 3 + (k + 2) % 3]]
+            if (k == 0) {
+                val p = asset.positions
+                val f = first[a]
+                length += hypot(hypot(p[f * 3] - p[b * 3], p[f * 3 + 1] - p[b * 3 + 1]), p[f * 3 + 2] - p[b * 3 + 2])
+            }
+        }
+        val edge = (length / (idx.size / 3).coerceAtLeast(1)).toFloat().coerceAtLeast(1e-4f)
+        rounds = ((REACH / edge) * (REACH / edge)).roundToInt().coerceIn(1, MOST_ROUNDS)
+    }
+
+    /** The even version of the tangent frames [bytes]. */
+    fun tangents(bytes: ByteArray): ByteArray {
+        fun q(v: Int, k: Int): Float = ((bytes[v * 8 + k * 2].toInt() and 0xFF) or (bytes[v * 8 + k * 2 + 1].toInt() shl 8)).toShort() / 32767f
+        var from = FloatArray(count * 3)
+        BodyWork.ranges(count) { a, b ->
+            for (p in a until b) {
+                val v = first[p]
+                if (v < 0) continue
+                val x = q(v, 0)
+                val y = q(v, 1)
+                val w = q(v, 3)
+                from[p * 3] = 2f * w * y
+                from[p * 3 + 1] = -2f * w * x
+                from[p * 3 + 2] = 1f - 2f * (x * x + y * y)
+            }
+        }
+        var to = FloatArray(count * 3)
+        repeat(rounds) {
+            val old = from
+            val new = to
+            BodyWork.ranges(count) { a, b ->
+                for (p in a until b) {
+                    val nx = old[p * 3]
+                    val ny = old[p * 3 + 1]
+                    val nz = old[p * 3 + 2]
+                    var x = nx
+                    var y = ny
+                    var z = nz
+                    for (i in start[p] until start[p + 1]) {
+                        val o = neighbour[i] * 3
+                        val w = (old[o] * nx + old[o + 1] * ny + old[o + 2] * nz - APART) / (1f - APART)
+                        if (w <= 0f) continue
+                        x += w * old[o]
+                        y += w * old[o + 1]
+                        z += w * old[o + 2]
+                    }
+                    val l = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-9f)
+                    new[p * 3] = x / l
+                    new[p * 3 + 1] = y / l
+                    new[p * 3 + 2] = z / l
+                }
+            }
+            from = new
+            to = old
+        }
+        val quats = ShortArray(place.size * 4)
+        val even = from
+        BodyWork.ranges(place.size) { a, b -> for (v in a until b) tangentFrame(quats, v, even[place[v] * 3], even[place[v] * 3 + 1], even[place[v] * 3 + 2]) }
+        return quats.toBytes()
+    }
+
+    private companion object {
+        /** metres */
+        const val REACH = 0.008f
+        const val MOST_ROUNDS = 14
+
+        /** the cosine between two normals from which on they have nothing to do with each other */
+        const val APART = 0.55f
     }
 }

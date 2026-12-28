@@ -23,8 +23,12 @@ enum class BodyQuality(val lod: Int, val label: String, val subdivided: Boolean 
         }
 
     companion object {
+        /** The level below Low that every shape is solved on and that carries the shown one along while it changes: a third of Low's vertices. Nobody can choose it. */
+        const val DRAFT = -1
+
         /** Name of the bundled file of level [lod], without its extension. */
         fun fileOf(lod: Int): String = when (lod) {
+            DRAFT -> "body_draft"
             0 -> "body_low"
             1 -> "body_medium"
             else -> "body_high"

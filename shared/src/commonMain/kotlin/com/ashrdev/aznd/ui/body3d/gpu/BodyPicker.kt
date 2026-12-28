@@ -9,7 +9,7 @@ import kotlin.math.abs
  * Finds the parts under a point of the view by casting a ray through the deformed mesh (Moller-Trumbore), skipping every part
  * whose box the ray misses. Works in the body's object space; the same camera frame the renderer was given tells where the ray starts.
  */
-internal class BodyPicker(private val asset: BodyAsset) {
+internal class BodyPicker(val asset: BodyAsset) {
     private var boxesOf: DeformedBody? = null
     private val boxes = FloatArray(asset.parts.size * 6)
     private val hitT = FloatArray(asset.parts.size)

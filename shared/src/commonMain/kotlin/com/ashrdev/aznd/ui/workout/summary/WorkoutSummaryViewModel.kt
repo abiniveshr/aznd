@@ -8,17 +8,23 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ashrdev.aznd.data.workout.EMPTY_WORKOUT_ID
 import com.ashrdev.aznd.data.workout.FREESTYLE_NAME
 import com.ashrdev.aznd.data.workout.LoggedSession
+import com.ashrdev.aznd.data.workout.LoggedSetEntity
+import com.ashrdev.aznd.data.workout.SetMode
 import com.ashrdev.aznd.data.workout.SessionWithSets
 import com.ashrdev.aznd.data.workout.TrainingRepository
 import com.ashrdev.aznd.data.workout.WorkoutDao
 import com.ashrdev.aznd.domain.workout.ExerciseProfile
 import com.ashrdev.aznd.domain.workout.LoggedSetData
+import com.ashrdev.aznd.domain.workout.Muscle
+import com.ashrdev.aznd.domain.workout.MuscleStatsCalculator
 import com.ashrdev.aznd.domain.workout.SessionStatsCalculator
+import com.ashrdev.aznd.domain.workout.SetKind
 import com.ashrdev.aznd.domain.workout.SetRow
 import com.ashrdev.aznd.domain.workout.SetTree
 import com.ashrdev.aznd.domain.workout.formatKcal
 import com.ashrdev.aznd.domain.workout.formatWeightKg
 import com.ashrdev.aznd.ui.calendar.dayKeyOf
+import com.ashrdev.aznd.ui.common.MuscleWork
 import com.ashrdev.aznd.ui.workout.formatDuration
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -269,9 +275,23 @@ class WorkoutSummaryViewModel(
                 fallbackThenId = ordered.firstOrNull()?.session?.id,
                 overallPicks = overallPicks,
                 exercisePicks = exercisePicks,
-                notes = session.notes?.takeIf { it.isNotBlank() }
+                notes = session.notes?.takeIf { it.isNotBlank() },
+                muscles = musclesOf(session.id, session.startedAt, session.finishedAt, currentBodyweight, sets, loggedRows)
             )
         )
+    }
+
+    /** What the workout did for every muscle, from its set tree or, for a workout older than those, from its plain sets. */
+    private suspend fun musclesOf(id: Long, startedAt: Long, finishedAt: Long, bodyweightKg: Double?, sets: List<LoggedSetEntity>, rows: List<SetRow>): List<MuscleWork> {
+        val known = repository.statsExercises()
+        val byName = known.values.associateBy { it.name }
+        fun data(exercise: Long, kind: SetKind, kg: Double?, reps: Int?, seconds: Int?, rpe: Double?) =
+            LoggedSetData(exercise, id, 0L, startedAt, finishedAt, bodyweightKg ?: 0.0, kind, kg, reps, seconds, rpe)
+        val done = if (rows.isNotEmpty()) rows.mapNotNull { r -> r.exerciseId?.let { data(it, r.kind, r.weightKg, r.reps, r.durationSec, r.rpe) } }
+        else sets.mapNotNull { s ->
+            byName[s.exerciseName]?.let { e -> data(e.id, SetKind.NORMAL, s.weight, s.value.takeIf { s.mode == SetMode.REPS }, s.value.takeIf { s.mode == SetMode.TIME }, s.rpe) }
+        }
+        return Muscle.entries.mapNotNull { m -> MuscleStatsCalculator.sessions(m, done, known).firstOrNull()?.let { MuscleWork(m, it.sets, it.volumeKg) } }
     }
 
     private fun latestPerDay(sessions: List<SessionWithSets>): List<SessionWithSets> {

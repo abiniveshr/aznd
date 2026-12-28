@@ -1,4 +1,76 @@
 {
+ "ab-wheel-rollout": {
+  "frames": [],
+  "steps": [
+   "Kneel with the wheel under your shoulders and your belly tight.",
+   "Roll forward as far as you can without your lower back sagging.",
+   "Pull back with your belly until you are over the wheel again."
+  ]
+ },
+ "arnold-press": {
+  "frames": [],
+  "steps": [
+   "Start with the dumbbells in front of your shoulders, palms facing you.",
+   "Turn your palms forward while you press up.",
+   "Turn them back on the way down."
+  ]
+ },
+ "assisted-chin-up": {
+  "frames": [],
+  "steps": [
+   "Choose the help weight and grip the bar with your palms facing you.",
+   "Pull until your chin is over the bar with your elbows close to your body.",
+   "Lower until your arms are straight."
+  ]
+ },
+ "assisted-dip": {
+  "frames": [],
+  "steps": [
+   "Choose the help weight; more weight makes it easier. Kneel or stand on the pad.",
+   "Lower until your upper arms are about level with the floor.",
+   "Push up until your arms are straight and step off carefully."
+  ]
+ },
+ "assisted-pistol-squat": {
+  "frames": [],
+  "steps": [
+   "Hold a strap or post and stretch one leg forward.",
+   "Sit down on the other leg, heel on the floor.",
+   "Use your arms only as much as you need to stand up."
+  ]
+ },
+ "assisted-pull-up": {
+  "frames": [],
+  "steps": [
+   "Choose the help weight; more weight makes it easier. Kneel or stand on the pad.",
+   "Pull your elbows down until your chin is over the bar.",
+   "Lower until your arms are straight before the next one."
+  ]
+ },
+ "back-extension": {
+  "frames": [],
+  "steps": [
+   "Set the pad just below your hip bones and hold your body straight.",
+   "Bend forward at the hips with a flat back.",
+   "Rise until your body is one straight line. Do not lean back further."
+  ]
+ },
+ "back-squat": {
+  "frames": [],
+  "steps": [
+   "Rest the bar on your upper back, feet about shoulder-width, toes slightly out.",
+   "Sit down between your hips until your thighs are at least level with the floor. Knees follow your toes.",
+   "Push the whole foot into the floor and stand up. Use safety bars for heavy sets."
+  ]
+ },
+ "barbell-bench-press": {
+  "frames": [],
+  "steps": [
+   "Lie with your eyes under the bar, feet flat, shoulder blades pulled together. Grip a little wider than your shoulders.",
+   "Lower the bar to the middle of your chest with your elbows about 45 to 70 degrees from your body.",
+   "Touch lightly, then press up and slightly back until your arms are straight. Use a spotter or safety bars for heavy sets."
+  ]
+ },
  "barbell-curl": {
   "frames": [],
   "steps": [
@@ -17,6 +89,14 @@
    "Begin the movement by driving through your feet, extending your hips vertically through the bar. Your weight should be supported by your shoulder blades and your feet. Extend as far as possible, then reverse the motion to return to the starting position."
   ]
  },
+ "barbell-row": {
+  "frames": [],
+  "steps": [
+   "Bend forward at the hips with a flat back and slightly bent knees, bar hanging below your shoulders.",
+   "Pull the bar to your lower ribs, elbows back.",
+   "Lower it under control without standing up."
+  ]
+ },
  "barbell-shrug": {
   "frames": [],
   "steps": [
@@ -26,12 +106,36 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "bicycle-crunch": {
+  "frames": [],
+  "steps": [
+   "Lie on your back, hands at your temples, legs lifted.",
+   "Bring one elbow towards the opposite knee while the other leg stretches.",
+   "Change sides slowly. Turn your chest, not only your elbow."
+  ]
+ },
+ "bodyweight-calf-raise": {
+  "frames": [],
+  "steps": [
+   "Stand tall, on a step if you have one.",
+   "Rise onto your toes as high as you can.",
+   "Lower slowly."
+  ]
+ },
  "bodyweight-squat": {
   "frames": [],
   "steps": [
    "Stand with your feet shoulder width apart. You can place your hands behind your head. This will be your starting position.",
    "Begin the movement by flexing your knees and hips, sitting back with your hips.",
    "Continue down to full depth if you are able,and quickly reverse the motion until you return to the starting position. As you squat, keep your head and chest up and push your knees out."
+  ]
+ },
+ "bulgarian-split-squat": {
+  "frames": [],
+  "steps": [
+   "Put the top of your back foot on a bench behind you.",
+   "Lower straight down until your front thigh is about level with the floor.",
+   "Push up through your front foot, then change sides."
   ]
  },
  "cable-crossover": {
@@ -55,6 +159,30 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "cable-curl": {
+  "frames": [],
+  "steps": [
+   "Stand in front of a low pulley with your elbows at your sides.",
+   "Curl the bar towards your shoulders.",
+   "Lower slowly and keep tension at the bottom."
+  ]
+ },
+ "cable-external-rotation": {
+  "frames": [],
+  "steps": [
+   "Stand sideways to a pulley at elbow height, elbow at your side and bent 90 degrees.",
+   "Turn your forearm outwards.",
+   "Return slowly, then change sides. Use a light weight."
+  ]
+ },
+ "cable-hip-abduction": {
+  "frames": [],
+  "steps": [
+   "Stand sideways to a low pulley with the cuff on the far ankle.",
+   "Lift that leg out to the side.",
+   "Return slowly without leaning, then change sides."
+  ]
+ },
  "cable-hip-adduction": {
   "frames": [],
   "steps": [
@@ -67,6 +195,46 @@
    "Repeat for the recommended amount of repetitions and then repeat the same movement with the opposite leg."
   ]
  },
+ "cable-hip-flexion": {
+  "frames": [],
+  "steps": [
+   "Stand with your back to a low pulley, the cuff on one ankle.",
+   "Lift your knee forward to hip height.",
+   "Lower slowly, then change sides."
+  ]
+ },
+ "cable-kickback": {
+  "frames": [],
+  "steps": [
+   "Fix the cuff to your ankle and hold on to the frame.",
+   "Push your leg back without arching your lower back.",
+   "Return slowly, then change sides."
+  ]
+ },
+ "cable-lateral-raise": {
+  "frames": [],
+  "steps": [
+   "Stand sideways to a low pulley and hold the handle with the far hand.",
+   "Lift your arm out to the side up to shoulder height.",
+   "Lower slowly, then change sides."
+  ]
+ },
+ "cable-overhead-triceps-extension": {
+  "frames": [],
+  "steps": [
+   "Turn away from the pulley and hold the rope behind your head.",
+   "Straighten your arms up and forward.",
+   "Bend slowly until you feel the stretch, upper arms still."
+  ]
+ },
+ "cable-pull-through": {
+  "frames": [],
+  "steps": [
+   "Stand with your back to a low pulley, the rope between your legs.",
+   "Push your hips back with a flat back.",
+   "Drive your hips forward until you stand. Your arms only hold the rope."
+  ]
+ },
  "cable-rear-delt-fly": {
   "frames": [],
   "steps": [
@@ -74,6 +242,38 @@
    "Grab the left pulley with your right hand and the right pulley with your left hand, crossing them in front of you. This will be your starting position.",
    "Initiate the movement by moving your arms back and outward, keeping your arms straight as you execute the movement.",
    "Pause at the end of the motion before returning the handles to the start position."
+  ]
+ },
+ "cable-shrug": {
+  "frames": [],
+  "steps": [
+   "Stand close to a low pulley with the bar in front of your thighs.",
+   "Lift your shoulders straight up, arms straight.",
+   "Lower slowly to a full stretch."
+  ]
+ },
+ "cable-woodchop": {
+  "frames": [],
+  "steps": [
+   "Stand sideways to a high pulley with both hands on the handle.",
+   "Pull it down across your body to the opposite hip by turning your trunk.",
+   "Return slowly, then change sides."
+  ]
+ },
+ "chest-dip": {
+  "frames": [],
+  "steps": [
+   "Hold yourself on the bars and lean your upper body forward.",
+   "Lower until your upper arms are about level with the floor, elbows slightly out.",
+   "Push up while keeping the lean. Stop if the front of your shoulder hurts."
+  ]
+ },
+ "chest-supported-dumbbell-row": {
+  "frames": [],
+  "steps": [
+   "Lie face down on an incline bench with your arms hanging.",
+   "Pull the dumbbells to your sides and squeeze your shoulder blades.",
+   "Lower slowly while your chest stays on the pad."
   ]
  },
  "chin-up": {
@@ -86,6 +286,38 @@
    "Repeat this motion for the prescribed amount of repetitions."
   ]
  },
+ "close-grip-bench-press": {
+  "frames": [],
+  "steps": [
+   "Lie down and grip the bar about shoulder-width.",
+   "Lower it to your lower chest with your elbows close to your body.",
+   "Press up until your arms are straight. Do not grip narrower if your wrists hurt."
+  ]
+ },
+ "close-grip-lat-pulldown": {
+  "frames": [],
+  "steps": [
+   "Use the close handle and sit with your thighs under the pads.",
+   "Pull the handle to your upper chest, elbows close to your body.",
+   "Return slowly until you feel the stretch in your back."
+  ]
+ },
+ "concentration-curl": {
+  "frames": [],
+  "steps": [
+   "Sit down and rest your upper arm against the inside of your thigh.",
+   "Curl the dumbbell up towards your shoulder.",
+   "Lower slowly until your arm is straight, then change sides."
+  ]
+ },
+ "copenhagen-plank": {
+  "frames": [],
+  "steps": [
+   "Lie on your side with your upper leg on a bench.",
+   "Lift your hips until your body is straight.",
+   "Hold. Rest the knee instead of the foot to make it easier."
+  ]
+ },
  "cross-body-hammer-curl": {
   "frames": [],
   "steps": [
@@ -93,6 +325,38 @@
    "While keeping your palms facing in and without twisting your arm, curl the dumbbell of the right arm up towards your left shoulder as you exhale. Touch the top of the dumbbell to your shoulder and hold the contraction for a second.",
    "Slowly lower the dumbbell along the same path as you inhale and then repeat the same movement for the left arm.",
    "Continue alternating in this fashion until the recommended amount of repetitions is performed for each arm."
+  ]
+ },
+ "crunch": {
+  "frames": [],
+  "steps": [
+   "Lie on your back with bent knees and your hands at your temples.",
+   "Curl your shoulder blades off the floor and breathe out.",
+   "Lower slowly. Do not pull on your head."
+  ]
+ },
+ "curtsy-lunge": {
+  "frames": [],
+  "steps": [
+   "Stand tall and step one leg behind and across the other.",
+   "Lower until your back knee is just above the floor.",
+   "Push through your front heel to stand up, then change sides."
+  ]
+ },
+ "dead-hang": {
+  "frames": [],
+  "steps": [
+   "Grip the bar about shoulder-width and hang with straight arms.",
+   "Keep your shoulders a little active instead of sinking into them.",
+   "Breathe calmly and step down before your grip fails."
+  ]
+ },
+ "deadlift": {
+  "frames": [],
+  "steps": [
+   "Stand with the bar over the middle of your feet. Bend down and grip it just outside your legs.",
+   "Flatten your back, take a breath and push the floor away. The bar stays close to your legs.",
+   "Stand tall without leaning back, then lower it with your hips going back first."
   ]
  },
  "decline-barbell-bench-press": {
@@ -106,6 +370,14 @@
    "When you are done, place the bar back in the rack."
   ]
  },
+ "decline-dumbbell-press": {
+  "frames": [],
+  "steps": [
+   "Hook your legs in and lie back with a dumbbell in each hand over your lower chest.",
+   "Lower the dumbbells beside your lower chest until you feel a stretch.",
+   "Press them up and together without knocking them against each other."
+  ]
+ },
  "decline-push-up": {
   "frames": [],
   "steps": [
@@ -113,6 +385,38 @@
    "Next, lower yourself downward until your chest almost touches the floor as you inhale.",
    "Now breathe out and press your upper body back up to the starting position while squeezing your chest.",
    "After a brief pause at the top contracted position, you can begin to lower yourself downward again for as many repetitions as needed."
+  ]
+ },
+ "decline-sit-up": {
+  "frames": [],
+  "steps": [
+   "Hook your feet in and lie back on the decline bench.",
+   "Curl up until your upper body is upright.",
+   "Lower slowly, back rounded, without dropping."
+  ]
+ },
+ "diamond-push-up": {
+  "frames": [],
+  "steps": [
+   "Put your hands under your chest so that thumbs and index fingers touch.",
+   "Lower yourself with your elbows close to your sides.",
+   "Push up until your arms are straight. Widen your hands if your wrists hurt."
+  ]
+ },
+ "dip": {
+  "frames": [],
+  "steps": [
+   "Hold yourself on the bars with straight arms, shoulders down, body upright.",
+   "Bend your elbows straight back until your upper arms are about level with the floor.",
+   "Push up until your arms are straight without shrugging."
+  ]
+ },
+ "donkey-calf-raise": {
+  "frames": [],
+  "steps": [
+   "Bend forward and support your arms, balls of your feet on a step.",
+   "Rise as high as you can.",
+   "Lower your heels slowly below the step."
   ]
  },
  "dumbbell-bench-press": {
@@ -123,6 +427,38 @@
    "Once at shoulder width, rotate your wrists forward so that the palms of your hands are facing away from you. The dumbbells should be just to the sides of your chest, with your upper arm and forearm creating a 90 degree angle. Be sure to maintain full control of the dumbbells at all times. This will be your starting position.",
    "Then, as you breathe out, use your chest to push the dumbbells up. Lock your arms at the top of the lift and squeeze your chest, hold for a second and then begin coming down slowly. Tip: Ideally, lowering the weight should take about twice as long as raising it.",
    "Repeat the movement for the prescribed amount of repetitions of your training program."
+  ]
+ },
+ "dumbbell-curl": {
+  "frames": [],
+  "steps": [
+   "Stand with the dumbbells at your sides, palms forward.",
+   "Curl them up without moving your upper arms.",
+   "Lower slowly until your arms are straight."
+  ]
+ },
+ "dumbbell-fly": {
+  "frames": [],
+  "steps": [
+   "Lie on the bench with the dumbbells over your chest, palms facing, elbows slightly bent.",
+   "Open your arms wide until you feel a stretch in the chest. Keep the same bend in the elbows.",
+   "Bring the dumbbells back together in an arc, as if hugging a tree."
+  ]
+ },
+ "dumbbell-kickback": {
+  "frames": [],
+  "steps": [
+   "Bend forward, upper arm level with your body, elbow bent.",
+   "Straighten your arm backwards.",
+   "Bend it again slowly without moving your upper arm."
+  ]
+ },
+ "dumbbell-pullover": {
+  "frames": [],
+  "steps": [
+   "Lie on the bench and hold one dumbbell with both hands over your chest.",
+   "Lower it behind your head in an arc with slightly bent elbows until you feel a stretch.",
+   "Bring it back over your chest along the same arc. Keep your ribs down."
   ]
  },
  "dumbbell-shrug": {
@@ -159,6 +495,38 @@
    "Facing a high pulley with a rope or dual handles attached, pull the weight directly towards your face, separating your hands as you do so. Keep your upper arms parallel to the ground."
   ]
  },
+ "front-raise": {
+  "frames": [],
+  "steps": [
+   "Hold the dumbbells in front of your thighs.",
+   "Lift them forward to shoulder height with nearly straight arms.",
+   "Lower slowly without leaning back."
+  ]
+ },
+ "front-squat": {
+  "frames": [],
+  "steps": [
+   "Hold the bar on the front of your shoulders with your elbows high.",
+   "Go straight down with an upright chest.",
+   "Stand up while your elbows stay high."
+  ]
+ },
+ "glute-bridge": {
+  "frames": [],
+  "steps": [
+   "Lie on your back with your feet flat, close to your seat.",
+   "Push through your heels and lift your hips.",
+   "Squeeze at the top without arching your back, then lower."
+  ]
+ },
+ "glute-kickback-machine": {
+  "frames": [],
+  "steps": [
+   "Place your foot on the plate and keep your belly tight.",
+   "Push back and up with your heel.",
+   "Return slowly, then change sides."
+  ]
+ },
  "goblet-squat": {
   "frames": [],
   "steps": [
@@ -187,6 +555,30 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "hammer-curl": {
+  "frames": [],
+  "steps": [
+   "Hold the dumbbells with your palms facing each other.",
+   "Curl up with your thumbs on top and your elbows at your sides.",
+   "Lower slowly until your arms are straight."
+  ]
+ },
+ "handstand-push-up": {
+  "frames": [],
+  "steps": [
+   "Kick up against a wall, hands a little wider than your shoulders.",
+   "Lower until your head almost touches the floor.",
+   "Press back up. Only try this when pike push-ups are easy."
+  ]
+ },
+ "hanging-knee-raise": {
+  "frames": [],
+  "steps": [
+   "Hang from the bar with straight arms.",
+   "Pull your knees up to your chest and tilt your pelvis.",
+   "Lower slowly without swinging."
+  ]
+ },
  "hanging-leg-raise": {
   "frames": [],
   "steps": [
@@ -196,6 +588,46 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "hanging-oblique-knee-raise": {
+  "frames": [],
+  "steps": [
+   "Hang from the bar with straight arms.",
+   "Pull your knees up and towards one side.",
+   "Lower slowly and change sides."
+  ]
+ },
+ "hip-abduction-machine": {
+  "frames": [],
+  "steps": [
+   "Sit back with the pads outside your knees.",
+   "Press your legs apart.",
+   "Close slowly without letting the weights drop."
+  ]
+ },
+ "hip-adduction-machine": {
+  "frames": [],
+  "steps": [
+   "Sit back with the pads inside your knees.",
+   "Press your legs together.",
+   "Open slowly, only as far as it feels comfortable."
+  ]
+ },
+ "hollow-body-hold": {
+  "frames": [],
+  "steps": [
+   "Lie on your back and press your lower back into the floor.",
+   "Lift your shoulders and straight legs a little off the floor.",
+   "Hold. Bend your knees if your lower back lifts."
+  ]
+ },
+ "incline-barbell-bench-press": {
+  "frames": [],
+  "steps": [
+   "Set the bench to about 30 degrees and pull your shoulder blades together.",
+   "Lower the bar to the upper chest, just below the collarbones, with your forearms upright.",
+   "Press straight up without letting your lower back lift off the pad."
+  ]
+ },
  "incline-dumbbell-curl": {
   "frames": [],
   "steps": [
@@ -203,6 +635,14 @@
    "While holding the upper arm stationary, curl the weights forward while contracting the biceps as you breathe out. Only the forearms should move. Continue the movement until your biceps are fully contracted and the dumbbells are at shoulder level. Hold the contracted position for a second.",
    "Slowly begin to bring the dumbbells back to starting position as your breathe in.",
    "Repeat for the recommended amount of repetitions."
+  ]
+ },
+ "incline-dumbbell-fly": {
+  "frames": [],
+  "steps": [
+   "Set the bench to about 30 degrees, dumbbells over your upper chest, elbows slightly bent.",
+   "Lower your arms out to the sides until your upper arms are level with your chest.",
+   "Squeeze the chest to bring them back up in an arc."
   ]
  },
  "incline-dumbbell-press": {
@@ -245,6 +685,62 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "knee-push-up": {
+  "frames": [],
+  "steps": [
+   "Kneel, hands a little wider than your shoulders, straight line from head to knees.",
+   "Lower your chest to just above the floor.",
+   "Push back up without bending at the hips."
+  ]
+ },
+ "landmine-press": {
+  "frames": [],
+  "steps": [
+   "Hold the end of the bar in front of one shoulder, body tight.",
+   "Press it up and forward until your arm is straight.",
+   "Lower to your shoulder without twisting, then change sides."
+  ]
+ },
+ "lat-pulldown": {
+  "frames": [],
+  "steps": [
+   "Fix your thighs under the pads and grip the bar wider than your shoulders.",
+   "Lean back slightly and pull the bar to your upper chest by driving your elbows down.",
+   "Let it rise slowly until your arms are straight."
+  ]
+ },
+ "lateral-lunge": {
+  "frames": [],
+  "steps": [
+   "Stand with your feet together and take a wide step to the side.",
+   "Sit back on that leg while the other stays straight.",
+   "Push off to stand up, then change sides."
+  ]
+ },
+ "lateral-neck-flexion": {
+  "frames": [],
+  "steps": [
+   "Lie on your side with your head over the edge of the bench.",
+   "Lift your head sideways towards your shoulder.",
+   "Lower slowly, then change sides. Start without weight."
+  ]
+ },
+ "lateral-raise": {
+  "frames": [],
+  "steps": [
+   "Stand with a dumbbell in each hand and slightly bent elbows.",
+   "Lift your arms out to the sides up to shoulder height.",
+   "Lower slowly. If you have to swing, use less weight."
+  ]
+ },
+ "leg-extension": {
+  "frames": [],
+  "steps": [
+   "Set the machine so your knees are level with its turning point.",
+   "Straighten your legs and hold for a moment.",
+   "Lower slowly."
+  ]
+ },
  "leg-press": {
   "frames": [],
   "steps": [
@@ -255,6 +751,94 @@
    "Repeat for the recommended amount of repetitions and ensure to lock the safety pins properly once you are done. You do not want that platform falling on you fully loaded."
   ]
  },
+ "leg-press-calf-raise": {
+  "frames": [],
+  "steps": [
+   "Place only the balls of your feet on the lower edge of the plate, legs almost straight.",
+   "Push the plate away with your toes.",
+   "Let your heels come back slowly. Keep the safety catches in."
+  ]
+ },
+ "low-to-high-cable-fly": {
+  "frames": [],
+  "steps": [
+   "Set both pulleys low and stand between them, one foot forward, palms up.",
+   "With slightly bent elbows, sweep your hands up and together to chin height.",
+   "Lower slowly along the same path."
+  ]
+ },
+ "lying-leg-curl": {
+  "frames": [],
+  "steps": [
+   "Lie down with your knees just off the pad and the roll above your heels.",
+   "Curl your heels towards your seat.",
+   "Lower slowly without lifting your hips."
+  ]
+ },
+ "lying-leg-raise": {
+  "frames": [],
+  "steps": [
+   "Lie on your back, hands beside or under your hips.",
+   "Lift your straight legs until they point up.",
+   "Lower them only as far as your lower back stays on the floor."
+  ]
+ },
+ "machine-chest-press": {
+  "frames": [],
+  "steps": [
+   "Set the seat so the handles are level with the middle of your chest.",
+   "Press forward until your arms are almost straight, shoulders kept down and back.",
+   "Come back slowly and stop just before the weights touch."
+  ]
+ },
+ "machine-crunch": {
+  "frames": [],
+  "steps": [
+   "Set the seat so the pad lies on your upper chest or the handles fit your shoulders.",
+   "Curl your ribs towards your pelvis.",
+   "Return slowly and keep tension."
+  ]
+ },
+ "machine-lateral-raise": {
+  "frames": [],
+  "steps": [
+   "Set the seat so your shoulders are level with the turning point of the machine.",
+   "Push the pads up with your elbows to shoulder height.",
+   "Lower slowly and stop before the weights touch."
+  ]
+ },
+ "machine-pulldown": {
+  "frames": [],
+  "steps": [
+   "Set the seat so you can just reach the handles with straight arms.",
+   "Pull your elbows down to your sides, chest up.",
+   "Return slowly without letting the weights drop."
+  ]
+ },
+ "machine-row": {
+  "frames": [],
+  "steps": [
+   "Set the chest pad so you can just reach the handles.",
+   "Pull your elbows back past your body without leaving the pad.",
+   "Return slowly until your arms are straight."
+  ]
+ },
+ "machine-shoulder-press": {
+  "frames": [],
+  "steps": [
+   "Set the seat so the handles are at shoulder height.",
+   "Press up without shrugging and keep your back on the pad.",
+   "Lower slowly until your hands are level with your shoulders."
+  ]
+ },
+ "meadows-row": {
+  "frames": [],
+  "steps": [
+   "Stand beside the end of a landmine bar, one forearm on your front knee.",
+   "Pull the end of the bar with an overhand grip, elbow out and back.",
+   "Lower to a full stretch, then change sides."
+  ]
+ },
  "muscle-up": {
   "frames": [],
   "steps": [
@@ -262,6 +846,38 @@
    "As you reach the top position of the pull-up, pull the rings to your armpits as you roll your shoulders forward, allowing your elbows to move straight back behind you. This puts you into the proper position to continue into the dip portion of the movement.",
    "Maintaining control and stability, extend through the elbow to complete the motion.",
    "Use care when lowering yourself to the ground."
+  ]
+ },
+ "neck-curl": {
+  "frames": [],
+  "steps": [
+   "Lie on your back with your head over the edge of the bench.",
+   "Bring your chin towards your chest.",
+   "Lower slowly. Start without weight."
+  ]
+ },
+ "neck-extension": {
+  "frames": [],
+  "steps": [
+   "Lie face down with your head over the edge of the bench.",
+   "Lift your head until it is in line with your back.",
+   "Lower slowly. Start without weight."
+  ]
+ },
+ "neutral-grip-pull-up": {
+  "frames": [],
+  "steps": [
+   "Hang from parallel handles with your palms facing each other.",
+   "Pull your elbows down to your sides until your chin is over your hands.",
+   "Lower all the way under control."
+  ]
+ },
+ "nordic-hamstring-curl": {
+  "frames": [],
+  "steps": [
+   "Kneel with your feet held firmly.",
+   "Lean forward slowly with a straight line from knees to head.",
+   "Catch yourself with your hands and push back up. This is hard; start with a small range."
   ]
  },
  "one-arm-dumbbell-row": {
@@ -276,6 +892,22 @@
    "Switch sides and repeat again with the other arm."
   ]
  },
+ "overhead-press": {
+  "frames": [],
+  "steps": [
+   "Hold the bar at your collarbones, elbows slightly in front, belly and glutes tight.",
+   "Press it straight up and move your head through once it has passed.",
+   "Finish with the bar over the middle of your feet and lower it the same way."
+  ]
+ },
+ "overhead-triceps-extension": {
+  "frames": [],
+  "steps": [
+   "Hold the dumbbell over your head with both hands.",
+   "Bend your elbows to lower it behind your head.",
+   "Straighten your arms without arching your lower back."
+  ]
+ },
  "pallof-press": {
   "frames": [],
   "steps": [
@@ -285,6 +917,38 @@
    "Press the cable away from your chest, fully extending both arms. You core should be tight and engaged.",
    "Hold the repetition for several seconds before returning to the starting position.",
    "At the conclusion of the set, repeat facing the other direction."
+  ]
+ },
+ "pec-deck-fly": {
+  "frames": [],
+  "steps": [
+   "Set the seat so your hands are level with your chest and keep your back on the pad.",
+   "Bring the handles together in front of you by squeezing your chest.",
+   "Open again slowly, only as far as your shoulders feel comfortable."
+  ]
+ },
+ "pendlay-row": {
+  "frames": [],
+  "steps": [
+   "Start with the bar on the floor and your back almost level with it.",
+   "Pull the bar to your lower chest quickly, back still flat.",
+   "Put it down on the floor completely before the next one."
+  ]
+ },
+ "pike-push-up": {
+  "frames": [],
+  "steps": [
+   "From a push-up, walk your feet in and lift your hips high.",
+   "Lower your head towards the floor in front of your hands.",
+   "Push back up while your hips stay high."
+  ]
+ },
+ "pistol-squat": {
+  "frames": [],
+  "steps": [
+   "Stand on one leg and stretch the other forward.",
+   "Sit down as low as you can with your heel on the floor.",
+   "Stand up again. Hold on to something while you learn it."
   ]
  },
  "plank": {
@@ -302,6 +966,54 @@
    "As you breathe in, slowly lower the bar until your upper arm is extended and the biceps is fully stretched.",
    "As you exhale, use the biceps to curl the weight up until your biceps is fully contracted and the bar is at shoulder height. Squeeze the biceps hard and hold this position for a second.",
    "Repeat for the recommended amount of repetitions."
+  ]
+ },
+ "pull-up": {
+  "frames": [],
+  "steps": [
+   "Hang from the bar with palms facing away, hands a little wider than your shoulders.",
+   "Pull your shoulder blades down, then drive your elbows down until your chin is over the bar.",
+   "Lower yourself all the way under control. Do not swing."
+  ]
+ },
+ "push-press": {
+  "frames": [],
+  "steps": [
+   "Stand with the weight at your shoulders and your belly tight.",
+   "Dip a little at the knees, then drive up with your legs.",
+   "Finish with straight arms and catch the weight softly on the way down."
+  ]
+ },
+ "push-up": {
+  "frames": [],
+  "steps": [
+   "Place your hands a little wider than your shoulders and make one straight line from head to heels.",
+   "Lower your chest to just above the floor, elbows about 45 degrees from your body.",
+   "Push the floor away until your arms are straight. Keep your hips from sagging."
+  ]
+ },
+ "push-up-plus": {
+  "frames": [],
+  "steps": [
+   "Take the push-up position with straight arms.",
+   "Do a push-up, then push further so that your upper back rounds a little.",
+   "Let your shoulder blades come together again before the next one."
+  ]
+ },
+ "rack-pull": {
+  "frames": [],
+  "steps": [
+   "Set the bar on the pins at knee height, feet hip-width.",
+   "Grip it, tighten your back and push your hips forward until you stand.",
+   "Lower it to the pins with your hips going back first."
+  ]
+ },
+ "rear-delt-fly": {
+  "frames": [],
+  "steps": [
+   "Bend forward at the hips with a flat back, arms hanging.",
+   "Open your arms wide with slightly bent elbows.",
+   "Lower slowly without swinging your body."
   ]
  },
  "reverse-barbell-curl": {
@@ -323,6 +1035,30 @@
    "Repeat for the desired number of repetitions."
   ]
  },
+ "reverse-lunge": {
+  "frames": [],
+  "steps": [
+   "Stand tall and take a step back.",
+   "Lower until your back knee is just above the floor.",
+   "Push through your front heel to stand up again."
+  ]
+ },
+ "reverse-pec-deck": {
+  "frames": [],
+  "steps": [
+   "Sit facing the pad with the handles at shoulder height.",
+   "Open your arms wide with slightly bent elbows.",
+   "Return slowly and stop before the weights touch."
+  ]
+ },
+ "reverse-wrist-curl": {
+  "frames": [],
+  "steps": [
+   "Rest your forearms on a bench, palms down, hands over the edge.",
+   "Lift the backs of your hands.",
+   "Lower slowly. Use a light weight."
+  ]
+ },
  "romanian-deadlift": {
   "frames": [],
   "steps": [
@@ -333,6 +1069,14 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "rope-pushdown": {
+  "frames": [],
+  "steps": [
+   "Stand in front of a high pulley, elbows at your sides.",
+   "Push the rope down and spread its ends at the bottom.",
+   "Let it rise until your forearms are just above level."
+  ]
+ },
  "russian-twist": {
   "frames": [],
   "steps": [
@@ -341,6 +1085,14 @@
    "Twist your torso to the right side until your arms are parallel with the floor while breathing out.",
    "Hold the contraction for a second and move back to the starting position while breathing out. Now move to the opposite side performing the same techniques you applied to the right side.",
    "Repeat for the recommended amount of repetitions."
+  ]
+ },
+ "seated-cable-row": {
+  "frames": [],
+  "steps": [
+   "Sit upright with slightly bent knees and straight arms.",
+   "Pull the handle to your belly and squeeze your shoulder blades together.",
+   "Return slowly without rounding your lower back."
   ]
  },
  "seated-calf-raise": {
@@ -354,6 +1106,14 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "seated-dumbbell-shoulder-press": {
+  "frames": [],
+  "steps": [
+   "Sit upright with the dumbbells at ear height, forearms upright.",
+   "Press up until your arms are almost straight.",
+   "Lower to ear height without arching your lower back."
+  ]
+ },
  "seated-leg-curl": {
   "frames": [],
   "steps": [
@@ -364,6 +1124,46 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "seated-tibialis-raise": {
+  "frames": [],
+  "steps": [
+   "Sit with your heels on the floor and the weight on the front of your feet.",
+   "Pull your toes up towards your shins.",
+   "Lower slowly."
+  ]
+ },
+ "side-lying-external-rotation": {
+  "frames": [],
+  "steps": [
+   "Lie on your side with a light dumbbell, upper elbow on your side and bent 90 degrees.",
+   "Turn your forearm up.",
+   "Lower slowly, then change sides."
+  ]
+ },
+ "side-plank": {
+  "frames": [],
+  "steps": [
+   "Lie on your side with your elbow under your shoulder.",
+   "Lift your hips until your body is a straight line.",
+   "Hold without letting your hips drop, then change sides."
+  ]
+ },
+ "single-arm-cable-pulldown": {
+  "frames": [],
+  "steps": [
+   "Kneel or sit below a high pulley and hold the handle with one hand.",
+   "Pull your elbow down to your hip without twisting your body.",
+   "Return slowly to a full stretch, then change sides."
+  ]
+ },
+ "single-leg-calf-raise": {
+  "frames": [],
+  "steps": [
+   "Stand on one foot and hold on to something for balance.",
+   "Rise as high as you can.",
+   "Lower slowly, then change sides."
+  ]
+ },
  "single-leg-glute-bridge": {
   "frames": [],
   "steps": [
@@ -371,6 +1171,14 @@
    "Raise one leg off of the ground, pulling the knee to your chest. This will be your starting position.",
    "Execute the movement by driving through the heel, extending your hip upward and raising your glutes off of the ground.",
    "Extend as far as possible, pause and then return to the starting position."
+  ]
+ },
+ "single-leg-romanian-deadlift": {
+  "frames": [],
+  "steps": [
+   "Stand on one leg with a slightly bent knee.",
+   "Lean forward from the hip while the other leg goes back, hips level.",
+   "Stand up again by pushing your hip forward."
   ]
  },
  "sit-up": {
@@ -383,6 +1191,14 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "skull-crusher": {
+  "frames": [],
+  "steps": [
+   "Lie down with the bar over your shoulders, arms straight.",
+   "Bend only your elbows and lower the bar to your forehead or just behind it.",
+   "Straighten your arms again. Go slowly and use a weight you control."
+  ]
+ },
  "smith-machine-bench-press": {
   "frames": [],
   "steps": [
@@ -391,6 +1207,14 @@
    "After a second pause, bring the bar back to the starting position as you breathe out and push the bar using your chest muscles. Lock your arms in the contracted position, hold for a second and then start coming down slowly again. Tip: It should take at least twice as long to go down than to come up.",
    "Repeat the movement for the prescribed amount of repetitions.",
    "When you are done, lock the bar back in the rack."
+  ]
+ },
+ "smith-machine-shrug": {
+  "frames": [],
+  "steps": [
+   "Stand with the bar in front of your thighs and your arms straight.",
+   "Lift your shoulders straight up towards your ears.",
+   "Hold for a moment and lower slowly. Do not roll your shoulders."
   ]
  },
  "smith-machine-squat": {
@@ -416,6 +1240,14 @@
    "Repeat for the recommended amount of repetitions."
   ]
  },
+ "standing-calf-raise": {
+  "frames": [],
+  "steps": [
+   "Stand with the balls of your feet on the step.",
+   "Rise as high as you can and hold for a moment.",
+   "Lower until your heels are below the step."
+  ]
+ },
  "standing-leg-curl": {
   "frames": [],
   "steps": [
@@ -424,6 +1256,22 @@
    "As you exhale, curl your right leg up as far as possible without lifting the upper leg from the pad. Once you hit the fully contracted position, hold it for a second.",
    "As you inhale, bring the legs back to the initial position. Repeat for the recommended amount of repetitions.",
    "Perform the same exercise now for the left leg."
+  ]
+ },
+ "step-up": {
+  "frames": [],
+  "steps": [
+   "Put your whole foot on a box or bench.",
+   "Push through that heel and stand up on it.",
+   "Step down slowly instead of dropping."
+  ]
+ },
+ "stiff-leg-deadlift": {
+  "frames": [],
+  "steps": [
+   "Stand with the bar at your thighs, knees nearly straight.",
+   "Push your hips back and lower the bar along your legs with a flat back.",
+   "Stop at the stretch in your hamstrings and stand up again."
   ]
  },
  "straight-arm-pulldown": {
@@ -445,6 +1293,30 @@
    "Return the weight to the ground by bending at the hips and controlling the weight on the way down."
   ]
  },
+ "sumo-squat": {
+  "frames": [],
+  "steps": [
+   "Stand wide with your toes turned out and the weight hanging between your legs.",
+   "Go down with an upright chest, knees over your toes.",
+   "Push through your heels and stand up."
+  ]
+ },
+ "superman-hold": {
+  "frames": [],
+  "steps": [
+   "Lie face down with your arms stretched forward.",
+   "Lift your arms, chest and legs a little off the floor.",
+   "Hold while breathing calmly and look at the floor."
+  ]
+ },
+ "t-bar-row": {
+  "frames": [],
+  "steps": [
+   "Stand over the bar, bend forward at the hips and keep your back flat.",
+   "Pull the handle to your upper belly, elbows close.",
+   "Lower until your arms are straight without rounding."
+  ]
+ },
  "triceps-pushdown": {
   "frames": [],
   "steps": [
@@ -453,6 +1325,38 @@
    "Using the triceps, bring the bar down until it touches the front of your thighs and the arms are fully extended perpendicular to the floor. The upper arms should always remain stationary next to your torso and only the forearms should move. Exhale as you perform this movement.",
    "After a second hold at the contracted position, bring the bar slowly up to the starting point. Breathe in as you perform this step.",
    "Repeat for the recommended amount of repetitions."
+  ]
+ },
+ "upright-row": {
+  "frames": [],
+  "steps": [
+   "Hold the bar in front of your thighs, hands about shoulder-width.",
+   "Pull it up along your body, elbows leading, no higher than your shoulders.",
+   "Lower slowly. Use a wider grip if your shoulders pinch."
+  ]
+ },
+ "walking-lunge": {
+  "frames": [],
+  "steps": [
+   "Take a long step forward and keep your chest up.",
+   "Lower until your back knee is just above the floor.",
+   "Push off and step through into the next lunge."
+  ]
+ },
+ "wall-sit": {
+  "frames": [],
+  "steps": [
+   "Lean with your back flat against a wall.",
+   "Slide down until your knees are bent about 90 degrees.",
+   "Hold and breathe calmly."
+  ]
+ },
+ "wall-tibialis-raise": {
+  "frames": [],
+  "steps": [
+   "Lean with your back against a wall, feet a step in front of it.",
+   "Pull your toes up as high as you can with straight legs.",
+   "Lower slowly."
   ]
  },
  "wide-grip-lat-pulldown": {
@@ -464,6 +1368,14 @@
    "As you breathe out, bring the bar down until it touches your upper chest by drawing the shoulders and the upper arms down and back. Tip: Concentrate on squeezing the back muscles once you reach the full contracted position. The upper torso should remain stationary and only the arms should move. The forearms should do no other work except for holding the bar; therefore do not try to pull down the bar using the forearms.",
    "After a second at the contracted position squeezing your shoulder blades together, slowly raise the bar back to the starting position when your arms are fully extended and the lats are fully stretched. Inhale during this portion of the movement.",
    "Repeat this motion for the prescribed amount of repetitions."
+  ]
+ },
+ "wrist-curl": {
+  "frames": [],
+  "steps": [
+   "Rest your forearms on a bench, palms up, hands over the edge.",
+   "Curl your hands up.",
+   "Lower slowly to a stretch."
   ]
  }
 }

@@ -1,0 +1,54 @@
+Dead Hang
+muscles=Forearms:1,Lats:0.4,Upper Back:0.3
+holds=pull-up bar
+
+form=good|Right form||4.00|HANDS|-0.00 1.18 0.00 0.62 0.08 0.78 2.73
+BODY_TIP=-1 -1 0 1 1 1 0 -1
+HIP=4
+HIP_SIDE=-3
+KNEE=9
+ANKLE=-30
+TOES=34 35 35 36 36 36 35 35
+BLADE_LIFT=18
+out=20.6
+front=-3
+up=105.5
+pout=91
+pfront=-9
+pup=-40
+PALM_IN=-2
+FIST=100
+
+form=neck|Head pokes forward|neck|4.00|HANDS|-0.00 1.55 0.01 0.96 0.11 0.27 1.80
+BODY_TIP=-1 -1 0 1 1 1 0 -1
+NECK_BEND=30
+HIP=4
+HIP_SIDE=-3
+KNEE=9
+ANKLE=-30
+TOES=34 35 35 36 36 36 35 35
+BLADE_LIFT=18
+out=20.6
+front=-3
+up=105.5
+pout=91
+pfront=-9
+pup=-40
+PALM_IN=-2
+FIST=100
+
+form=knees|Knees pull up|hips|4.00|HANDS|-0.00 1.21 0.05 0.96 0.11 0.27 1.80
+BODY_TIP=-1 -1 0 1 1 1 0 -1
+HIP=46
+HIP_SIDE=-3
+KNEE=64
+ANKLE=-30
+BLADE_LIFT=18
+out=20.6
+front=-3
+up=105.5
+pout=91
+pfront=-9
+pup=-40
+PALM_IN=-2
+FIST=100

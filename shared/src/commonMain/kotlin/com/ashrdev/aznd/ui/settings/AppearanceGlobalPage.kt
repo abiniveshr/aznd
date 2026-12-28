@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableFloatStateOf
@@ -23,9 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextOverflow
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.ashrdev.aznd.domain.workout.Muscle
 import com.ashrdev.aznd.ui.common.ChoiceDropdown
 import com.ashrdev.aznd.ui.common.CollapsibleCard
 import com.ashrdev.aznd.ui.common.FontPicker
+import com.ashrdev.aznd.ui.common.MuscleHeatmap
+import com.ashrdev.aznd.ui.common.MuscleWork
 import com.ashrdev.aznd.ui.common.ScreenScaffold
 import com.ashrdev.aznd.ui.theme.MAX_UI_SCALE
 import com.ashrdev.aznd.ui.theme.MIN_UI_SCALE
@@ -66,6 +71,26 @@ internal fun AppearanceGlobalPage(bottomPadding: Dp) {
                 info = "Pre-rendered paints each pattern once (fast); Live redraws it every frame (exact, slower); Off shows plain colours."
             )
         }
+        CollapsibleCard("Muscle heatmap", if (HeatmapStore.shown) HeatmapStore.colors.label else "Off", key = "glob-heatmap") {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Show in workout summaries", Modifier.weight(1f))
+                    Switch(checked = HeatmapStore.shown, onCheckedChange = HeatmapStore::chooseShown)
+                }
+                if (HeatmapStore.shown) {
+                    MuscleHeatmap(HeatmapSample, height = 200.dp)
+                    ChoiceDropdown("Colours", HeatColors.entries.toList(), HeatmapStore.colors, { it.label }, HeatmapStore::chooseColors)
+                    ChoiceDropdown(
+                        "Heat shows", HeatMeasure.entries.toList(), HeatmapStore.measure, { it.label }, HeatmapStore::chooseMeasure,
+                        info = "Sets counts every set of a muscle, half when it only helps. Volume is the weight lifted times the repetitions, which makes big muscles look hotter."
+                    )
+                    if (HeatmapStore.measure == HeatMeasure.SETS) ChoiceDropdown(
+                        "Hottest at", HeatScale.entries.toList(), HeatmapStore.scale, { it.label }, HeatmapStore::chooseScale,
+                        info = "With the hardest muscle as the measure every workout uses all the colours. With 10 sets workouts can be compared with each other."
+                    )
+                }
+            }
+        }
         CollapsibleCard("Interface size", "${(settings.uiScale * 100).roundToInt()}%", key = "glob-scale") {
             UiScaleSlider(settings.uiScale) { v -> ThemeStore.update { it.copy(uiScale = v) } }
         }
@@ -74,6 +99,12 @@ internal fun AppearanceGlobalPage(bottomPadding: Dp) {
         }
     }
 }
+
+/** An upper body workout to show the colours with. */
+private val HeatmapSample = listOf(
+    MuscleWork(Muscle.CHEST, 8.0, 5200.0), MuscleWork(Muscle.UPPER_CHEST, 4.0, 2400.0), MuscleWork(Muscle.FRONT_DELTS, 5.0, 1900.0), MuscleWork(Muscle.SIDE_DELTS, 3.0, 700.0),
+    MuscleWork(Muscle.TRICEPS, 6.0, 2100.0), MuscleWork(Muscle.LATS, 6.0, 4300.0), MuscleWork(Muscle.UPPER_BACK, 3.0, 2200.0), MuscleWork(Muscle.BICEPS, 2.0, 600.0)
+)
 
 /**
  * The app-wide UI scale: a continuous slider with a live percentage and a reset. The value is applied when the finger lifts

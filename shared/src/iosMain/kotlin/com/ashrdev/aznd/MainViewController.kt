@@ -35,6 +35,7 @@ import com.ashrdev.aznd.ui.decor.DecorImages
 import com.ashrdev.aznd.ui.decor.DecorStore
 import com.ashrdev.aznd.ui.decor.useFiles
 import com.ashrdev.aznd.ui.body.shape.BodyShapeStore
+import com.ashrdev.aznd.ui.settings.HeatmapStore
 import com.ashrdev.aznd.ui.settings.PerformanceStore
 import com.ashrdev.aznd.ui.theme.AppThemeBakes
 import com.ashrdev.aznd.ui.theme.IosBakePlatform
@@ -52,6 +53,7 @@ private fun buildIosDeps(): AppDeps {
     val settings = services.settings
     PerformanceStore.init(settings)
     BodyShapeStore.init(settings)
+    HeatmapStore.init(settings)
     ThemeStore.init(settings, AppThemeBakes(services.files, settings, IosBakePlatform)) { DecorStore.init(settings); DecorImages.useFiles() }
     val database = Room.databaseBuilder<AppDatabase>(name = joinPath(services.files.dataDir, AppDatabase.FILE_NAME))
         .configure()

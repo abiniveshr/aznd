@@ -1,12 +1,9 @@
 package com.ashrdev.aznd.ui.workout.exercise
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import com.ashrdev.aznd.data.workout.Exercise
 
-// iOS: exercise tutorial animations are not on iOS yet (they are GIF players on android.graphics.Movie on Android).
+// iOS: the GIF players of the Android page are android.graphics.Movie; here it is the form and the steps.
 @Composable
-actual fun ExerciseTutorialHost(exercise: Exercise, bottomPadding: Dp) {
-    Box {}
-}
+actual fun ExerciseTutorialHost(exercise: Exercise, bottomPadding: Dp) = ExerciseFormPage(exercise, bottomPadding)
