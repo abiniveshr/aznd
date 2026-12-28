@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
  */
 internal object BodyFigures {
     /** Counts up with every change to how a figure is worked out, so that kept ones are not used any more. */
-    private const val METHOD = 21
+    private const val METHOD = 22
     private const val MAGIC = 0x315A4642
     private const val KEEP_AFTER_MS = 1500L
 

@@ -331,8 +331,8 @@ object BodyPresets {
      * upper body are about 40 % smaller than a man's.
      */
     fun untaped(muscle: String, sex: Float): Float = when (muscle) {
-        // the resting model's is about twice as thick as ultrasound finds it
-        "deltoid" -> -0.61f - 0.16f * sex.coerceIn(0f, 1f)
+        // the largest muscle of the arm and shoulder: the resting model has two thirds of what a man has
+        "deltoid" -> 0.10f - 0.24f * sex.coerceIn(0f, 1f)
         "supraspinatus", "infraspinatus", "teres_minor", "subscapularis" -> -0.15f * sex.coerceIn(0f, 1f)
         else -> 0f
     }

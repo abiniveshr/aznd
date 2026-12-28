@@ -30,7 +30,7 @@ internal class PoseFlesh(private val asset: BodyAsset, private val paths: Muscle
     private val sheet = BooleanArray(paths.heads.size)
 
     init {
-        val t = checkNotNull(asset.extra?.insertionT)
+        val t = checkNotNull(asset.along)
         val tendon = asset.extra?.tendon
         val area = FloatArray(paths.heads.size)
         val soft = FloatArray(paths.heads.size)
@@ -56,7 +56,7 @@ internal class PoseFlesh(private val asset: BodyAsset, private val paths: Muscle
         for ((h, head) in paths.heads.withIndex()) {
             val base = BodyParts.baseName(asset.parts[head.part].name)
             sheet[h] = base in SHEETS
-            val long = head.lines.map { l -> paths.lines[l].let { MuscleLine.length(it.points, it.count) } }.average().toFloat()
+            val long = head.lines.map { l -> paths.lines[l].let { MuscleLine.length(it.points, it.count) } }.average().toFloat().let { if (it.isNaN()) 0.1f else it }
             flesh[h] = long * (soft[h] / max(number[h], 1)).coerceIn(0.35f, 1f)
         }
         for (v in 0 until n) {

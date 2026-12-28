@@ -86,6 +86,8 @@ class BodyAsset(
     val fibres: BodyFibres by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyFibres.build(this) }
 
     /** The lowest slip of the chest, see [BodyPectoralSlip], and how thick the whole of it may be, see [BodyPectoralSlab]. */
+    /** How far along its fibres every vertex lies, see [MuscleLength]. */
+    internal val along: FloatArray? by lazy(LazyThreadSafetyMode.PUBLICATION) { MuscleLength.of(this) }
     internal val anchors: BodyAnchors by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyAnchors(this) }
     internal val pectoralSlip: BodyPectoralSlip by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyPectoralSlip(this) }
     internal val pectoralSlab: BodyPectoralSlab by lazy(LazyThreadSafetyMode.PUBLICATION) { BodyPectoralSlab(this) }

@@ -25,7 +25,8 @@ data class PerformanceSettings(
     val bodyNormalMaps: Boolean = true,
     val bodyDrawType: BodyRenderMode = BodyRenderMode.TEXTURED,
     val matchMeasurements: Boolean = true,
-    val bodyAntiAlias: BodyAntiAlias = BodyAntiAlias.FULL
+    val bodyAntiAlias: BodyAntiAlias = BodyAntiAlias.FULL,
+    val bodyShadows: Boolean = true
 )
 
 object PerformanceStore : SynchronizedObject() {
@@ -41,6 +42,7 @@ object PerformanceStore : SynchronizedObject() {
     /** Where the draw type was stored while the textured one was called Solid. */
     private const val KEY_OLD_DRAW_TYPE = "body_draw_type"
     private const val KEY_BODY_AA = "body_anti_alias"
+    private const val KEY_BODY_SHADOWS = "body_shadows"
     private const val KEY_MATCH_MEASUREMENTS = "body_match_measurements"
 
     private var prefs: Settings? = null
@@ -52,6 +54,7 @@ object PerformanceStore : SynchronizedObject() {
     private var bodyDrawTypeState by mutableStateOf(BodyRenderMode.TEXTURED)
     private var matchMeasurementsState by mutableStateOf(true)
     private var bodyAntiAliasState by mutableStateOf(BodyAntiAlias.FULL)
+    private var bodyShadowsState by mutableStateOf(true)
 
     val settings: StateFlow<PerformanceSettings> = state.asStateFlow()
 
@@ -68,6 +71,9 @@ object PerformanceStore : SynchronizedObject() {
     val matchMeasurements: Boolean get() = matchMeasurementsState
 
     val bodyAntiAlias: BodyAntiAlias get() = bodyAntiAliasState
+
+    /** Shadows and reflections on the skin of the 3D body. */
+    val bodyShadows: Boolean get() = bodyShadowsState
 
     fun init(settings: SettingsFactory) {
         synchronized(this) {
@@ -91,6 +97,8 @@ object PerformanceStore : SynchronizedObject() {
                 ?: BodyRenderMode.entries.firstOrNull { it.name == p.getStringOrNull(KEY_OLD_DRAW_TYPE) }?.takeIf { it != BodyRenderMode.SOLID } ?: BodyRenderMode.TEXTURED
             val match = p.getBoolean(KEY_MATCH_MEASUREMENTS, true)
             val aa = BodyAntiAlias.entries.firstOrNull { it.name == p.getStringOrNull(KEY_BODY_AA) } ?: BodyAntiAlias.FULL
+            val shadows = p.getBoolean(KEY_BODY_SHADOWS, true)
+            bodyShadowsState = shadows
             bodyAntiAliasState = aa
             bodyDrawTypeState = drawType
             matchMeasurementsState = match
@@ -98,7 +106,7 @@ object PerformanceStore : SynchronizedObject() {
             bodyModelState = body
             bodyQualityState = quality
             bodyNormalMapsState = normalMaps
-            state.value = PerformanceSettings(patterns, body, quality, normalMaps, drawType, match, aa)
+            state.value = PerformanceSettings(patterns, body, quality, normalMaps, drawType, match, aa, shadows)
         }
     }
 
@@ -148,6 +156,14 @@ object PerformanceStore : SynchronizedObject() {
             bodyAntiAliasState = mode
             state.value = state.value.copy(bodyAntiAlias = mode)
             prefs?.putString(KEY_BODY_AA, mode.name)
+        }
+    }
+
+    fun setBodyShadows(enabled: Boolean) {
+        synchronized(this) {
+            bodyShadowsState = enabled
+            state.value = state.value.copy(bodyShadows = enabled)
+            prefs?.putBoolean(KEY_BODY_SHADOWS, enabled)
         }
     }
 

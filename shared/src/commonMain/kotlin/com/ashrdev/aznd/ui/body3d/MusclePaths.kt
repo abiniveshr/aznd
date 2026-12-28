@@ -135,7 +135,7 @@ internal class MusclePaths(private val asset: BodyAsset, private val rig: PoseRi
     init {
         val piece = known?.takeIf { it.first === asset }?.second ?: pieces().also { known = asset to it }
         val split = TwistSplit(rig)
-        val t = checkNotNull(asset.extra?.insertionT)
+        val t = checkNotNull(asset.along)
         val across = asset.extra?.strands
         for ((pi, part) in asset.parts.withIndex()) {
             if (part.isBone) continue

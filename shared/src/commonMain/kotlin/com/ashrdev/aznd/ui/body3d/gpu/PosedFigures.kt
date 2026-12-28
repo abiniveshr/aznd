@@ -27,6 +27,8 @@ import com.ashrdev.aznd.ui.body3d.PoseMass
 import com.ashrdev.aznd.ui.body3d.PoseReach
 import com.ashrdev.aznd.ui.body3d.PoseRig
 import com.ashrdev.aznd.ui.body3d.PoseSkin
+import com.ashrdev.aznd.ui.body3d.MuscleSheets
+import com.ashrdev.aznd.ui.body3d.PoseVolume
 import com.ashrdev.aznd.ui.body3d.PosedBones
 import com.ashrdev.aznd.ui.body3d.SkinAsset
 import io.github.erkko68.filament.toBytes
@@ -61,6 +63,27 @@ internal object PosedFigures {
         var left = 0f
         var right = 0f
         var turned: DeformedBody? = null
+        val hung by lazy { ModelShares.of(body.asset, rig) }
+        val volume by lazy { PoseVolume(body.asset, body.positions) }
+        private val sheets by lazy { MuscleSheets(body.asset, rig) }
+        private var worn: Pair<FloatArray, FloatArray>? = null
+
+        /** The muscles of the draft in the pose, and how each vertex of them has turned. */
+        fun muscles(): Pair<FloatArray, FloatArray> = worn ?: run {
+            val from = checkNotNull(swollen)
+            val out = FloatArray(from.size)
+            val turns = FloatArray(from.size / 3 * 4)
+            val blend = PoseBlend(checkNotNull(bones))
+            BodyWork.ranges(from.size / 3) { a, b -> blend.bend(from, hung, out, turns, a, b) }
+            sheets.lay(from, checkNotNull(bones), out, turns)
+            volume.restore(out)
+            Pair(out, turns).also { worn = it }
+        }
+
+        fun forget() {
+            turned = null
+            worn = null
+        }
 
         fun swollen(): DeformedBody = turned ?: checkNotNull(swollen).let { DeformedBody(body.asset, it, BodyDeformer.smoothNormals(body.asset, it, weld), body.bbox, body.tendon) }.also { turned = it }
     }
@@ -69,6 +92,8 @@ internal object PosedFigures {
     private var last: Posed? = null
     private var over: PoseSkin? = null
     private val shares = HashMap<Int, BoneShares>()
+    private val sheets = HashMap<Int, MuscleSheets>()
+    private val volumes = HashMap<Int, Pair<DeformedBody, PoseVolume>>()
     private var stuck: Triple<HairLocks, SkinGpuFrame, IntArray>? = null
 
     private fun posed(body: DeformedBody, ask: PoseAsk): Posed {
@@ -81,7 +106,7 @@ internal object PosedFigures {
             of.left = PoseBellies.spread(bones.pose, true, ask.load.tense)
             of.right = PoseBellies.spread(bones.pose, false, ask.load.tense)
             of.swollen = of.flesh.swollen(work, bones.pose[PoseAxis.BELLY_IN], checkNotNull(of.rises), of.left, of.right)
-            of.turned = null
+            of.forget()
             of.ask = ask
             PoseStudio.activation = of.firing.byPart(work, body.asset)
         }
@@ -105,7 +130,8 @@ internal object PosedFigures {
                 val of = posed(under, ask)
                 val bones = checkNotNull(of.bones)
                 val on = over ?: PoseSkin(asset, under.asset, hits.first, hits.second).also { over = it }
-                frame.moved(on.posed(frame.figure, bones, of.body.positions, of.swollen, of.flesh.bellies, of.rises, of.left, of.right)).also {
+                val (flesh, turns) = of.muscles()
+                frame.moved(on.posed(frame.figure, bones, of.body.positions, of.swollen, of.flesh.bellies, of.rises, of.left, of.right, flesh, turns)).also {
                     it.still = frame
                     it.bones = bones
                     it.gear = gear(bones, ask.load, it.figure.positions)
@@ -128,7 +154,7 @@ internal object PosedFigures {
                 // the muscles of the full model swell with those of the draft
                 val full = if (draft) BodyGpuFrame.build(of.swollen()) else carrier?.carry(frame, of.still, of.swollen(), shape, null) ?: frame
                 val bones = checkNotNull(of.bones)
-                bent(full, asset, hung, bones).let { b -> BodyGpuFrame.build(b).also { it.gear = gear(bones, ask.load, b.positions) } }
+                bent(of, frame, full, asset, hung, bones).let { b -> BodyGpuFrame.build(b).also { it.gear = gear(bones, ask.load, b.positions) } }
             }
         }
     }
@@ -136,17 +162,19 @@ internal object PosedFigures {
     private fun gear(bones: PosedBones, load: PoseLoad, positions: FloatArray): GearMesh? =
         GearMesh.of(bones, load, if (bones.pose.ground == PoseGround.BENCH) GearMesh.back(bones, positions) else null)
 
-    private fun bent(frame: BodyGpuFrame, asset: BodyAsset, hung: BoneShares, bones: PosedBones): DeformedBody {
+    private fun bent(of: Posed, still: BodyGpuFrame, frame: BodyGpuFrame, asset: BodyAsset, hung: BoneShares, bones: PosedBones): DeformedBody {
         val body = frame.body
         val n = asset.vertexCount
+        val volume = volumes.getOrPut(asset.lod) { of.body to PoseVolume(asset, still.body.positions) }.takeIf { it.first === of.body } ?: (of.body to PoseVolume(asset, still.body.positions)).also { volumes[asset.lod] = it }
         val out = FloatArray(n * 3)
         val turns = FloatArray(n * 4)
         val up = FloatArray(n * 3)
         val q = frame.tangentBytes
         fun part(v: Int, k: Int): Float = ((q[v * 8 + k * 2].toInt() and 0xFF) or (q[v * 8 + k * 2 + 1].toInt() shl 8)).toShort() / 32767f
         val blend = PoseBlend(bones)
+        BodyWork.ranges(n) { a, b -> blend.bend(body.positions, hung, out, turns, a, b) }
+        sheets.getOrPut(asset.lod) { MuscleSheets(asset, of.rig) }.lay(body.positions, bones, out, turns)
         BodyWork.ranges(n) { a, b ->
-            blend.bend(body.positions, hung, out, turns, a, b)
             for (v in a until b) {
                 // the normal is what the tangent frame turns +Z to, back from the world of the GPU
                 val x = part(v, 0)
@@ -158,6 +186,7 @@ internal object PosedFigures {
                 PoseBlend.turned(turns, v * 4, up, v * 3)
             }
         }
+        volume.second.restore(out)
         return DeformedBody(body.asset, out, up, room(out, body.bbox), body.tendon ?: tendons(frame, n))
     }
 

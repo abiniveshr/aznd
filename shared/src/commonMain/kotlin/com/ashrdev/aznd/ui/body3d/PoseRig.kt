@@ -280,13 +280,13 @@ internal class PoseRig(val asset: BodyAsset, positions: FloatArray) {
 
     private fun pronation(s: Int, by: Float): FloatArray = foreWay[s].let { Turn.of(it[0], it[1], it[2], if (s == 0) by else -by) }
 
-    /** Lift, protraction and upward turn of the shoulder girdle: a third of what the arm is lifted beyond [SETTING] is done by the blade. */
+    /** Lift, protraction and upward turn of the shoulder girdle: a quarter of what the arm is lifted beyond [SETTING] is done by the blade. */
     fun blade(pose: JointPose, left: Boolean): FloatArray {
         val lift = pose[PoseAxis.ARM_LIFT, left]
         val front = sin(pose[PoseAxis.ARM_PLANE, left] * RAD) * sin(min(lift, 90f) * RAD)
-        val up = max(0f, lift - SETTING) / 3f
+        val up = max(0f, lift - SETTING) * 0.24f
         return floatArrayOf(
-            pose[PoseAxis.BLADE_LIFT, left] + up * 0.42f,
+            pose[PoseAxis.BLADE_LIFT, left] + up * 0.55f,
             pose[PoseAxis.BLADE_FORWARD, left] + 14f * front - 10f * ease((lift - 60f) / 110f) * (1f - max(0f, front)),
             pose[PoseAxis.BLADE_SPREAD, left] + up
         )

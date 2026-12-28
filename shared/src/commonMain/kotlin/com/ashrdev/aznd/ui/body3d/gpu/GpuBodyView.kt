@@ -321,7 +321,7 @@ internal fun GpuBodyView(
             }
             val cameraState = rememberCameraState()
             // real light on skin; what is drawn flat has its own
-            val studio = layer?.paint != null && layer.look.skin?.render?.plain == false && SkinStudio.tier != SkinTier.LOW
+            val studio = layer?.paint != null && layer.look.skin?.render?.plain == false && SkinStudio.tier != SkinTier.LOW && PerformanceStore.bodyShadows
             SideEffect {
                 val s = slot
                 if (s != null) {

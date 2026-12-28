@@ -5,8 +5,8 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.sqrt
 
-/** Up to [MOST] bones for every vertex and how much of it goes by each; the shares of a vertex add up to 1. */
-internal class BoneShares(val count: Int, val bone: ShortArray, val share: FloatArray) {
+/** Up to [MOST] bones for every vertex and how much of it goes by each; the shares of a vertex add up to 1. [straight] is how much of its way goes straight. */
+internal class BoneShares(val count: Int, val bone: ShortArray, val share: FloatArray, val straight: FloatArray? = null) {
     companion object {
         const val MOST = 6
 
@@ -97,7 +97,7 @@ internal class PoseBlend(private val bones: PosedBones) {
             val px = x + 2f * (a2 * cz - a3 * cy) + 2f * (a0 * b1 - b0 * a1 + a2 * b3 - a3 * b2)
             val py = y + 2f * (a3 * cx - a1 * cz) + 2f * (a0 * b2 - b0 * a2 + a3 * b1 - a1 * b3)
             val pz = z + 2f * (a1 * cy - a2 * cx) + 2f * (a0 * b3 - b0 * a3 + a1 * b2 - a2 * b1)
-            val f = straight?.get(v) ?: STRAIGHT
+            val f = (straight ?: shares.straight)?.get(v) ?: STRAIGHT
             out[v * 3] = px + (lx - px) * f
             out[v * 3 + 1] = py + (ly - py) * f
             out[v * 3 + 2] = pz + (lz - pz) * f
@@ -157,11 +157,19 @@ internal object ModelShares {
         }
         val all = FloatArray(rig.count)
         val order = IntArray(BoneShares.MOST)
+        val spans = MuscleSpans(asset, rig)
+        val straight = FloatArray(n) { PoseBlend.STRAIGHT }
         for (v in 0 until n) {
             all.fill(0f)
             for (k in 0..3) all[asset.boneIdx[v * 4 + k].toInt() and 0xFF] += (asset.boneW[v * 4 + k].toInt() and 0xFF) / 255f
-            if (wing[v]) split.release(all, 0, asset.positions[v * 3 + 2])
-            split.apply(all, 0, asset.positions, v, part[v])
+            val span = spans.of(v)
+            if (span != null) {
+                spans.share(span, all, v)
+                straight[v] = span.straight
+            } else {
+                if (wing[v]) split.release(all, 0, asset.positions[v * 3 + 2])
+                split.apply(all, 0, asset.positions, v, part[v])
+            }
             var sum = 0f
             for (k in order.indices) {
                 var best = 0
@@ -174,7 +182,7 @@ internal object ModelShares {
             }
             for (k in order.indices) share[v * BoneShares.MOST + k] /= max(sum, 1e-6f)
         }
-        return BoneShares(n, bone, share)
+        return BoneShares(n, bone, share, straight)
     }
 }
 
@@ -401,7 +409,7 @@ internal class PoseSkin(private val asset: SkinAsset, private val body: BodyAsse
     }
 
     /** [figure] in the pose of [bones], which are those of the body it was made for. */
-    fun posed(figure: SkinFigure, bones: PosedBones, before: FloatArray? = null, after: FloatArray? = null, bellies: PoseBellies? = null, rises: Array<FloatArray>? = null, left: Float = 0f, right: Float = 0f): SkinFigure {
+    fun posed(figure: SkinFigure, bones: PosedBones, before: FloatArray? = null, after: FloatArray? = null, bellies: PoseBellies? = null, rises: Array<FloatArray>? = null, left: Float = 0f, right: Float = 0f, flesh: FloatArray? = null, fleshTurns: FloatArray? = null): SkinFigure {
         val from = if (before == null || after == null) figure.positions else risen(figure, before, after, bones.pose[PoseAxis.BELLY_IN]).also { if (bellies != null && rises != null) lifted(figure, it, bellies, rises, left, right) }
         val mesh = figure.mesh
         val outfit = mesh.outfit
@@ -411,9 +419,12 @@ internal class PoseSkin(private val asset: SkinAsset, private val body: BodyAsse
         val out = FloatArray(count * 3)
         val turns = FloatArray(count * 4)
         BodyWork.ranges(n) { a, b -> blend.bend(from, shares, out, turns, a, b) }
-        open(bones, out)
+        if (before != null && flesh != null && fleshTurns != null) {
+            lay(figure, from, before, flesh, fleshTurns, out, turns)
+            open(bones, out)
+            repeat(2) { iron(figure, out) }
+        }
         fold(bones, out)
-        crest(bones, out)
         val away = facing(out)
         BodyWork.ranges(count - n) { a, b -> clothe(figure.positions, outfit, out, turns, a, b, bones.pose, away) }
         sink(figure, out, away)
@@ -421,6 +432,168 @@ internal class PoseSkin(private val asset: SkinAsset, private val body: BodyAsse
         val facing = facing(figure, out, turns)
         val (drawn, up) = mesh.bend(out, facing)
         return SkinFigure(mesh, drawn, up, figure.thickness, figure.report)
+    }
+
+    /** How near a corner of the net lies to the elbow or the knee, 0..1. */
+    private fun hinge(v: Int): Float = exp(-((asset.rest[v * 3 + 2] - if (asset.armed[v] > 0.5f) 1.095f else 0.435f) / 0.065f).let { it * it })
+
+    private val sheet by lazy { SkinSheet(asset.coarse.links.start, asset.coarse.links.next, asset.cageCount) }
+
+    /**
+     * Lays the skin over the muscles as they are now. Each corner of its net is held where the muscle under it has gone, at the distance it had from it: the bones alone
+     * would span it like a tent from the arm to the ribs. Between that and its own form the sheet comes to rest.
+     */
+    private fun lay(figure: SkinFigure, from: FloatArray, before: FloatArray, flesh: FloatArray, turns: FloatArray, out: FloatArray, turned: FloatArray) {
+        val corners = asset.cageCount
+        val now = out.copyOf(corners * 3)
+        val q = turned.copyOf(corners * 4)
+        val to = now.copyOf()
+        val up = FloatArray(corners * 3)
+        val firm = FloatArray(corners)
+        val loose = FloatArray(corners)
+        BodyWork.ranges(corners) { a, b ->
+            val off = FloatArray(3)
+            val at = FloatArray(3)
+            val r = FloatArray(4)
+            for (v in a until b) {
+                val o = v * 3
+                for (k in 0..2) up[o + k] = figure.normals[o + k]
+                // over the kneecap and the point of the elbow the skin rolls: there the bones say where it goes, not the tendon under it
+                val hinge = hinge(v)
+                val solid = max(PoseRig.ease((asset.solid[v] - 0.35f) / 0.4f), 0.92f * hinge)
+                var held = false
+                if (hitOn[o] >= 0 && solid < 1f && !asset.eye[v]) {
+                    val f = hitAt[v * 2]
+                    val g = hitAt[v * 2 + 1]
+                    r.fill(0f)
+                    at.fill(0f)
+                    for (k in 0..2) off[k] = figure.positions[o + k]
+                    for (c in 0..2) {
+                        val w = if (c == 0) 1f - f - g else if (c == 1) f else g
+                        val u = hitOn[o + c]
+                        var same = 0f
+                        for (k in 0..3) same += turns[u * 4 + k] * turns[hitOn[o] * 4 + k]
+                        for (k in 0..3) r[k] += turns[u * 4 + k] * if (same < 0f) -w else w
+                        for (k in 0..2) {
+                            off[k] -= before[u * 3 + k] * w
+                            at[k] += flesh[u * 3 + k] * w
+                        }
+                    }
+                    val l = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3])
+                    if (l > 0.2f) {
+                        for (k in 0..3) r[k] /= l
+                        PoseBlend.turned(r, 0, off, 0)
+                        PoseBlend.turned(r, 0, up, o)
+                        // a corner that is far from its muscle knows less about it
+                        val far = sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2])
+                        val sure = 1f / (1f + (far / 0.03f) * (far / 0.03f))
+                        for (k in 0..2) to[o + k] += (at[k] + off[k] - to[o + k]) * (1f - solid)
+                        firm[v] = FIRM * sure + (0.6f - FIRM * sure) * hinge
+                        loose[v] = LOOSE * sure + (0.12f - LOOSE * sure) * hinge
+                        held = true
+                    }
+                }
+                if (!held) {
+                    PoseBlend.turned(q, v * 4, up, o)
+                    firm[v] = BONES + 0.5f * hinge
+                    loose[v] = BONES + 0.1f * hinge
+                }
+                PoseRig.ease((asset.solid[v] - 0.35f) / 0.4f).let {
+                    firm[v] += it * SOLID
+                    loose[v] += it * SOLID
+                }
+                if (asset.eye[v]) {
+                    firm[v] = SOLID
+                    loose[v] = SOLID
+                }
+            }
+        }
+        trust(from, to, firm, loose)
+        sheet.settle(from, now, q, to, up, firm, loose)
+        pad(from, now, q, figure)
+        for (i in now.indices) now[i] -= out[i]
+        // how much further each corner has turned, as the axis of a small turn, goes to the vertices between the corners too
+        val more = FloatArray(corners * 3)
+        for (v in 0 until corners) {
+            val i = v * 4
+            val w = turned[i]; val x = -turned[i + 1]; val y = -turned[i + 2]; val z = -turned[i + 3]
+            val sign = if (q[i] * w - q[i + 1] * x - q[i + 2] * y - q[i + 3] * z < 0f) -1f else 1f
+            more[v * 3] = sign * (q[i] * x + q[i + 1] * w + q[i + 2] * z - q[i + 3] * y)
+            more[v * 3 + 1] = sign * (q[i] * y - q[i + 1] * z + q[i + 2] * w + q[i + 3] * x)
+            more[v * 3 + 2] = sign * (q[i] * z + q[i + 1] * y - q[i + 2] * x + q[i + 3] * w)
+        }
+        val turn = asset.subdivision.apply(more)
+        for (v in 0 until asset.count) {
+            val x = turn[v * 3]
+            val y = turn[v * 3 + 1]
+            val z = turn[v * 3 + 2]
+            val w = sqrt((1f - x * x - y * y - z * z).coerceAtLeast(0f))
+            val i = v * 4
+            val a = turned[i]; val b = turned[i + 1]; val c = turned[i + 2]; val d = turned[i + 3]
+            turned[i] = w * a - x * b - y * c - z * d
+            turned[i + 1] = w * b + x * a + y * d - z * c
+            turned[i + 2] = w * c - x * d + y * a + z * b
+            turned[i + 3] = w * d + x * c - y * b + z * a
+            val l = sqrt(turned[i] * turned[i] + turned[i + 1] * turned[i + 1] + turned[i + 2] * turned[i + 2] + turned[i + 3] * turned[i + 3]).coerceAtLeast(1e-6f)
+            for (k in i until i + 4) turned[k] /= l
+        }
+        val fine = asset.subdivision.apply(now)
+        for (i in 0 until asset.count * 3) out[i] += fine[i]
+    }
+
+    /**
+     * Fat and the loose tissue under the skin are pushed into every hollow that opens between the muscles, so the skin goes over it in a soft bow. What was hollow in the
+     * resting body stays as it was.
+     */
+    private fun pad(still: FloatArray, now: FloatArray, turns: FloatArray, figure: SkinFigure) {
+        val links = asset.coarse.links
+        val before = links.even(still.copyOf(asset.cageCount * 3), 3, WIDE, 0.7f)
+        val after = links.even(now, 3, WIDE, 0.7f)
+        val by = FloatArray(asset.cageCount)
+        val n = FloatArray(asset.cageCount * 3)
+        BodyWork.ranges(asset.cageCount) { a, b ->
+            for (v in a until b) {
+                val o = v * 3
+                for (k in 0..2) n[o + k] = figure.normals[o + k]
+                var was = 0f
+                for (k in 0..2) was += (before[o + k] - still[o + k]) * n[o + k]
+                PoseBlend.turned(turns, v * 4, n, o)
+                var deep = 0f
+                for (k in 0..2) deep += (after[o + k] - now[o + k]) * n[o + k]
+                by[v] = (deep - max(was, 0f)).coerceIn(0f, 0.03f) * FILLS * (1f - PoseRig.ease((asset.solid[v] - 0.2f) / 0.4f)) * (1f - hinge(v))
+            }
+        }
+        val soft = links.even(by, 1, 3, 0.6f)
+        for (v in 0 until asset.cageCount) if (!asset.eye[v]) for (k in 0..2) now[v * 3 + k] += n[v * 3 + k] * soft[v]
+    }
+
+    /** Where muscles beside each other part or run into each other there is no skin that follows both: it lets go of them there and spans the place. */
+    private fun trust(still: FloatArray, to: FloatArray, firm: FloatArray, loose: FloatArray) {
+        val links = asset.coarse.links
+        val much = FloatArray(asset.cageCount)
+        BodyWork.ranges(asset.cageCount) { a, b ->
+            for (v in a until b) {
+                var worst = 0f
+                for (i in links.start[v] until links.start[v + 1]) {
+                    val u = links.next[i] * 3
+                    var was = 0f
+                    var now = 0f
+                    for (k in 0..2) {
+                        was += (still[u + k] - still[v * 3 + k]).let { it * it }
+                        now += (to[u + k] - to[v * 3 + k]).let { it * it }
+                    }
+                    val r = sqrt(now / was.coerceAtLeast(1e-9f))
+                    worst = max(worst, if (r > 1f) r - 1f else 1f / r.coerceAtLeast(0.05f) - 1f)
+                }
+                much[v] = 1f / (1f + (worst / 0.30f) * (worst / 0.30f))
+            }
+        }
+        val calm = links.even(much, 1, 2, 0.6f)
+        for (v in firm.indices) if (asset.solid[v] < 0.35f && !asset.eye[v] && hinge(v) < 0.3f) {
+            val f = kotlin.math.min(calm[v], much[v])
+            firm[v] *= f
+            loose[v] *= f
+        }
     }
 
     /** The skin of the resting [figure] over muscles that have gone from [before] to [after]: it rises with what lies under it, and fat spreads that out. */
@@ -517,7 +690,7 @@ internal class PoseSkin(private val asset: SkinAsset, private val body: BodyAsse
             for (k in 0..2) off[k] = rest[v * 3 + k] - rest[a * 3 + k] * (1f - f) - rest[b * 3 + k] * f
             PoseBlend.turned(turns, v * 4, off, 0)
             // over an armpit that has opened there is no fold left to span
-            val flat = lifted[if (asset.rest[a * 3] >= 0f) 0 else 1] * inPit[a]
+            val flat = 0f
             for (k in 0..2) {
                 val lies = (up[a * 3 + k] * (1f - f) + up[b * 3 + k] * f) * LIES
                 out[v * 3 + k] = out[a * 3 + k] * (1f - f) + out[b * 3 + k] * f + off[k] + (lies - off[k]) * flat
@@ -567,7 +740,7 @@ internal class PoseSkin(private val asset: SkinAsset, private val body: BodyAsse
 
     /** An arm that goes up draws the folds of its armpit flat. */
     private fun open(bones: PosedBones, out: FloatArray) {
-        for (s in 0..1) round(out, pits[s], PoseRig.ease((bones.pose[PoseAxis.ARM_LIFT, s == 0] - 35f) / 65f), 26)
+        for (s in 0..1) round(out, pits[s], PoseRig.ease((bones.pose[PoseAxis.ARM_LIFT, s == 0] - 35f) / 65f), 12)
     }
 
     /** The front of the upper arm, left and right. */
@@ -590,6 +763,39 @@ internal class PoseSkin(private val asset: SkinAsset, private val body: BodyAsse
     private fun crest(bones: PosedBones, out: FloatArray) {
         for (s in 0..1) round(out, peaks[s], PoseRig.ease((bones.pose[PoseAxis.ELBOW, s == 0] - 60f) / 50f), 60)
     }
+
+    /** Skin does not break into sharp folds where it is pushed together, but gives way in a soft one: whatever is much sharper than at rest is evened out. Elbow and knee have folds of their own. */
+    private fun iron(figure: SkinFigure, out: FloatArray) {
+        val n = asset.count
+        val links = asset.fine.links
+        val up = facing(out)
+        val sharp = FloatArray(n)
+        BodyWork.ranges(n) { a, b ->
+            for (v in a until b) {
+                if (asset.eye[v] || asset.solid[v] > 0.4f || bends[v]) continue
+                var was = 1f
+                var now = 1f
+                for (i in links.start[v] until links.start[v + 1]) {
+                    val u = links.next[i] * 3
+                    var c = 0f
+                    var d = 0f
+                    for (k in 0..2) {
+                        c += figure.normals[v * 3 + k] * figure.normals[u + k]
+                        d += up[v * 3 + k] * up[u + k]
+                    }
+                    was = kotlin.math.min(was, c)
+                    now = kotlin.math.min(now, d)
+                }
+                sharp[v] = PoseRig.ease((kotlin.math.min(was, 0.97f) - now - 0.06f) / 0.25f)
+            }
+        }
+        val much = links.even(sharp, 1, 7, 0.7f)
+        val at = (0 until n).filter { much[it] > 0.03f && !asset.eye[it] && asset.solid[it] < 0.4f }.toIntArray()
+        if (at.isEmpty()) return
+        round(out, at to FloatArray(at.size) { PoseRig.ease(much[at[it]] * 2.5f) }, 1f, 28)
+    }
+
+    private val bends by lazy { BooleanArray(asset.count).also { b -> for (h in hinges) for (v in h.vertices) b[v] = true } }
 
     /** Evens [much] of the surface out at the vertices of [spot], [times] over. */
     private fun round(out: FloatArray, spot: Pair<IntArray, FloatArray>, much: Float, times: Int) {
@@ -872,6 +1078,16 @@ internal class PoseSkin(private val asset: SkinAsset, private val body: BodyAsse
     }
 
     private companion object {
+        /** How the muscle under it holds a corner of the skin, out of the surface and along it, and how the bones do where there is none and where it cannot bend. */
+        private const val FIRM = 0.40f
+        private const val LOOSE = 0.012f
+        private const val BONES = 0.012f
+
+        /** Rounds that say how wide the soft layer under the skin spans, and how much of a hollow that a pose opens it fills. */
+        private const val WIDE = 14
+        private const val FILLS = 0.65f
+        private const val SOLID = 40f
+
         /** How far from the plane of a fold the flesh begins to flatten, m. */
         const val SOFT = 0.015f
         const val CELL = 0.02f

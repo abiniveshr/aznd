@@ -155,6 +155,21 @@ fun BodyModelSettingsScreen(
                         }
                     }
                 }
+                if (quality != BodyQuality.LOW) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                                Text("Shadows and reflections", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "Studio light on the skin. Turn it off if turning the body stutters.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = PerformanceStore.bodyShadows, onCheckedChange = { PerformanceStore.setBodyShadows(it) })
+                        }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(Space.lg)) {
                     Text("Draw type", style = MaterialTheme.typography.titleMedium)
                     FlowRow(
