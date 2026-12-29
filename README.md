@@ -41,7 +41,8 @@ Kotlin Multiplatform / Compose Multiplatform codebase.
 
 | Area | State |
 |---|---|
-| **3D muscle model** | Placeholder in the dashboard and exercise screens; the rigged model is not built yet |
+| **Exercise Suggestion** | Smart Weight recommendation based on previous recovery statistics and recent recovery factors; not built |
+| **3D muscle model** | Rigged model built and implemented, in experimental state |
 | **Exercise tutorials** | Framework and placeholder animations |
 | **Per-muscle analytics** | Framework in place, analysis to come |
 | **iOS parity** | Builds and runs; Flex video export, notifications and photo cropping still missing |
@@ -63,6 +64,7 @@ Kotlin Multiplatform / Compose Multiplatform codebase.
 | **CSV export** | Alongside the existing JSON export |
 | **Own-cloud sync** | Link your own storage for backups and sync |
 | **Saved meals** | Reuse meals instead of logging them again |
+| **Action based recovery and day-score** | Smart progress projection based on recent activities, weak area identification, daily score to provoke accountability |
 
 </details>
 
